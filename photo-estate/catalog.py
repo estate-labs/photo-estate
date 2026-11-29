@@ -938,41 +938,76 @@ class Live:
         self.looks: Looks = looks or everything
         self.views: dict[int | None, View] = {}     # member -> their View of `cat`, from `looks`
         self.shares: dict[int | None, Any] = {}     # member -> what they may be shown, when no View is kept yet
-        self.views_lock = threading.Lock()          # one View worked out at a time (taken inside the gate)
+        self.views_lock = threading.Lock()          # guards views, shares and the in-flight events below
+        self._views_building: dict[tuple[int, int, int | None], threading.Event] = {}
+        self._shares_building: dict[tuple[int, int, int | None], threading.Event] = {}
 
     def visible_for(self, member: int | None) -> View:
         """What `member` (members.id, or None when there are no members) sees: worked out once per catalog and
-        looks. A View worked out while they were being replaced (by a caller outside the gate) is not kept."""
-        with self.views_lock:
-            v = self.views.get(member)
-            if v is not None and v.cat is self.cat:
+        looks. Concurrent callers after a relook() wait on the one build in flight instead of computing the same
+        View simultaneously on the GIL. A View worked out while cat/looks were being replaced is not kept."""
+        while True:
+            with self.views_lock:
+                v = self.views.get(member)
+                if v is not None and v.cat is self.cat:
+                    return v
+                cat, looks = self.cat, self.looks
+                key = (id(cat), id(looks), member)
+                ev = self._views_building.get(key)
+                if ev is None:
+                    ev = self._views_building[key] = threading.Event()
+                    build = True
+                else:
+                    build = False
+            if not build:
+                ev.wait()
+                continue
+            try:
+                shared, hide, fav = looks(cat, member)
+                mine = getattr(looks, "mine", None)
+                v = cat.view(member, hide, fav, shared, mine(member) if mine else None)
+                with self.views_lock:
+                    if self.cat is cat and self.looks is looks:
+                        v = self.views.setdefault(member, v)
                 return v
-            cat, looks = self.cat, self.looks
-        shared, hide, fav = looks(cat, member)
-        mine = getattr(looks, "mine", None)
-        v = cat.view(member, hide, fav, shared, mine(member) if mine else None)
-        with self.views_lock:
-            if self.cat is cat and self.looks is looks:
-                v = self.views.setdefault(member, v)
-            return v
+            finally:
+                with self.views_lock:
+                    self._views_building.pop(key, None)
+                ev.set()
 
     def shared_for(self, member: int | None):
         """What `member` may ever be shown, a bool per photo: every photo but those private to their sharers when
         they are not one (private.py). Asked of the looks (lenses.State.shared) without working a whole View out,
-        for the pixel routes."""
-        with self.views_lock:
-            if (v := self.views.get(member)) is not None and v.cat is self.cat:
-                return v.shared
-            got = self.shares.get(member)
-            if got is not None and got[0] is self.cat and got[1] is self.looks:
-                return got[2]
-            cat, looks = self.cat, self.looks
-        fn = getattr(looks, "shared", None)
-        shared = fn(cat, member) if fn else looks(cat, member)[0]
-        with self.views_lock:
-            if self.cat is cat and self.looks is looks:
-                self.shares[member] = (cat, looks, shared)
-        return shared
+        for the pixel routes. Single-flight per (cat, looks, member) like visible_for."""
+        while True:
+            with self.views_lock:
+                if (v := self.views.get(member)) is not None and v.cat is self.cat:
+                    return v.shared
+                got = self.shares.get(member)
+                if got is not None and got[0] is self.cat and got[1] is self.looks:
+                    return got[2]
+                cat, looks = self.cat, self.looks
+                key = (id(cat), id(looks), member)
+                ev = self._shares_building.get(key)
+                if ev is None:
+                    ev = self._shares_building[key] = threading.Event()
+                    build = True
+                else:
+                    build = False
+            if not build:
+                ev.wait()
+                continue
+            try:
+                fn = getattr(looks, "shared", None)
+                shared = fn(cat, member) if fn else looks(cat, member)[0]
+                with self.views_lock:
+                    if self.cat is cat and self.looks is looks:
+                        self.shares[member] = (cat, looks, shared)
+                return shared
+            finally:
+                with self.views_lock:
+                    self._shares_building.pop(key, None)
+                ev.set()
 
     def forget_views(self) -> None:
         with self.views_lock:

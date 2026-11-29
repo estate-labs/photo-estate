@@ -718,9 +718,14 @@ class PhotoApp:
             return feed
 
     @staticmethod
-    def feed_rows(v: catalog.View) -> dict:
-        """A feed's rows: every photo the member sees, as its search result plus View.feed_extra."""
-        return {s: v.feed_row(s) for s, ok in zip(v.cat.shas, v.visible) if ok}
+    def feed_rows(v: catalog.View, fav=None) -> dict:
+        """A feed's rows: every photo the member sees, as its search result plus View.feed_extra.
+        Takes an optional snapshot of `v.fav` so feed_update() can build the dicts outside the catalog gate."""
+        if fav is None:
+            return {s: v.feed_row(s) for s, ok in zip(v.cat.shas, v.visible) if ok}
+        meta = v.cat.meta
+        return {s: dict(meta[s], fav=bool(fav[i]), **v.feed_extra(i))
+                for i, (s, ok) in enumerate(zip(v.cat.shas, v.visible)) if ok}
 
     def sync_route(self, qs: dict, viewer: int | None, v: catalog.View) -> Response:
         """GET /api/sync, inside the gate: a page of the member's own feed (made now, from what they see, for their
@@ -754,7 +759,9 @@ class PhotoApp:
         for member, feed in list(self.feeds.items()):
             t = time.time()
             with self.live.gate:
-                rows = self.feed_rows(self.live.visible_for(member))
+                v = self.live.visible_for(member)
+                fav = v.fav.copy()
+            rows = self.feed_rows(v, fav)
             n = feed.update(rows)
             print(f"sync feed{'' if feed is self.feed else f' of member {member}'}: version {feed.version}, {n} rows changed"
                   f" ({time.time() - t:.1f}s)", flush=True)
