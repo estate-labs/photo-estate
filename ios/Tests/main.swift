@@ -491,5 +491,35 @@ test("PhoneGate.tla ApprovedIsSent: shared after all while its opt-out's POST is
     check(server.got.contains("ha"), "approved, its job's bytes were dropped by the tombstone: lost")
 }
 
+test("AccessInfo: parse stranger, pending, active, revoked, no login, and older server") {
+    let stranger = AccessInfo.parse(["status": NSNull(), "login": "carolyn@example.com", "name": "Carolyn", "sysadmin": "John"])
+    check(stranger?.status == .unknown && stranger?.canAsk == true, "stranger with login can ask")
+    check(stranger?.title == "Ask John to let you in", "stranger title names sysadmin: \(stranger?.title ?? "")")
+    check(stranger?.explanation.contains("carolyn@example.com") == true, "explanation shows login")
+
+    let asked = stranger?.afterRequest(status: "pending", submittedName: "  Carolyn Kerr  ")
+    check(asked?.status == .pending && asked?.canAsk == false && asked?.name == "Carolyn Kerr", "after asking: pending with trimmed name")
+    check(asked?.title == "John will let you in", "pending title: \(asked?.title ?? "")")
+    check(asked?.explanation.contains("inbox") == true, "pending explanation mentions inbox")
+
+    check(AccessInfo.parse(["status": "active", "login": "carolyn@example.com", "name": "Carolyn", "sysadmin": "John"]) == nil,
+          "active member returns nil")
+    check(asked?.afterRequest(status: "active", submittedName: "Carolyn") == nil, "active after POST returns nil")
+
+    let revoked = AccessInfo.parse(["status": "revoked", "login": "carolyn@example.com", "name": "Carolyn", "sysadmin": "John"])
+    check(revoked?.status == .revoked && revoked?.canAsk == false, "revoked cannot ask")
+    check(revoked?.title == "You are not let in", "revoked title")
+    check(revoked?.explanation.contains("John has turned off") == true, "revoked explanation names sysadmin")
+
+    let noLogin = AccessInfo.parse(["status": NSNull(), "login": "", "name": "", "sysadmin": "John"])
+    check(noLogin?.status == .unknown && noLogin?.canAsk == false && noLogin?.title == "Who is asking?", "missing login cannot ask")
+
+    let older = AccessInfo.olderServer
+    check(older.canAsk && older.title == "Ask to be let in", "404 fallback still lets user ask")
+    let olderPending = older.afterRequest(status: "pending", submittedName: "Carolyn")
+    check(olderPending?.status == .pending && olderPending?.title == "Whoever looks after this library will let you in",
+          "older server pending title capitalized: \(olderPending?.title ?? "")")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

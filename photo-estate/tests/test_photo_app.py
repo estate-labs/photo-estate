@@ -103,8 +103,8 @@ def test_the_route_rules():
     for method, path in [("GET", "/members"), ("GET", "/api/members"), ("POST", "/api/members/2"), ("GET", "/setup"),
                          ("POST", "/api/intake/jobs"), ("GET", "/api/intake/jobs"), ("POST", "/api/restart")]:
         assert policy(method, path) is Auth.SYSADMIN, (method, path)
-    for method, path in [("GET", "/request-access"), ("POST", "/api/request-access"), ("GET", "/api/info"),
-                         ("GET", "/manifest.webmanifest"), ("GET", "/sw.js"), ("GET", "/icon-192.png")]:
+    for method, path in [("GET", "/request-access"), ("GET", "/api/request-access"), ("POST", "/api/request-access"),
+                         ("GET", "/api/info"), ("GET", "/manifest.webmanifest"), ("GET", "/sw.js"), ("GET", "/icon-192.png")]:
         assert policy(method, path) is Auth.PUBLIC, (method, path)
 
 
@@ -143,7 +143,10 @@ def test_a_stranger_is_refused_everything_but_asking(app):
     for method, path in (("POST", "/api/favorite"), ("POST", "/api/albums"), ("POST", "/mcp"), ("POST", "/api/tasks")):
         assert app.request(method, path, AS_STRANGER, body={}).status == 403, path
     assert app.request("GET", "/api/info", AS_STRANGER).json() == {"member": False}     # the app is up, and no more
-    for path in ("/sw.js", "/manifest.webmanifest", "/icon-192.png", "/request-access"):
+    assert app.request("GET", "/api/request-access", {**AS_STRANGER, "Tailscale-User-Name": "Stranger"}).json() == {
+        "status": None, "login": "stranger", "name": "Stranger", "sysadmin": "Ada",
+    }
+    for path in ("/sw.js", "/manifest.webmanifest", "/icon-192.png", "/request-access", "/api/request-access"):
         assert app.request("GET", path, AS_STRANGER).status == 200, path
     page = app.request("GET", "/", {**AS_STRANGER, **HTML})                           # a browser is shown why
     assert page.status == 403 and page.content_type.startswith("text/html")
@@ -153,10 +156,16 @@ def test_a_stranger_is_refused_everything_but_asking(app):
 
 def test_asking_waiting_being_let_in_and_turned_off(app):
     who, form = {"X-Demo-Member": "dana"}, {"Content-Type": "application/x-www-form-urlencoded"}
+    assert app.request("GET", "/api/request-access", who).json() == {
+        "status": None, "login": "dana", "name": "", "sysadmin": "Ada",
+    }
     r = app.request("POST", "/api/request-access", {**who, **form}, body=b"name=Dana+Smith")
     assert r.status == 303 and r.headers["Location"] == "/request-access"
     waiting = app.request("GET", "/request-access", who)
     assert b"Ada will let you in" in waiting.body and b"<form" not in waiting.body
+    assert app.request("GET", "/api/request-access", who).json() == {
+        "status": "pending", "login": "dana", "name": "Dana Smith", "sysadmin": "Ada",
+    }
     assert app.request("POST", "/api/request-access", who, body={"name": "again"}).json() == {"status": "pending"}
     assert app.request("GET", "/api/search?limit=1", who).status == 403
     listed = app.request("GET", "/api/members").json()
@@ -165,9 +174,11 @@ def test_asking_waiting_being_let_in_and_turned_off(app):
     assert app.request("POST", f"/api/members/{dana['id']}", AS_BEN, body={"status": "active"}).status == 403
     got = app.request("POST", f"/api/members/{dana['id']}", AS_ADA, body={"status": "active"})
     assert got.status == 200 and got.json()["member"]["status"] == "active" and got.json()["member"]["joined_at"]
+    assert app.request("GET", "/api/request-access", who).json()["status"] == "active"
     assert app.request("GET", "/api/search?limit=1", who).status == 200
     assert app.request("GET", "/api/me", who).json()["status"] == "active"
     assert app.request("POST", f"/api/members/{dana['id']}", {}, body={"status": "revoked"}).status == 200
+    assert app.request("GET", "/api/request-access", who).json()["status"] == "revoked"
     assert app.request("GET", "/api/search?limit=1", who).status == 403
     assert b"You are not let in" in app.request("GET", "/", {**who, **HTML}).body
     assert app.request("POST", "/api/request-access", who, body={}).json() == {"status": "revoked"}   # asking again: still out

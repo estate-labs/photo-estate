@@ -22,6 +22,7 @@
 		6609B17342C482D0197A6F10 /* WebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2383C462B3C446A1E06644F7 /* WebView.swift */; };
 		6ED151BDC4D13C30B27FF4C4 /* Viewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E355F1F7B58B55F09E276FB /* Viewer.swift */; };
 		722108BD24A023E998684CB8 /* ExtensionStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6EA4B6B039BA595B76EF3D8 /* ExtensionStatus.swift */; };
+		75DAF967F7A9BB2357281DC0 /* AccessModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA5D83D7C845DA28388A0E2E /* AccessModel.swift */; };
 		761F9A0CA29B0CDBC15BDA6E /* GateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B826E9050112B378E349353 /* GateModel.swift */; };
 		77B7CE9637806AC622B78557 /* Private.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A0D39FFA46CBBF53563A76 /* Private.swift */; };
 		79CABCB0389B0662DAD4E514 /* Albums.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D523A34726C3D125E493374 /* Albums.swift */; };
@@ -47,6 +48,7 @@
 		E39CA7883373CB190B787CDF /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33422229B1955EA696D16874 /* InboxView.swift */; };
 		EA1710B04115F1FD66E800EE /* ThisPhoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21728C81D6B57F7D6EEF0A0C /* ThisPhoneView.swift */; };
 		F01E75E6D291E3A81B31322C /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4503FC9D5C8552FE236265A /* Design.swift */; };
+		F0C2A1750C1A57098D2373C3 /* AccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6BF8CC82E65D6D8AF2D0D27 /* AccessView.swift */; };
 		F363B95365004BDB71DE19E0 /* OnPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E560BE3107136057AF0BF1 /* OnPhone.swift */; };
 		F58F69FB3166A10E8F99D0D4 /* UploadExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF2FAB3068A53E42312D37B /* UploadExtension.swift */; };
 /* End PBXBuildFile section */
@@ -112,8 +114,10 @@
 		B1B122F86ECA0DD4FB307705 /* Movie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Movie.swift; sourceTree = "<group>"; };
 		C374A6ECFA2C13906E7BF025 /* FilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterSheet.swift; sourceTree = "<group>"; };
 		C5E560BE3107136057AF0BF1 /* OnPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnPhone.swift; sourceTree = "<group>"; };
+		CA5D83D7C845DA28388A0E2E /* AccessModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessModel.swift; sourceTree = "<group>"; };
 		D138D459277DE48E8CDA729B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D2D5A1D8D1E8B9DAE50D5508 /* UploadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadsView.swift; sourceTree = "<group>"; };
+		D6BF8CC82E65D6D8AF2D0D27 /* AccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessView.swift; sourceTree = "<group>"; };
 		E3178D012C22122C2DAE4CEF /* Screenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screenshots.swift; sourceTree = "<group>"; };
 		E6EA4B6B039BA595B76EF3D8 /* ExtensionStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionStatus.swift; sourceTree = "<group>"; };
 		EA83A76C422AF3B45AD3C3BA /* Teller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Teller.swift; sourceTree = "<group>"; };
@@ -226,6 +230,8 @@
 		EF52FB3C23BA604D00FE185F /* Gate */ = {
 			isa = PBXGroup;
 			children = (
+				CA5D83D7C845DA28388A0E2E /* AccessModel.swift */,
+				D6BF8CC82E65D6D8AF2D0D27 /* AccessView.swift */,
 				9B826E9050112B378E349353 /* GateModel.swift */,
 				33422229B1955EA696D16874 /* InboxView.swift */,
 				81089DD174809ED8375630E5 /* QuestionsView.swift */,
@@ -343,6 +349,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A616FE98F8F9D5CB9A72E379 /* API.swift in Sources */,
+				75DAF967F7A9BB2357281DC0 /* AccessModel.swift in Sources */,
+				F0C2A1750C1A57098D2373C3 /* AccessView.swift in Sources */,
 				79CABCB0389B0662DAD4E514 /* Albums.swift in Sources */,
 				4BDEA1990B788F2480481668 /* Catalog.swift in Sources */,
 				9536C3D5DD7F27FFD25DA1B2 /* ContentView.swift in Sources */,
