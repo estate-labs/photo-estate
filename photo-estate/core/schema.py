@@ -354,6 +354,9 @@ CREATE TABLE IF NOT EXISTS stories(      -- what a member said about photos, att
   transcribed_at TEXT, transcript_error TEXT);
 CREATE TABLE IF NOT EXISTS story_photos(story_id INT, sha256 TEXT, PRIMARY KEY(story_id, sha256));
 CREATE INDEX IF NOT EXISTS story_photos_sha ON story_photos(sha256);
+CREATE TABLE IF NOT EXISTS story_transcript_edits(   -- teller's corrections to a spoken story's transcript (append-only; stories.transcript keeps the original)
+  id INTEGER PRIMARY KEY, story_id INT, member_id INT, transcript TEXT, edited_at TEXT);
+CREATE INDEX IF NOT EXISTS story_transcript_edits_story ON story_transcript_edits(story_id);
 CREATE TABLE IF NOT EXISTS listener_cursors(name TEXT PRIMARY KEY, journal_id INT);
 CREATE TRIGGER IF NOT EXISTS stories_no_delete BEFORE DELETE ON stories
   BEGIN SELECT RAISE(ABORT, 'a story is never deleted'); END;
@@ -373,6 +376,10 @@ CREATE TRIGGER IF NOT EXISTS story_photos_no_update BEFORE UPDATE ON story_photo
 CREATE TRIGGER IF NOT EXISTS story_photos_no_replace BEFORE INSERT ON story_photos
   WHEN EXISTS (SELECT 1 FROM story_photos WHERE story_id = NEW.story_id AND sha256 = NEW.sha256)
   BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS story_transcript_edits_no_delete BEFORE DELETE ON story_transcript_edits
+  BEGIN SELECT RAISE(ABORT, 'transcript edits are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS story_transcript_edits_no_update BEFORE UPDATE ON story_transcript_edits
+  BEGIN SELECT RAISE(ABORT, 'transcript edits are append-only'); END;
 """
 SYNC = """
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);

@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import io
 import json
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -405,17 +406,58 @@ def may_read(teller: int, shas: list[str], member: int | None, refused: Refused)
     return member == teller or bool(shas) and not any(refused(s, member) for s in shas)
 
 
+def _edited_transcript(con, sid: int) -> tuple[str, str] | None:
+    try:
+        row = con.execute("SELECT transcript, edited_at FROM story_transcript_edits WHERE story_id=?"
+                          " ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        return (row[0], row[1]) if row else None
+    except sqlite3.OperationalError:
+        return None
+
+
 def _brief(con, row, shas, member, names, refused) -> dict:
     sid, teller, qid, text, rec, ext, at, transcript, tat, err, seconds = row
+    edited = _edited_transcript(con, sid) if rec and transcript is not None else None
+    shown_transcript = edited[0] if edited else transcript
     q = con.execute("SELECT text FROM questions WHERE id=?", (qid,)).fetchone() if qid is not None else None
-    return {"id": sid, "told_by": {"id": teller, "name": names.get(teller, ("Someone",))[0]}, "told_at": at, "text": text,
+    return {"id": sid, "told_by": {"id": teller, "name": names.get(teller, ("Someone",))[0]}, "mine": member == teller,
+            "told_at": at, "text": text,
             "question": {"id": qid, "text": q[0]} if q else None,
             "photos": [s for s in shas if not refused(s, member)],
             "recording": {"url": f"/api/stories/{sid}/recording", "type": TYPES.get(ext or "", "audio/mp4"),
                           "seconds": seconds} if rec else None,
-            "transcript": transcript, "transcribed_at": tat,
+            "transcript": shown_transcript, "transcribed_at": tat,
+            "transcript_edited_at": edited[1] if edited else None,
             "transcript_state": None if not rec else "done" if transcript is not None else "failed" if err else "waiting",
             "transcript_error": err if rec and transcript is None else None}
+
+
+def edit_transcript(con, sid: int, member: int | None, text, refused: Refused) -> dict:
+    """POST /api/stories/<id>/transcript: the teller corrects a spoken story's transcript. Append-only: the original
+    transcript on `stories` stays untouched; each correction is a new row in `story_transcript_edits` and journaled
+    as story.transcript_edited."""
+    if member is None:
+        raise StoryError(403, "only a member can edit a transcript")
+    row = con.execute(f"SELECT {COLS} FROM stories s WHERE id=?", (sid,)).fetchone()
+    if row is None or not may_read(row[1], _shas(con, sid), member, refused):
+        raise StoryError(404, "no such story")
+    if row[1] != member:
+        raise StoryError(403, "only the person who told a story can edit its transcript")
+    if not row[4]:
+        raise StoryError(400, "only a spoken story has a transcript to edit")
+    if row[7] is None:
+        raise StoryError(400, "the transcript is not ready yet")
+    cleaned = str(text).strip()[:10000] if isinstance(text, str) else ""
+    if not cleaned:
+        raise StoryError(400, "transcript cannot be empty")
+    t = stamp()
+    with con:
+        con.execute("INSERT INTO story_transcript_edits(story_id, member_id, transcript, edited_at) VALUES (?,?,?,?)",
+                    (sid, member, cleaned, t))
+        journal.append(con, member, "story.transcript_edited", f"story:{sid}", {"chars": len(cleaned)})
+    got = story(con, sid, member, refused)
+    assert got is not None
+    return got
 
 
 def story(con, sid: int, member: int | None, refused: Refused) -> dict | None:

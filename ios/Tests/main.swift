@@ -215,18 +215,26 @@ test("a question item, read: its group, who asks, the title") {
 test("a story, read: who and when, and the transcript or where it is") {
     let typed = Story(["id": 1, "told_by": ["id": 2, "name": "Ben"], "told_at": "2026-11-23T10:00:00Z", "text": "At the lake.", "photos": ["aa"]])
     check(typed != nil && StoryText.toldBy(typed!) == "Ben · Nov 23, 2026" && StoryText.transcript(typed!) == nil, "typed")
-    var spoken = Story(["id": 2, "told_by": ["id": 3, "name": "Cleo"], "told_at": "2026-11-23T10:00:00Z", "photos": ["aa"],
+    var spoken = Story(["id": 2, "told_by": ["id": 3, "name": "Cleo"], "mine": true, "told_at": "2026-11-23T10:00:00Z", "photos": ["aa"],
                         "recording": ["url": "/api/stories/2/recording", "type": "audio/mp4"], "transcript_state": "waiting",
                         "question": ["id": 5, "text": "Who took it?"]])!
-    check(spoken.waiting && spoken.recording == "/api/stories/2/recording" && spoken.question == "Who took it?", "spoken, waiting")
+    check(spoken.waiting && spoken.mine && !spoken.canEditTranscript && spoken.recording == "/api/stories/2/recording" && spoken.question == "Who took it?", "spoken, waiting")
     check(StoryText.toldBy(spoken) == "Cleo · Nov 23, 2026 · spoken", StoryText.toldBy(spoken))
     check(StoryText.transcript(spoken)! == ("Being written down…", false), "waiting")
     spoken.transcriptState = "done"; spoken.transcript = "My brother took it."
-    check(StoryText.transcript(spoken)! == ("My brother took it.", true) && !spoken.waiting, "written down")
+    check(StoryText.transcript(spoken)! == ("My brother took it.", true) && !spoken.waiting && spoken.canEditTranscript, "written down")
+    spoken.transcriptEditedAt = StoryText.date("2026-11-24T12:00:00Z")
+    check(StoryText.toldBy(spoken) == "Cleo · Nov 23, 2026 · spoken · edited", StoryText.toldBy(spoken))
+    spoken.mine = false
+    check(!spoken.canEditTranscript, "only teller can edit")
     spoken.transcriptState = "failed"; spoken.transcript = nil
     check(StoryText.transcript(spoken)!.final == false, "failed: tried again")
     check(Story(["text": "no id"]) == nil, "no id, no story")
     check(StoryText.clock(0) == "0:00" && StoryText.clock(7.9) == "0:07" && StoryText.clock(754) == "12:34", "the clock")
+    let editReq = StorySend.editTranscriptRequest(base: URL(string: "https://example.ts.net:8766")!, story: 2, transcript: "Supreme shirt")
+    check(editReq.httpMethod == "POST" && editReq.url?.path == "/api/stories/2/transcript", "edit transcript request path")
+    let editBody = try? JSONSerialization.jsonObject(with: editReq.httpBody ?? Data()) as? [String: String]
+    check(editBody?["transcript"] == "Supreme shirt", "edit transcript body")
 }
 
 test("the turns's table: the web's, every pair") {

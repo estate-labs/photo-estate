@@ -27,6 +27,8 @@ struct ViewerScreen: View {
     @State private var note: String?          // why a favourite (or a video's file) could not be had
     @State private var playback = Playback()  // the video that is up, for its controls; not observed here, only by them
     @State private var priv: PrivateLine?     // whether the photo is private to this member, or theirs to withdraw (Private.swift)
+    @State private var stories: [Story] = []  // stories told about this photo (StoriesSheet & InfoView share it)
+    @State private var showingStories = false
 
     private var isFav: Bool { favs[tile.sha] ?? tile.fav }
 
@@ -61,12 +63,19 @@ struct ViewerScreen: View {
         .task(id: picked?.sha) { photo = await lookup(tile.sha) }
         .task(id: tile.sha) {
             priv = nil
+            stories = []
             guard !tile.isLocal else { return }
-            let sha = tile.sha, got = await PrivateLine.load(sha)
-            if !Task.isCancelled, tile.sha == sha { priv = got }
+            let sha = tile.sha
+            async let gotPriv = PrivateLine.load(sha)
+            async let gotStories: [Story] = {
+                guard let j = try? await API.get("api/photos/\(sha)/stories") else { return [] }
+                return (j["stories"] as? [Any] ?? []).compactMap(Story.init)
+            }()
+            let (p, s) = await (gotPriv, gotStories)
+            if !Task.isCancelled, tile.sha == sha { priv = p; stories = s }
         }
         .sheet(item: $info) { shown in
-            InfoView(photo: shown, reason: reason(shown.sha), priv: $priv) { q in
+            InfoView(photo: shown, reason: reason(shown.sha), priv: $priv, stories: $stories) { q in
                 info = nil
                 session.close()
                 route(q)
@@ -74,6 +83,12 @@ struct ViewerScreen: View {
             .presentationDetents([.medium, .large])
             .presentationBackground(.regularMaterial)
             .presentationCornerRadius(28)
+        }
+        .sheet(isPresented: $showingStories) {
+            StoriesSheet(sha: tile.sha, stories: $stories)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(.regularMaterial)
+                .presentationCornerRadius(28)
         }
         .statusBarHidden(!chrome)
         .environment(\.colorScheme, .dark)
@@ -98,6 +113,18 @@ struct ViewerScreen: View {
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(.black.opacity(0.35), in: Capsule())
                         .padding(.top, 3)
+                }
+                if !stories.isEmpty {
+                    Button { Haptics.tick(); showingStories = true } label: {
+                        Label(stories.count == 1 ? "1 story" : "\(stories.count) stories", systemImage: "text.bubble.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.sunLit)
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 3)
+                    .accessibilityLabel("Open \(stories.count == 1 ? "1 story" : "\(stories.count) stories")")
                 }
                 if tile.live && !tile.video {
                     Label("LIVE", systemImage: "livephoto")
@@ -168,9 +195,10 @@ struct ViewerScreen: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             action(sharing ? "ellipsis" : "square.and.arrow.up", "Share") { share() }
-            if !tile.isLocal {        // links point at the photo on your server
+            if !tile.isLocal {        // stories and links need the photo on your server
+                storyAction
                 action("link", "Copy link") { copyLink() }
             }
             action("info.circle", "Details") { info = photo }
@@ -185,6 +213,26 @@ struct ViewerScreen: View {
         .glassEffect(.regular.interactive(), in: .capsule)
         .foregroundStyle(.white)
         .padding(8)
+    }
+
+    private var storyAction: some View {
+        Button { Haptics.tick(); showingStories = true } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: stories.isEmpty ? "text.bubble" : "text.bubble.fill")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(stories.isEmpty ? Color.white : Color.sunLit)
+                if !stories.isEmpty {
+                    Text("\(stories.count)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 4.5).padding(.vertical, 1)
+                        .background(Color.sunLit, in: Capsule())
+                        .offset(x: 9, y: -6)
+                }
+            }
+            .frame(width: 54, height: 50).contentShape(Rectangle())
+        }
+        .accessibilityLabel(stories.isEmpty ? "Tell a story" : "Stories (\(stories.count))")
     }
 
     /// A favourite: shown at once, then said to the server; if the server will not have it, taken back.
@@ -209,7 +257,7 @@ struct ViewerScreen: View {
 
     private func action(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 62, height: 50).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 54, height: 50).contentShape(Rectangle())
         }
         .accessibilityLabel(label)
     }
@@ -275,6 +323,7 @@ struct InfoView: View {
     let photo: Photo
     var reason: String? = nil       // why it is in the album it was opened from
     @Binding var priv: PrivateLine?  // private to this member, or theirs to withdraw
+    @Binding var stories: [Story]
     var go: (Query) -> Void
 
     var body: some View {
@@ -319,7 +368,7 @@ struct InfoView: View {
                 }
                 if !photo.people.isEmpty { chips("With", photo.people, .person) }
                 if !photo.albums.isEmpty { chips("In", photo.albums, .album) }
-                if LocalPhotos.id(photo.sha) == nil { StoriesSection(sha: photo.sha) }
+                if LocalPhotos.id(photo.sha) == nil { StoriesSection(sha: photo.sha, stories: $stories) }
                 if photo.camera != nil || !exposure.isEmpty { camera }
                 Text([photo.filename, photo.w.flatMap { w in photo.h.map { "\(w) × \($0)" } } ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.caption).foregroundStyle(.tertiary).textSelection(.enabled)
@@ -921,17 +970,46 @@ final class PhotoPage: UIViewController, UIScrollViewDelegate {
 
 // MARK: stories
 
+/// Dedicated Stories sheet opened straight from the viewer's Story button (or caption pill). When the photo
+/// has no stories yet, it opens straight into the teller so recording or typing is one tap away.
+struct StoriesSheet: View {
+    let sha: String
+    @Binding var stories: [Story]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                StoriesSection(sha: sha, stories: $stories, startTelling: stories.isEmpty)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(stories.isEmpty ? "Tell a story" : "Stories")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .tint(.sunLit)
+    }
+}
+
 /// The stories told about a photo (`GET /api/photos/<sha>/stories`): who told each and when, the words or the
-/// transcript, the recording to play; and one quiet row, "Tell a story", which opens the teller (Teller.swift). A
-/// photo with no story shows only the row.
+/// transcript (editable by the teller once transcribed), the recording to play; and "Tell a story", which opens
+/// the teller (Teller.swift).
 struct StoriesSection: View {
     let sha: String
-    @State private var stories: [Story] = []
-    @State private var telling = false
+    @Binding var stories: [Story]
+    @State private var telling: Bool
     @StateObject private var teller: Teller
 
-    init(sha: String) {
+    init(sha: String, stories: Binding<[Story]>, startTelling: Bool = false) {
         self.sha = sha
+        _stories = stories
+        _telling = State(initialValue: startTelling)
         _teller = StateObject(wrappedValue: Teller { what in
             guard let s = Story(try await API.json(what.request(base: Server.baseURL, question: nil, photo: sha))) else {
                 throw APIError(code: 0, description: "The server’s answer could not be read.")
@@ -945,7 +1023,8 @@ struct StoriesSection: View {
             if !stories.isEmpty {
                 Text("STORIES").font(.caption2.weight(.semibold)).kerning(1.2).foregroundStyle(.secondary)
                 ForEach(stories) { s in
-                    StoryRow(story: s).task(id: s.id) { await StoryFollow.until(s) { got in update(got) } }
+                    StoryRow(story: s, onUpdated: { got in update(got) })
+                        .task(id: s.id) { await StoryFollow.until(s) { got in update(got) } }
                 }
             }
             if telling {
@@ -971,7 +1050,9 @@ struct StoriesSection: View {
             }
         }
         .task(id: sha) {
-            if let j = try? await API.get("api/photos/\(sha)/stories") { stories = (j["stories"] as? [Any] ?? []).compactMap(Story.init) }
+            if let j = try? await API.get("api/photos/\(sha)/stories") {
+                stories = (j["stories"] as? [Any] ?? []).compactMap(Story.init)
+            }
         }
         .onAppear { teller.onSent = { s in update(s); telling = false } }
     }

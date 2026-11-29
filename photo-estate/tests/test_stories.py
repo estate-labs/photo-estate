@@ -370,3 +370,48 @@ def test_purging_a_photo_takes_it_out_of_its_stories_and_keeps_them(tmp_path, es
     with pytest.raises(sqlite3.IntegrityError):
         con.execute("DELETE FROM story_photos")                                       # the protection is back
     con.close()
+
+
+def test_teller_can_edit_spoken_transcript_append_only(app):
+    """POST /api/stories/<id>/transcript lets the teller correct a spoken story's transcript: append-only
+    in story_transcript_edits (stories.transcript keeps the original), journaled, and refused for anyone else
+    or before transcription finishes."""
+    x = app.live.cat.shas[5]
+    # Typed story cannot have a transcript edited
+    typed = call(app, "POST", "/api/stories", BEN, {"photos": [x], "text": "typed memory"}, expect=201)
+    assert typed["mine"] is True and typed["transcript_edited_at"] is None
+    call(app, "POST", f"/api/stories/{typed['id']}/transcript", BEN, {"transcript": "nope"}, expect=400)
+
+    # Spoken story before transcription: 400
+    r = app.request("POST", f"/api/stories?photos={x}&seconds=3", headers={**BEN, "Content-Type": "audio/wav"}, body=wav())
+    assert r.status == 201
+    spoken = json.loads(r.body)
+    sid = spoken["id"]
+    call(app, "POST", f"/api/stories/{sid}/transcript", BEN, {"transcript": "too early"}, expect=400)
+
+    # Once transcribed: teller edits, original preserved, latest edit returned, others see it with mine=False
+    con = db(app)
+    stories.transcribed(con, sid, text="We bought a Scream shirt")
+    con.close()
+    call(app, "POST", f"/api/stories/{sid}/transcript", CLEO, {"transcript": "hijack"}, expect=403)
+    call(app, "POST", f"/api/stories/{sid}/transcript", BEN, {"transcript": "   "}, expect=400)
+    edited = call(app, "POST", f"/api/stories/{sid}/transcript", BEN, {"transcript": "We bought a Supreme shirt"})
+    assert edited["transcript"] == "We bought a Supreme shirt" and edited["transcript_edited_at"] is not None
+    assert edited["mine"] is True
+
+    # Second edit supersedes first; original stories.transcript untouched; edit rows are append-only
+    edited2 = call(app, "POST", f"/api/stories/{sid}/transcript", BEN, {"transcript": "We bought a Supreme hoodie"})
+    assert edited2["transcript"] == "We bought a Supreme hoodie"
+    cleo_view = call(app, "GET", f"/api/photos/{x}/stories", CLEO)["stories"]
+    s_cleo = next(s for s in cleo_view if s["id"] == sid)
+    assert s_cleo["transcript"] == "We bought a Supreme hoodie" and s_cleo["mine"] is False and s_cleo["transcript_edited_at"]
+
+    con = db(app)
+    assert con.execute("SELECT transcript FROM stories WHERE id=?", (sid,)).fetchone()[0] == "We bought a Scream shirt"
+    assert con.execute("SELECT count(*) FROM story_transcript_edits WHERE story_id=?", (sid,)).fetchone()[0] == 2
+    assert con.execute("SELECT count(*) FROM journal WHERE kind='story.transcript_edited' AND subject=?",
+                       (f"story:{sid}",)).fetchone()[0] == 2
+    for q in ("DELETE FROM story_transcript_edits", "UPDATE story_transcript_edits SET transcript='x'"):
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(q)
+    con.close()

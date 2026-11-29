@@ -12,28 +12,33 @@ import Foundation
 struct Story: Identifiable, Equatable {
     var id: Int
     var teller: String
+    var mine: Bool
     var toldAt: Date?
     var text: String?
     var question: String?
     var photos: [String]
     var recording: String?          // its address on the server, to play
     var transcript: String?
+    var transcriptEditedAt: Date?
     var transcriptState: String?    // nil (typed), waiting, done, failed
 
     init?(_ j: Any?) {
         guard let d = j as? [String: Any], let id = (d["id"] as? NSNumber)?.intValue else { return nil }
         self.id = id
         teller = (d["told_by"] as? [String: Any])?["name"] as? String ?? "Someone"
+        mine = d["mine"] as? Bool ?? false
         toldAt = (d["told_at"] as? String).flatMap(StoryText.date)
         text = d["text"] as? String
         question = (d["question"] as? [String: Any])?["text"] as? String
         photos = d["photos"] as? [String] ?? []
         recording = (d["recording"] as? [String: Any])?["url"] as? String
         transcript = d["transcript"] as? String
+        transcriptEditedAt = (d["transcript_edited_at"] as? String).flatMap(StoryText.date)
         transcriptState = d["transcript_state"] as? String
     }
 
     var waiting: Bool { recording != nil && transcriptState == "waiting" }
+    var canEditTranscript: Bool { mine && recording != nil && transcriptState == "done" }
 }
 
 /// A question as `GET /api/questions` lists it, and the inbox item it is dealt in.
@@ -106,9 +111,10 @@ enum StoryText {
         }
     }
 
-    /// "Ben · Nov 23, 2026 · spoken"
+    /// "Ben · Nov 23, 2026 · spoken" (or "… · edited" when the teller corrected the transcript)
     static func toldBy(_ s: Story) -> String {
-        [s.teller, s.toldAt.map(day) ?? "", s.recording != nil ? "spoken" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [s.teller, s.toldAt.map(day) ?? "", s.recording != nil ? "spoken" : "", s.transcriptEditedAt != nil ? "edited" : ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     static func day(_ d: Date) -> String {
@@ -173,6 +179,15 @@ enum StorySend {
             r.setValue(Self.audioType, forHTTPHeaderField: "Content-Type")
             r.httpBody = d
         }
+        return r
+    }
+
+    /// `POST /api/stories/<id>/transcript` with `{"transcript": ...}` to save the teller's correction.
+    static func editTranscriptRequest(base: URL, story id: Int, transcript: String) -> URLRequest {
+        var r = URLRequest(url: base.appendingPathComponent("api/stories/\(id)/transcript"))
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["transcript": transcript])
         return r
     }
 }
