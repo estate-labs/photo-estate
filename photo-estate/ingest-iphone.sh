@@ -35,7 +35,14 @@ mkdir "$LOCK" 2>/dev/null || { echo "already running ($LOCK)"; exit 0; }
 trap 'rmdir "$LOCK"' EXIT
 
 run() { local s=$1; shift; echo "== $(date +%T) ${s%.py} $1"; uv run --quiet --script "$HERE/$s" --db "$DB" "$@"; }
-count() { sqlite3 "$DB" "SELECT (SELECT count(*) FROM assets) + (SELECT count(*) FROM xmp)" 2>/dev/null || echo 0; }
+# Count assets, sidecars and sharers: a second member uploading a photo already in the store adds a sharer
+# (and a private `new` row if every earlier sharer still holds it), so private.py check and catalog_ready must still run.
+count() {
+  sqlite3 "$DB" "SELECT (SELECT count(*) FROM assets) + (SELECT count(*) FROM xmp) + (SELECT count(*) FROM sharers)" 2>/dev/null \
+    || sqlite3 "$DB" "SELECT (SELECT count(*) FROM assets) + (SELECT count(*) FROM xmp)" 2>/dev/null \
+    || echo 0
+}
+unchecked() { sqlite3 "$DB" "SELECT count(*) FROM private WHERE why='new' AND released_at IS NULL" 2>/dev/null || echo 0; }
 
 # One line of core/events.py's protocol (version 1.0): event NAME [JSON_FIELDS], e.g. event new_assets '"count":3'.
 event() { if [[ ${PHOTO_ESTATE_EVENTS:-} == 1 ]]; then printf '@@pe {"v":"1.0","type":"event","name":"%s"%s}\n' "$1" "${2:+,$2}"; fi; }
@@ -49,7 +56,7 @@ echo "== $(date +%T) ingest $INBOX"
 run estate.py ingest --store "$STORE" --force --uploads --facts "$INBOX.partial/facts" "$INBOX"   # facts: see upload.py
 after=$(count)
 event new_assets "\"count\":$((after - before))"
-if [[ $before == "$after" ]]; then
+if [[ $before == "$after" && $(unchecked) == 0 ]]; then
   echo "nothing new"
   exit 0
 fi

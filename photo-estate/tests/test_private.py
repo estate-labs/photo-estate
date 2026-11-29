@@ -527,6 +527,50 @@ def test_the_ingest_script_checks_before_it_tells_the_app():
     assert at("run embed.py run") < at("run private.py check") < at("event catalog_ready")
 
 
+def test_the_ingest_script_runs_check_when_a_second_member_uploads_an_existing_photo(tmp_path):
+    """A second member uploading a photo already in `assets` (e.g. one the first sharer still holds private)
+    adds a row to `sharers` and `private (why='new')` without changing `assets` or `xmp`: ingest-iphone.sh
+    must not exit early with 'nothing new', so private.py check and catalog_ready still run."""
+    import os
+    import shutil
+    import sqlite3
+    import subprocess
+    from core import schema
+
+    root = tmp_path / "root"
+    (root / "store").mkdir(parents=True)
+    (root / "iphone").mkdir()
+    db_path = root / "estate.db"
+    con = sqlite3.connect(db_path)
+    schema.ensure(con, "catalog")
+    con.execute("INSERT INTO assets(sha256, ext, kind, size) VALUES ('a' || hex(zeroblob(31)), '.jpg', 'image', 10)")
+    sha = con.execute("SELECT sha256 FROM assets").fetchone()[0]
+    con.execute("INSERT INTO sharers(sha256, member_id, shared_at) VALUES (?, 1, '2026-01-01')", (sha,))
+    con.execute("INSERT INTO private(sha256, member_id, why, since) VALUES (?, 1, 'held', '2026-01-01')", (sha,))
+    con.commit()
+    con.close()
+
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    # Fake uv: on `estate.py ingest`, record member 2 as a second sharer with a `new` private row (no new asset)
+    (bin_ / "uv").write_text(
+        "#!/bin/sh\n"
+        'echo "step $*"\n'
+        'case "$*" in *" ingest "*) '
+        f'sqlite3 "{db_path}" "INSERT OR IGNORE INTO sharers(sha256, member_id, shared_at) VALUES (\'{sha}\', 2, \'2026-01-02\'); '
+        f'INSERT OR IGNORE INTO private(sha256, member_id, why, since) VALUES (\'{sha}\', 2, \'new\', \'2026-01-02\');";; '
+        "esac\n"
+    )
+    (bin_ / "uv").chmod(0o755)
+    script = tmp_path / "app" / "ingest-iphone.sh"
+    script.parent.mkdir()
+    shutil.copy(ROOT / "ingest-iphone.sh", script)
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", TMPDIR=str(tmp_path), PHOTO_ESTATE_EVENTS="1")
+    out = subprocess.run([str(script), str(root)], env=env, check=True, capture_output=True, text=True).stdout
+    assert "nothing new" not in out, out
+    assert "private.py" in out and '"name":"catalog_ready"' in out, out
+
+
 def test_the_inbox_sweep_counts_member_folders(tmp_path):
     from upload import IngestJob
     inbox = tmp_path / "iphone"
