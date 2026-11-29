@@ -9,5 +9,5 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 xcrun swiftc -swift-version 5 -suppress-warnings -o "$out/gate-tests" \
     Shared/PhoneGate.swift Shared/UploadRequest.swift Shared/Server.swift Shared/ExtensionStatus.swift \
-    PhotoEstate/Gate/StoryModel.swift Tests/main.swift
+    PhotoEstate/Gate/StoryModel.swift PhotoEstate/Gate/AccessModel.swift Tests/main.swift
 "$out/gate-tests"

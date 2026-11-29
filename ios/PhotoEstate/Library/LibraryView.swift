@@ -48,7 +48,7 @@ struct LibraryView: View {
                         .offset(x: swipe)
                         .shadow(color: .black.opacity(moving ? 0.25 : 0), radius: 10)
                 }
-                if model.grid.tiles.isEmpty && !model.loading { Welcome().ignoresSafeArea() }
+                if (model.grid.tiles.isEmpty || !sync.hasSyncedCatalog) && !model.loading { Welcome().ignoresSafeArea() }
                 if model.scale.isCards && !model.grid.tiles.isEmpty {
                     PeriodsView(model: model, scale: model.scale, anchor: model.anchor, topInset: barHeight)
                         .id(model.scale)
@@ -79,7 +79,11 @@ struct LibraryView: View {
             }))
         }
         .sheet(isPresented: $settings) { ThisPhoneView(library: model) }
-        .onAppear { local.start(); model.reload(reset: false) }
+        .onAppear {
+            if sync.lastSynced != nil { local.start() }
+            model.reload(reset: false)
+        }
+        .onChange(of: sync.lastSynced) { _, synced in if synced != nil { local.start() } }
         .onChange(of: sync.revision) { _, _ in local.refresh(); model.catalogChanged() }
         .onChange(of: local.revision) { _, _ in model.catalogChanged() }
     }

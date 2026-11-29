@@ -28,7 +28,7 @@ What PhotoApp answers itself: the page and the home-screen app files, /api/info,
 favourites, album downloads (streamed by the handler), re-reading the catalog after an ingest, and the
 members (members.py):
 
-  GET  /request-access, POST /api/request-access {name?}   a login nobody has let in asks to be
+  GET  /request-access, GET|POST /api/request-access {name?}   a login nobody has let in asks to be
   GET  /api/me                        the member a request is for: name, role, status, upload policy
   GET  /members, /api/members         (sysadmin) every member with its logins; the people to link to
   POST /api/members/<id> {name?, role?, status?, upload_policy?, person_id?}   (sysadmin) approve, revoke...
@@ -161,7 +161,7 @@ HERE = Path(__file__).resolve().parent
 # with that rule (Auth.MEMBER); the album download and /video/ stream too, and the handler asks
 # PhotoApp.refusal before it sends them.
 ROUTE_AUTH: tuple[tuple[str, tuple[str, ...], Auth], ...] = (
-    ("GET", ("/request-access", "/manifest.webmanifest", "/sw.js", "/icon-"), Auth.PUBLIC),  # asking, and the home-screen app
+    ("GET", ("/request-access", "/api/request-access", "/manifest.webmanifest", "/sw.js", "/icon-"), Auth.PUBLIC),  # asking, and the home-screen app
     ("POST", ("/api/request-access",), Auth.PUBLIC),
     ("GET", ("/api/info",), Auth.PUBLIC),                   # a non-member is told only that the app is up
     ("GET", ("/members", "/api/members"), Auth.SYSADMIN),   # letting people in
@@ -1098,6 +1098,8 @@ class PhotoApp:
         one = lambda k, d="": (qs.get(k) or [d])[0]
         if path == "/request-access":
             return self.door(req, m)
+        if path == "/api/request-access":
+            return self.door_state(req, m)
         if path == "/api/info" and not Auth.MEMBER.allows(m):   # open: the app is up, and nothing of the library
             return json_response({"member": False})
         if path == "/api/me":
@@ -1608,6 +1610,17 @@ class PhotoApp:
             more += ('<p class="demo">The demo: be ' + ", ".join(f'<a class="link" href="/members?be={quote(x.login)}">'
                      f'{html.escape(x.name)}</a>' for x in sorted(self.roster.values(), key=lambda x: x.id or 0) if x.active) + "</p>")
         return Response(status, pages.plain(title, why, more), "text/html; charset=utf-8")
+
+    def door_state(self, req: Request, m: Member | None) -> Response:
+        """GET /api/request-access: what GET /request-access says to a browser, as JSON for the iPhone app."""
+        login = m.login if m else self.login(req.headers)
+        name = m.name if m else (req.headers.get("Tailscale-User-Name") or "")
+        return json_response({
+            "status": m.status if m else None,
+            "login": login,
+            "name": name,
+            "sysadmin": self.sysadmin.name if self.sysadmin else "",
+        })
 
     def ask_in(self, req: Request, m: Member | None) -> Response:
         """POST /api/request-access {name?}: a login nobody has let in becomes a pending member. A form's post is

@@ -20,6 +20,10 @@ final class SyncEngine: ObservableObject {
     @Published private(set) var photos = 0            // in the phone's catalog
     @Published private(set) var serverTotal = 0       // in the server's, as last heard
     @Published private(set) var lastSynced: Date?
+    /// Set when the server refuses this phone with 403 (not a member yet, waiting for approval, or revoked).
+    @Published private(set) var access: AccessInfo?
+    /// Whether this phone has ever synced a catalog from the server (local camera roll alone does not count).
+    var hasSyncedCatalog: Bool { photos > 0 || lastSynced != nil }
     /// Did the last request to the server get an answer. Kept current while the app is open: any request
     /// says so (`markOnline`), a change of network asks again, and while it is false so does a slow knock.
     @Published private(set) var online = true { didSet { if !online && oldValue { knock() } } }
@@ -85,10 +89,34 @@ final class SyncEngine: ObservableObject {
     /// The phone's copy was changed here to match something the server has just agreed to (a favourite).
     func catalogEdited() { revision += 1 }
 
+    /// Ask the server to let this phone's tailnet login into the library (`POST /api/request-access`).
+    func requestAccess(name: String) async throws {
+        let got = try await API.post("api/request-access", ["name": name])
+        if let next = (access ?? .olderServer).afterRequest(status: got["status"] as? String, submittedName: name) {
+            access = next
+        } else {
+            access = nil
+            await sync()
+        }
+    }
+
+    private func fetchAccess() async -> AccessInfo? {
+        do {
+            let (data, resp) = try await session.data(from: Server.baseURL.appendingPathComponent("api/request-access"))
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 404 { return .olderServer }
+            if code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return AccessInfo.parse(j)
+            }
+        } catch {}
+        return access ?? .olderServer
+    }
+
     private func run() async {
         state = .syncing
         do {
             var applied = 0
+            var retried403 = false
             while true {
                 let cursor = try await Catalog.shared.store.read { try Catalog.cursor($0) }
                 var url = URLComponents(url: Server.baseURL.appendingPathComponent("api/sync"), resolvingAgainstBaseURL: false)!
@@ -101,11 +129,23 @@ final class SyncEngine: ObservableObject {
                     try await Task.sleep(for: .seconds(3))
                     continue
                 }
+                if code == 403 {
+                    if let info = await fetchAccess() {
+                        access = info
+                        state = .idle
+                        return
+                    }
+                    if !retried403 {         // approved right between /api/sync and /api/request-access
+                        retried403 = true
+                        continue
+                    }
+                }
                 guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let epoch = j["epoch"] as? String, let since = (j["since"] as? NSNumber)?.intValue,
                       let after = j["after"] as? String else {
                     throw SQLiteError(description: code == 404 ? "The server is too old to sync with: update it." : "The server said \(code).")
                 }
+                if access != nil { access = nil }
                 let rows = j["photos"] as? [[String: Any]] ?? []
                 let deleted = j["deleted"] as? [String] ?? []
                 let more = j["more"] as? Bool ?? false
