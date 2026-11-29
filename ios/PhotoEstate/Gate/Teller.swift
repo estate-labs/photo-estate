@@ -279,32 +279,102 @@ struct TellView: View {
 }
 
 /// One story, as the viewer's details and the Inbox show it: who told it and when, the words or the transcript (or
-/// where it is), and its recording to play.
+/// where it is), its recording to play, and — for the teller's own transcribed recording — an inline Edit control.
 struct StoryRow: View {
     let story: Story
     var showQuestion = true
+    var onUpdated: ((Story) -> Void)? = nil
     @ObservedObject private var player = StoryPlayer.shared
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var saving = false
+    @State private var editError: String?
+    @FocusState private var editFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(StoryText.toldBy(story)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             if showQuestion, let q = story.question { Text("Answering “\(q)”").font(.footnote).foregroundStyle(.secondary) }
             if let t = story.text { Text(t).font(.callout) }
-            if let t = StoryText.transcript(story) {
+            if editing {
+                TextField("Edit transcript", text: $draft, axis: .vertical)
+                    .lineLimit(3...10)
+                    .font(.callout)
+                    .padding(10)
+                    .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .disabled(saving)
+                    .focused($editFocused)
+                    .toolbar {
+                        if editFocused { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editFocused = false } } }
+                    }
+                if let editError { Text(editError).font(.footnote).foregroundStyle(.red) }
+                HStack {
+                    Button("Cancel") { editFocused = false; editing = false; editError = nil }
+                        .buttonStyle(.bordered).disabled(saving)
+                    Spacer()
+                    Button(saving ? "Saving…" : "Save") { saveTranscript() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(saving || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .controlSize(.small)
+                .padding(.top, 2)
+            } else if let t = StoryText.transcript(story) {
                 Text(t.text).font(.callout).italic(!t.final).foregroundStyle(t.final ? .primary : .secondary)
             }
-            if let url = story.recording {
-                Button { player.toggle(story.id, url) } label: {
-                    Label(player.playing == story.id ? "Pause" : player.loading == story.id ? "Loading…" : "Play the recording",
-                          systemImage: player.playing == story.id ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.callout.weight(.semibold))
+            if story.recording != nil || (story.canEditTranscript && onUpdated != nil && !editing) {
+                HStack(spacing: 16) {
+                    if let url = story.recording {
+                        Button { player.toggle(story.id, url) } label: {
+                            Label(player.playing == story.id ? "Pause" : player.loading == story.id ? "Loading…" : "Play the recording",
+                                  systemImage: player.playing == story.id ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.callout.weight(.semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Color.sun)
+                    }
+                    Spacer()
+                    if story.canEditTranscript, onUpdated != nil, !editing {
+                        Button {
+                            Haptics.tick()
+                            draft = story.transcript ?? ""
+                            editError = nil
+                            editing = true
+                            editFocused = true
+                        } label: {
+                            Label("Edit", systemImage: "pencil").font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel("Edit transcript")
+                    }
                 }
-                .buttonStyle(.plain).foregroundStyle(Color.sun).padding(.top, 3)
+                .padding(.top, 3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(Color.well, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func saveTranscript() {
+        let cleaned = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, !saving else { return }
+        saving = true
+        editError = nil
+        editFocused = false
+        Task {
+            defer { saving = false }
+            do {
+                let req = StorySend.editTranscriptRequest(base: Server.baseURL, story: story.id, transcript: cleaned)
+                guard let updated = Story(try await API.json(req)) else {
+                    editError = "The server’s answer could not be read."
+                    return
+                }
+                Haptics.tap()
+                editing = false
+                onUpdated?(updated)
+            } catch {
+                editError = (error as? APIError)?.description ?? "Your server isn’t reachable."
+            }
+        }
     }
 }
 

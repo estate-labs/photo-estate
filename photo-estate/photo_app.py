@@ -1279,17 +1279,19 @@ class PhotoApp:
 
     # -- questions and stories (stories.py) ----------------------------------------------------------------
 
-    STORY_ROUTE = re.compile(r"/api/questions(?:/(\d+)/(answer|dismiss))?|/api/stories(?:/(\d+)/recording)?"
+    STORY_ROUTE = re.compile(r"/api/questions(?:/(\d+)/(answer|dismiss))?|/api/stories(?:/(\d+)/(recording|transcript))?"
                              r"|/api/photos/([0-9a-f]{64})/stories|/api/albums/(\d+)/stories")
 
     def stories_route(self, method: str, path: str, qs: dict, req: Request, m: Member | None) -> Response | None:
         """The member's questions, answering one (typed: JSON {text}; spoken: the recording as the body, with its
-        audio Content-Type), telling a story about photos, and reading a photo's or a series' stories, or a story's
-        recording (with Range). None if the path is none of these. Inside the gate: every photo is asked may_see."""
+        audio Content-Type), telling a story about photos, editing a spoken story's transcript, and reading a photo's
+        or a series' stories, or a story's recording (with Range). None if the path is none of these. Inside the gate:
+        every photo is asked may_see."""
         r = self.STORY_ROUTE.fullmatch(path)
         if r is None:
             return None
-        qid, what, sid, sha, album = int(r[1]) if r[1] else None, r[2], int(r[3]) if r[3] else None, r[4], r[5]
+        qid, what, sid, swhat, sha, album = (int(r[1]) if r[1] else None, r[2], int(r[3]) if r[3] else None,
+                                             r[4], r[5], r[6])
         viewer, recording = m.id if m else None, None
         con = connect(self.a.db)
         try:
@@ -1310,8 +1312,13 @@ class PhotoApp:
                 if got is None:
                     return json_response({"error": "no such album"}, 404)
                 return json_response({"album": int(album), "stories": stories.album_stories(con, got[1], viewer, self.unseen)})
-            if method == "GET" and sid is not None:
+            if method == "GET" and sid is not None and swhat == "recording":
                 return self.recording(con, sid, viewer, req)
+            if method == "POST" and sid is not None and swhat == "transcript":
+                body = parse_json(req.body)
+                if not isinstance(body, dict):
+                    return json_response({"error": "expected a JSON object"}, 400)
+                return json_response(stories.edit_transcript(con, sid, viewer, body.get("transcript"), self.unseen))
             if method != "POST" or not (qid is not None or path == "/api/stories"):
                 return NOT_FOUND
             if qid is not None and what == "dismiss":

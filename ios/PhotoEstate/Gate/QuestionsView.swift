@@ -112,7 +112,7 @@ private struct QuestionCard: View {
             }
             if let s = story ?? answer {
                 Text("YOUR ANSWER").font(.caption2.weight(.semibold)).kerning(1).foregroundStyle(.secondary).padding(.top, 4)
-                StoryRow(story: s, showQuestion: false)
+                StoryRow(story: s, showQuestion: false, onUpdated: { story = $0 })
                     .task(id: s.id) { await StoryFollow.until(s) { story = $0 } }
             } else {
                 TellView(teller: teller, prompt: "Your answer: type it, or record it", sendLabel: "Send answer", dismiss: "I don’t know") {
