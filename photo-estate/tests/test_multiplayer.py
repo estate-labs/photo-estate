@@ -629,3 +629,52 @@ def test_photo_link_endpoint_respects_privacy_and_filters(app):
     call(app, "POST", "/api/private", ADA, {"shas": [x], "private": False})
     assert call(app, "GET", f"/api/photos/{x}", BEN)["sha"] == x
     call(app, "GET", f"/api/photos/{x}", {"X-Demo-Member": "stranger"}, expect=403)
+
+
+def test_live_visible_for_and_shared_for_are_single_flight_after_relook(app):
+    """Concurrent callers of Live.visible_for / Live.shared_for for the same member after relook() must wait
+    on one in-flight build rather than computing N copies of Catalog.view() in parallel on the GIL."""
+    import concurrent.futures
+    import threading
+    import time
+
+    c = app.live.cat
+    v_calls, s_calls = [], []
+    v_entered, s_entered = threading.Event(), threading.Event()
+    fail_once = [True]
+
+    class SlowLooks:
+        def __call__(self, cat, member):
+            v_calls.append(member)
+            v_entered.set()
+            time.sleep(0.05)
+            if fail_once[0]:
+                fail_once[0] = False
+                raise RuntimeError("transient look failure")
+            return catalog.everything(cat, member)
+
+        def shared(self, cat, member):
+            s_calls.append(member)
+            s_entered.set()
+            time.sleep(0.05)
+            return catalog.everything(cat, member)[0]
+
+    live = catalog.Live(c, SlowLooks())
+    # Error recovery: a failing builder wakes waiters cleanly and does not poison future calls
+    with pytest.raises(RuntimeError, match="transient look failure"):
+        live.visible_for(1)
+    assert len(v_calls) == 1
+
+    # Single-flight visible_for: 8 concurrent callers compute the View exactly once
+    v_calls.clear()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(live.visible_for, 1) for _ in range(8)]
+        got = [f.result(timeout=5) for f in futs]
+    assert len(v_calls) == 1 and all(v is got[0] for v in got)
+
+    # After relook(), 8 concurrent shared_for callers compute shared exactly once
+    live.relook()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(live.shared_for, 1) for _ in range(8)]
+        sgot = [f.result(timeout=5) for f in futs]
+    assert len(s_calls) == 1 and all(s is sgot[0] for s in sgot)

@@ -317,7 +317,7 @@ async function setKeep(items, keep) {
 }
 
 const monthHead = m => { const label = new Date(m + "-15T12:00:00"); return `<div class="m">${isNaN(label) ? "No<br>date" : label.toLocaleDateString("en-US", { month: "short" }) + "<br>" + label.getFullYear()}</div>`; };
-const secHead = (key, n) => { const w = SECTION_WORDS[key] || { title: key, note: "" }; return `<div class="sec"><b>${esc(w.title)}</b><span class="num">${fmt(n)}</span><small>${esc(w.note)}</small></div>`; };
+const secHead = (key, n) => { const w = SECTION_WORDS[key] || { title: key, note: "" }; return `<div class="sec" data-sec="${esc(key)}"><b>${esc(w.title)}</b><span class="num">${fmt(n)}</span><small>${esc(w.note)}</small></div>`; };
 function render() {
   shown = S.items.filter(it => filter === "all" || kept(it));
   const per = {};
@@ -604,11 +604,30 @@ async function reviewed(through) {
     if (!confirm(`${m ? `Release the ${plural(m, "photo")} you marked, and keep` : "Keep"} ${n - m === n ? "all " : "the other "}${plural(n - m, "photo")} private? `
       + "They leave this review; Search for is:held still lists what you keep, and each can be released from its photo.")) return;
   }
+  const prev = shown.map(it => it.sha);
   const r = await HELD.upTo(through);
   if (!r.ok) { paintBars(); return toast(`Could not save that: ${r.error.message}`, { ms: 5000 }); }
   const { released, kept: keptN, waiting } = r.value;
-  render(); paintZoom();
-  scrollTo(0, 0);
+  shown = S.items.filter(it => filter === "all" || kept(it));
+  if (!shown.length) {
+    scrollTo(0, 0);
+    render();
+  } else {
+    const stay = new Set(shown.map(it => it.sha));
+    for (const sha of prev) if (!stay.has(sha)) tile(sha)?.remove();
+    const per = {};
+    for (const it of shown) per[it.section] = (per[it.section] || 0) + 1;
+    for (const sec of document.querySelectorAll("#grid .sec")) {
+      const c = per[sec.dataset.sec] || 0;
+      if (!c) sec.remove();
+      else { const num = $(".num", sec); if (num) num.textContent = fmt(c); }
+    }
+    if (!stay.has(cur)) cur = shown[0]?.sha ?? null;
+    tile(cur)?.classList.add("on");
+    paintBars();
+    scrollTo(0, 0);
+  }
+  paintZoom();
   toast([released && `${plural(released, "photo")} released: the family sees ${released === 1 ? "it" : "them"} now`,
     keptN && `${fmt(keptN)} kept private`, waiting ? `${fmt(waiting)} still to look over` : "nothing left to look over"].filter(Boolean).join(" · "));
 }

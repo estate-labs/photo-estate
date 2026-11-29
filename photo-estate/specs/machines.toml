@@ -199,4 +199,4 @@ model = "PhoneReplica.tla"
 # ios/PhotoEstate/Catalog/SyncEngine.swift (SyncEngine.run), Catalog.swift (Catalog.cursor, applyPage, apply,
 # dropOtherEpochs, keep), API.swift (Favourites.set, keep). Their stamp is still to be wired in)
 code = { "sync.py" = ["Feed.update", "Feed.touch", "Feed._write", "Feed._agree", "Feed.page"], "photo_app.py" = ["PhotoApp.feed_of", "PhotoApp.feed_rows", "PhotoApp.feed_update", "PhotoApp.sync_route", "PhotoApp.set_favorites", "PhotoApp.favorite"], "catalog.py" = ["View.feed_row"] }
-stamp = "23326367716f528a"
+stamp = "93497e60f4b0e66a"

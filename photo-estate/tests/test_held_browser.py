@@ -143,9 +143,13 @@ def test_ben_looks_his_held_photos_over_a_stretch_at_a_time(served, be, shots): 
     p.wait_for_timeout(400)
     both_schemes(p, shots / "held-zoom")
     p.keyboard.press("Escape")
+    # Tag a remaining tile's DOM node before pressing U so we verify incremental removal (no full innerHTML rebuild)
+    p.evaluate(f"() => {{ document.getElementById('t{listed[5]}').__keptNode = true; }}")
     p.keyboard.press("u")
     p.wait_for_function("() => document.querySelectorAll('#grid .t').length === 7")
     assert tiles(p) == listed[5:], "what it covered left the review; the rest waits, in order"
+    assert p.evaluate(f"() => document.getElementById('t{listed[5]}').__keptNode === true"), "remaining tiles must not be rebuilt"
+    assert p.eval_on_selector_all("#grid .sec b", "bs => bs.map(b => b.textContent)") == SECTIONS[2:], "emptied sections removed"
     cleo = set(seen(app, CLEO))
     assert {listed[1], listed[3]} <= cleo and not ({listed[0], listed[2], listed[4], *listed[5:]} & cleo)
     assert call(app, "GET", "/api/held?count=1", BEN) == {"held": 10, "waiting": 7}
