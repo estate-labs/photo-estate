@@ -526,6 +526,12 @@ ShareAfterAllStays == \A p \in after : (wish[p] = "share" /\ ~Conflict(H(p))) =>
 \* The server answers 400 to a hash in both lists, and would to every POST after (private.change_tombstones)
 NeverBothLists == uAdd \cap uLift = {}
 
+\* LocalPhotos (ios/PhotoEstate/Library/LocalPhotos.swift) shows uncatalogued photos on this iPhone with an
+\* upload-pending badge. Guarded: it consults Gate.localExcluded, so a photo kept back (optedOut), waiting
+\* in a review batch, or an unreviewed candidate is never shown as a pending upload in the Library.
+ShownAsPending(p) == H(p) \notin got /\ (Guarded => ~(p \in Held \/ p \in cand))
+KeptBackNotShownAsPending == \A p \in P : (p \in kept \/ p \in InBatch \/ p \in cand) => ~ShownAsPending(p)
+
 (* Broken by the code as it is, and not in PhoneGate.cfg: a question for the owner (see the end of this module) *)
 
 \* A batch waits only where the member can see it: the Inbox shows the phone's batches only while gated

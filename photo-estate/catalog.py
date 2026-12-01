@@ -397,16 +397,20 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
         F = np.frombuffer(b"".join(r[2] for r in rows), dtype=np.float16).reshape(len(rows), -1).astype(np.float32) \
             if rows else np.zeros((0, M.shape[1]), np.float32)
         del rows
-    # What a photo's source said (assets.favorited) is a favourite of the photo's sharers only (the
-    # multiplayer plan): read who they are for those photos, by key. A photo with no sharer yet (a catalog
-    # `estate.py migrate` has not been run on) counts as the first sysadmin's (lenses.py).
+    # Who shared each photo (the `sharers` table): used for contributor attribution, Everyone/Mine library scope,
+    # and source favourites (`fav_sharers`: assets.favorited applies only to the photo's sharers). A photo with no
+    # sharer yet (before `estate.py migrate`) counts as the first sysadmin's.
     said_shas = [s for s in shas if said.get(s)]
     try:
-        fav_sharers: dict[str, tuple[int, ...]] = {}
-        for sha, mid in where_in("SELECT sha256, member_id FROM sharers WHERE sha256 IN", said_shas):
-            fav_sharers[sha] = fav_sharers.get(sha, ()) + (mid,)
+        sharers: dict[str, tuple[int, ...]] = {}
+        for sha, mid in con.execute("SELECT sha256, member_id FROM sharers ORDER BY shared_at, member_id"):
+            if sha in index:
+                cur = sharers.get(sha, ())
+                if mid not in cur:
+                    sharers[sha] = cur + (mid,)
     except sqlite3.OperationalError:     # a catalog from before the sharers table
-        fav_sharers = {}
+        sharers = {}
+    fav_sharers: dict[str, tuple[int, ...]] = {s: sharers[s] for s in said_shas if s in sharers}
     scorers = load_scorers(con, model)   # what "Best first" goes by (scores.py); none in a catalog without them
     con.close()
     raw = {"shas": shas, "index": index, "M": M, "meta": meta, "tagged": tagged, "said": said, "orphans": orphans,
@@ -537,7 +541,7 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
     return Catalog(
         shas=shas, N=N, index=index, M=M, meta=meta, events=events, trips=trips, has_faces=has_faces, when=when,
         year=year, ym=ym, m0=m0, nmonths=nmonths, cols=cols, event_of=event_of, trip_of=trip_of, said_fav=said_fav,
-        fav_sharers=fav_sharers, shot=shot, ars=ars, oldest=oldest, newest=newest, single=single, multi=multi,
+        fav_sharers=fav_sharers, sharers=sharers, shot=shot, ars=ars, oldest=oldest, newest=newest, single=single, multi=multi,
         people_ix=people_ix, who=who, where=where, cities=cities, common_place=common_place, word_re=word_re,
         video=video, clips=clips, live=live, stills=stills, F=F, frame_of=frame_of, frame_t=frame_t, best=best,
         rank=rank, secs=secs, score=score, raw=raw, model=model, demo=demo)
@@ -570,6 +574,7 @@ class Catalog:
     trip_of: NDArray[np.object_]         # trip id or None
     said_fav: NDArray[np.bool_]          # the photo's source said it is a favourite (assets.favorited)
     fav_sharers: dict[str, tuple[int, ...]]   # a photo of said_fav -> its sharers (members.id), whose favourite that is
+    sharers: dict[str, tuple[int, ...]]  # every photo with explicit sharers -> tuple of members.id
     shot: NDArray[np.bool_]              # a screenshot
     ars: NDArray[np.float32]             # aspect ratio of the thumbnail
     oldest: NDArray[np.intp]             # every photo, oldest first, undated last
@@ -598,7 +603,8 @@ class Catalog:
     model: str
     demo: bool
 
-    def view(self, member: int | None, hide, fav, shared=None, mine=None) -> View:
+    def view(self, member: int | None, hide, fav, shared=None, mine=None,
+             sysadmin: int | None = None, private_by: dict[str, frozenset[int]] | None = None) -> View:
         """What `member` sees: every photo `shared` lets them be shown (all, by default) that `hide` (a bool
         per photo) does not leave out, with `fav` (a bool per photo) their favourites, and `mine` their own
         private photos (sha -> {why, since, until}: private.py). Its stacks, trip cards and counts are worked
@@ -620,11 +626,13 @@ class Catalog:
                     held[g], stack_live[g] = r, its_clip
         v = View(cat=self, member=member, shared=shared, visible=visible, fav=np.asarray(fav, bool).copy(),
                  stack_of=stack_of, stack_n=stack_n, dup=~top, stack_live=stack_live, trip_list=[],
-                 mine={s: x for s, x in (mine or {}).items() if s in self.index})
+                 mine={s: x for s, x in (mine or {}).items() if s in self.index},
+                 sysadmin=sysadmin, private_by=dict(private_by or {}))
         v.trip_list = v.trip_cards()
         v.info = {"total": int(visible.sum()), "videos": int((visible & self.video).sum()),
                   "model": self.model, "m0": self.m0, "months": self.nmonths,
                   "trips": v.trip_list, "demo": bool(self.demo), "faces": self.has_faces, "best": self.best is not None,
+                  "private_count": len(v.mine),
                   **v.facet_counts({})}
         return v
 
@@ -719,11 +727,41 @@ class View:
     trip_list: list[TripCard]            # trips with a visible photo, newest first
     info: dict[str, Any] = field(default_factory=dict)   # what /api/info answers
     mine: dict[str, dict] = field(default_factory=dict)  # the member's own private photos: sha -> {why, since, until}
+    sysadmin: int | None = None                          # first active sysadmin (owns sharer-less legacy photos)
+    private_by: dict[str, frozenset[int]] = field(default_factory=dict)  # sha -> members currently holding it private
+
+    def sharers_of(self, sha: str) -> tuple[int, ...]:
+        """Visible sharers of `sha` for this viewer: omits any *other* member who currently holds their copy
+        private, so multi-sharer attribution never leaks a withdrawn copy."""
+        raw = self.cat.sharers.get(sha)
+        if not raw:
+            raw = (self.sysadmin,) if self.sysadmin is not None else ()
+        if not raw:
+            return ()
+        held = self.private_by.get(sha)
+        if not held:
+            return raw
+        return tuple(m for m in raw if m == self.member or m not in held)
+
+    def sharer_mask(self, mid: int) -> NDArray[np.bool_]:
+        """Photos where `mid` is a visible sharer for this viewer."""
+        return np.fromiter((mid in self.sharers_of(s) for s in self.cat.shas), bool, self.cat.N)
 
     def private_mask(self, why: str | None = None):
         """The member's own private photos (`why`: only those held, or withdrawn), a bool per photo."""
         out = np.zeros(self.cat.N, bool)
         out[[self.cat.index[s] for s, x in self.mine.items() if why is None or x["why"] == why]] = True
+        return out
+
+    def only_private_mask(self) -> NDArray[np.bool_]:
+        """Photos in this view that are strictly private to the viewer (no other sharer shares them publicly).
+        Used by `scope=everyone` so the shared family view never surprises a user with their own private items."""
+        out = np.zeros(self.cat.N, bool)
+        for s in self.mine:
+            # Shared with everyone if another sharer (not holding it private) is also in sharers_of(s)
+            others = [m for m in self.sharers_of(s) if m != self.member]
+            if not others:
+                out[self.cat.index[s]] = True
         return out
 
     def trip_cards(self) -> list[TripCard]:
@@ -767,9 +805,11 @@ class View:
                 "fav": int((self.combine(masks, skip="fav") & self.fav).sum()), "matching": int(self.combine(masks).sum())}
 
     def row(self, sha: str) -> dict:
-        """A photo as a result list sends it: its facts, `fav`, whether it is this member's favourite, and for one
-        private to them, `private`: why (held, withdrawn, or new: not checked yet)."""
+        """A photo as a result list sends it: its facts, `fav`, whether it is this member's favourite, `sharers`
+        (visible contributor member ids), and for one private to them, `private`: why (held, withdrawn, or new)."""
         out = dict(sha=sha, **self.cat.meta[sha], fav=bool(self.fav[self.cat.index[sha]]))
+        if sh := self.sharers_of(sha):
+            out["sharers"] = list(sh)
         if sha in self.mine:
             out["private"] = self.mine[sha]["why"]
         return out
@@ -788,10 +828,16 @@ class View:
             out["best"] = round(float(self.cat.score[i]), 3)
         return out
 
-    def feed_row(self, sha: str) -> dict:
-        """A photo as the sync feed (sync.py) and /api/sync carry it: its search result plus feed_extra."""
+    def feed_row(self, sha: str, fav: bool | None = None) -> dict:
+        """A photo as the sync feed (sync.py) and /api/sync carry it: its search result plus feed_extra,
+        visible `sharers`, and `private` when held/withdrawn/new to this member."""
         i = self.cat.index[sha]
-        return dict(self.cat.meta[sha], fav=bool(self.fav[i]), **self.feed_extra(i))
+        out = dict(self.cat.meta[sha], fav=bool(self.fav[i]) if fav is None else fav, **self.feed_extra(i))
+        if sh := self.sharers_of(sha):
+            out["sharers"] = list(sh)
+        if sha in self.mine:
+            out["private"] = self.mine[sha]["why"]
+        return out
 
     def cover_of(self, run, fallback=None) -> int:
         """The photo to put on the front of a set of photos (`run`: their places in the catalog): a
@@ -965,7 +1011,10 @@ class Live:
             try:
                 shared, hide, fav = looks(cat, member)
                 mine = getattr(looks, "mine", None)
-                v = cat.view(member, hide, fav, shared, mine(member) if mine else None)
+                priv = getattr(looks, "private", None)
+                pby = {s: frozenset(ms) for s, ms in priv.rows.items()} if priv is not None else None
+                v = cat.view(member, hide, fav, shared, mine(member) if mine else None,
+                             sysadmin=getattr(looks, "sysadmin", None), private_by=pby)
                 with self.views_lock:
                     if self.cat is cat and self.looks is looks:
                         v = self.views.setdefault(member, v)

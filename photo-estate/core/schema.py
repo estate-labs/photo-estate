@@ -424,7 +424,8 @@ ADDED = {
     # run a listener started journal:<entry id>/<what it is about>: listeners.py)
     "tasks": {"agent_tasks": (("acting_for", "INT"), ("started_by", "TEXT"))},
     # questions_per_week: this member's own allowance of questions (stories.py: NULL, the estate's ALLOWANCE)
-    "members": {"members": (("questions_per_week", "INT"),)},
+    # default_scope: the Library scope this member opens on ("mine" | "everyone"; NULL: "everyone" for sysadmin, "mine" for members)
+    "members": {"members": (("questions_per_week", "INT"), ("default_scope", "TEXT"))},
     # seconds: how long a recording is, as the teller's page measured it (a browser's MP4 says nothing of its length
     # until played); NULL when it was not sent (the phone, a text story)
     "stories": {"stories": (("seconds", "REAL"),)},

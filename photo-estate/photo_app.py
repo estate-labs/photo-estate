@@ -723,8 +723,7 @@ class PhotoApp:
         Takes an optional snapshot of `v.fav` so feed_update() can build the dicts outside the catalog gate."""
         if fav is None:
             return {s: v.feed_row(s) for s, ok in zip(v.cat.shas, v.visible) if ok}
-        meta = v.cat.meta
-        return {s: dict(meta[s], fav=bool(fav[i]), **v.feed_extra(i))
+        return {s: v.feed_row(s, bool(fav[i]))
                 for i, (s, ok) in enumerate(zip(v.cat.shas, v.visible)) if ok}
 
     def sync_route(self, qs: dict, viewer: int | None, v: catalog.View) -> Response:
@@ -1067,6 +1066,8 @@ class PhotoApp:
         if (got := self.stories_route("POST", path, qs, req, m)) is not None:   # (a recording is its own body, not JSON)
             return got
         body = parse_json(req.body)
+        if path == "/api/me":
+            return self.update_me(body, m)
         if (mid := re.fullmatch(r"/api/members/(\d+)", path)) is not None:
             return self.change_member(int(mid[1]), body, m)
         if path == "/api/favorite":
@@ -1152,7 +1153,10 @@ class PhotoApp:
             return Response.of(got)
         v = self.live.visible_for(viewer)
         if path == "/api/info":   # (compare: the experiment is on, so the Library's menu offers it)
-            return json_response({**v.info, "compare": True} if self.compare else v.info)
+            extra: dict[str, object] = {"members": self.member_counts(v)}
+            if self.compare:
+                extra["compare"] = True
+            return json_response({**v.info, **extra})
         if path == "/api/sync":   # what changed since a device last asked (sync.py), in the member's own feed
             return self.sync_route(qs, viewer, v)
         if path in self.app_files:
@@ -1632,6 +1636,37 @@ class PhotoApp:
         if form:
             return Response(303, b"", "text/plain", "no-store", {"Location": "/request-access"})
         return json_response({"status": m.status})
+
+    def update_me(self, body, m: Member | None) -> Response:
+        """POST /api/me {default_scope}: a member updates their own view preferences."""
+        if not isinstance(body, dict):
+            return json_response({"error": "expected a JSON object"}, 400)
+        if m is None or m.id is None:
+            return json_response({"error": "no member to update"}, 400)
+        if "default_scope" not in body:
+            return json_response(m.public())
+        con = connect(self.a.db)
+        try:
+            got = members.set_preference(con, m.id, default_scope=body.get("default_scope"))
+        except ValueError as e:
+            return json_response({"error": str(e)}, 400)
+        finally:
+            con.close()
+        self.load_members()
+        return json_response(replace(got, login=m.login, local=m.local).public())
+
+    def member_counts(self, v: catalog.View) -> list[dict]:
+        """Active person members with how many visible photos each contributed (for the Everyone/Mine scope picker
+        and Search 'Shared by' filter). Counts only photos visible to the viewer, never leaking private items."""
+        con = connect(self.a.db)
+        try:
+            people = members.family(con)
+        finally:
+            con.close()
+        shared = v.visible & ~v.only_private_mask()
+        return [{"id": x.id, "name": x.name, "role": x.role,
+                 "n": int((shared & v.sharer_mask(x.id)).sum())}
+                for x in people if x.id is not None]
 
     def members_listing(self, m: Member | None) -> Response:
         """GET /api/members (sysadmin): every member with its logins, the people a member can be linked to."""

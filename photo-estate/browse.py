@@ -243,6 +243,17 @@ class Browse:
             masks["kind"] = c.video if kind == "video" else ~c.video
         if (qs.get("hidden") or ["0"])[0] == "1":   # what the member's filters hide (of what they may be shown)
             masks["hidden"] = ~v.visible
+        lib_scope = (qs.get("scope") or [""])[0]
+        if lib_scope == "everyone":
+            masks["scope"] = ~v.only_private_mask()
+        elif lib_scope == "mine" and v.member is not None:
+            masks["scope"] = v.sharer_mask(v.member)
+        elif lib_scope == "private":
+            masks["scope"] = v.private_mask()
+        if qs.get("sharer"):
+            mids = [int(x) for x in qs["sharer"] if x.lstrip("-").isdigit()]
+            if mids:
+                masks["sharer"] = np.logical_or.reduce([v.sharer_mask(mid) for mid in mids])
         one = c.index.get((qs.get("stack") or [""])[0])
         if one is not None and not v.shared[one]:
             one = None        # a photo they may not be shown: as a sha the library does not have

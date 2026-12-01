@@ -112,7 +112,20 @@ test("growsFrom: the question as search_photos takes it, for a series; null when
     { query: "beach", people: ["Ben", "Cleo"], place: "Pokolbin", date_from: "2017-01", date_to: "2018-12", favorite: true, kind: "photo" });
   assert.deepEqual(growsFrom(p("album=Summer&camera=X100&trip=12&event=99&kind=video")), { album: "Summer", camera: "X100", trip: 12, event: 99, kind: "video" });
   assert.deepEqual(growsFrom(p("country=Australia")), { place: "Australia" });
-  for (const q of ["", "sha=ab", "stack=ab", "q=x&hidden=1", "q=x&sort=name", "lens=50mm", "city=A&city=B", "city=A&country=B", "album=A&album=B"]) {
+  for (const q of ["", "sha=ab", "stack=ab", "q=x&hidden=1", "q=x&scope=mine", "q=x&sharer=2", "q=x&sort=name", "lens=50mm", "city=A&city=B", "city=A&country=B", "album=A&album=B"]) {
     assert.equal(growsFrom(p(q)), null, q);
   }
+});
+
+test("multiplayer scope and sharer filters round-trip and count as filtered", () => {
+  const s = fromParams(new URLSearchParams("scope=private&sharer=2&sharer=3"));
+  assert.equal(s.scope, "private");
+  assert.deepEqual(s.sharer, ["2", "3"]);
+  assert.equal(filtered(s), true);
+  assert.equal(isEmpty(s), false);
+  assert.equal(String(toParams(s)), "scope=private&sharer=2&sharer=3");
+  const c = copy(s);
+  c.sharer.push("4");
+  assert.deepEqual(s.sharer, ["2", "3"]);
+  assert.equal(fromParams(new URLSearchParams("scope=bogus")).scope, "");
 });

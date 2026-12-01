@@ -10,6 +10,7 @@ struct LibraryView: View {
     @EnvironmentObject private var router: Router
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var local = LocalPhotos.shared
+    @ObservedObject private var gate = GateModel.shared
     @State private var settings = false
     @State private var barHeight: CGFloat = 0
     @State private var width: CGFloat = 400
@@ -48,7 +49,13 @@ struct LibraryView: View {
                         .offset(x: swipe)
                         .shadow(color: .black.opacity(moving ? 0.25 : 0), radius: 10)
                 }
-                if model.grid.tiles.isEmpty && !model.loading { Welcome().ignoresSafeArea() }
+                if model.grid.tiles.isEmpty && !model.loading {
+                    if sync.photos > 0 && (model.query.libScope == .mine || model.query.libScope == .private || model.query.sharer != nil) {
+                        EmptyScopeView(model: model).ignoresSafeArea()
+                    } else {
+                        Welcome().ignoresSafeArea()
+                    }
+                }
                 if model.scale.isCards && !model.grid.tiles.isEmpty {
                     PeriodsView(model: model, scale: model.scale, anchor: model.anchor, topInset: barHeight)
                         .id(model.scale)
@@ -79,43 +86,191 @@ struct LibraryView: View {
             }))
         }
         .sheet(isPresented: $settings) { ThisPhoneView(library: model) }
-        .onAppear { local.start(); model.reload(reset: false) }
+        .onAppear { local.start(); model.syncDefaultScope(); model.reload(reset: false) }
         .onChange(of: sync.revision) { _, _ in local.refresh(); model.catalogChanged() }
         .onChange(of: local.revision) { _, _ in model.catalogChanged() }
+        .onChange(of: gate.me) { _, _ in model.syncDefaultScope(); model.catalogChanged() }
+        .onChange(of: gate.members) { _, _ in model.syncDefaultScope() }
     }
 }
 
-/// The Library's one row of controls, floating over the photos: Years / Months / All on the left,
-/// the view options and what is on this iPhone on the right.
+/// The Library's floating top controls: Years / Months / All and view options, plus the
+/// multiplayer scope bar (`Everyone | Mine`, contributor menu, `Private`) when the estate has members.
 struct TopBar: View {
     @ObservedObject var model: LibraryModel
     @Binding var settings: Bool
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var downloads = Downloader.shared
+    @ObservedObject private var gate = GateModel.shared
+
+    private var showScope: Bool { gate.members.count > 1 || gate.privateCount > 0 }
 
     var body: some View {
-        HStack(spacing: 8) {
-            ScalePicker(model: model)
-            Spacer(minLength: 0)
-            // Two buttons side by side: each is a full finger wide and answers anywhere in its own half, with a
-            // gap between, so a tap meant for one never lands on the other.
-            HStack(spacing: 6) {
-                ViewMenu(model: model, width: 46)
-                Button { settings = true } label: {
-                    Image(systemName: !sync.online ? "wifi.slash" : sync.state == .syncing || downloads.running ? "arrow.down" : "iphone")
-                        .contentTransition(.symbolEffect(.replace))
-                        .foregroundStyle(sync.online ? Color.primary : Color.sun)
-                        .frame(width: 46, height: 44)
-                        .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ScalePicker(model: model)
+                Spacer(minLength: 0)
+                // Two buttons side by side: each is a full finger wide and answers anywhere in its own half, with a
+                // gap between, so a tap meant for one never lands on the other.
+                HStack(spacing: 6) {
+                    ViewMenu(model: model, width: 46)
+                    Button { settings = true } label: {
+                        Image(systemName: !sync.online ? "wifi.slash" : sync.state == .syncing || downloads.running ? "arrow.down" : "iphone")
+                            .contentTransition(.symbolEffect(.replace))
+                            .foregroundStyle(sync.online ? Color.primary : Color.sun)
+                            .frame(width: 46, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("On this iPhone")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("On this iPhone")
+                .padding(.horizontal, 2)
+                .glassEffect(.regular.interactive(), in: .capsule)
             }
-            .padding(.horizontal, 2)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            if showScope {
+                ScopeBar(model: model)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
+    }
+}
+
+/// Multiplayer library scope: Everyone (with contributor filter) vs Mine (with Private chip).
+struct ScopeBar: View {
+    @ObservedObject var model: LibraryModel
+    @ObservedObject private var gate = GateModel.shared
+    @Namespace private var pill
+
+    private var active: LibraryScope { model.query.libScope ?? .everyone }
+    private var inMine: Bool { active == .mine || active == .private }
+    private var activeSharerName: String? {
+        guard let sid = model.query.sharer else { return nil }
+        return gate.members.first(where: { $0.id == sid })?.name
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                scopeButton("Everyone", on: !inMine) { model.setScope(.everyone) }
+                scopeButton("Mine", on: inMine) { model.setScope(.mine) }
+            }
+            .padding(3)
+            .glassEffect(.regular.interactive(), in: .capsule)
+
+            if !inMine && gate.members.count > 1 {
+                Menu {
+                    Button {
+                        Haptics.tick()
+                        model.setScope(.everyone, sharer: nil)
+                    } label: {
+                        if model.query.sharer == nil {
+                            Label("All family photos", systemImage: "checkmark")
+                        } else {
+                            Text("All family photos")
+                        }
+                    }
+                    Divider()
+                    ForEach(gate.members) { m in
+                        Button {
+                            Haptics.tick()
+                            model.setScope(.everyone, sharer: m.id)
+                        } label: {
+                            let label = "\(m.name) (\(m.count.formatted()))"
+                            if model.query.sharer == m.id {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(activeSharerName.map { "By \($0)" } ?? "Contributor")
+                            .font(.caption.weight(.medium))
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(activeSharerName != nil ? Color.black : Color.primary)
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                    .background {
+                        if activeSharerName != nil { Capsule().fill(Color.sunLit) }
+                    }
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                }
+                .accessibilityLabel("Filter by contributor")
+            }
+
+            if inMine && gate.privateCount > 0 {
+                let privOn = active == .private
+                Button {
+                    Haptics.tick()
+                    model.setScope(privOn ? .mine : .private)
+                } label: {
+                    Label("Private (\(gate.privateCount.formatted()))", systemImage: "lock.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(privOn ? Color.black : Color.primary)
+                        .padding(.horizontal, 11)
+                        .frame(height: 32)
+                        .background {
+                            if privOn { Capsule().fill(Color.sunLit) }
+                        }
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(privOn ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func scopeButton(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            guard !on else { return }
+            Haptics.tick()
+            action()
+        } label: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .foregroundStyle(on ? Color.black : Color.primary)
+                .background { if on { Capsule().fill(Color.sunLit).matchedGeometryEffect(id: "scope", in: pill) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Calm empty state when a member's `Mine` or `Private` view has no photos yet, while the family estate does.
+struct EmptyScopeView: View {
+    @ObservedObject var model: LibraryModel
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: model.query.libScope == .private ? "lock.open" : "photo.on.rectangle.angled")
+                .font(.system(size: 36))
+                .foregroundStyle(.secondary)
+            Text(model.query.libScope == .private ? "Nothing private right now" : "None of your photos here yet")
+                .font(.title(22, .bold))
+            Text(model.query.libScope == .private
+                 ? "Photos you hold back or withdraw from the family show up here, visible only to you."
+                 : "Photos you share from this iPhone will appear here. You can look through the family estate anytime.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("See Everyone’s photos") {
+                Haptics.tick()
+                model.setScope(.everyone)
+            }
+            .buttonStyle(.glassProminent)
+            .padding(.top, 4)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.paper)
     }
 }
 

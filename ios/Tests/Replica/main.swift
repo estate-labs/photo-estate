@@ -82,5 +82,31 @@ do {
     check(try await photos(s) == [y: true, w: false], "the page asked again is applied")
 }
 
+// Phase A multiplayer replica fields: sharers, tags(kind='sharer'), and private status update across pages.
+do {
+    let s = try replica("multiplayer")
+    var r1 = row(y)
+    r1["sharers"] = [1, 2]
+    r1["private"] = "withdrawn"
+    var r2 = row(w)
+    r2["sharers"] = [2]
+    _ = try await sync(s, page([r1, r2], since: 1))
+    let yPhoto = try await s.read { try $0.one("SELECT \(Photo.columns) FROM photos WHERE sha=?", [y], Photo.init(row:)) }
+    let wPhoto = try await s.read { try $0.one("SELECT \(Photo.columns) FROM photos WHERE sha=?", [w], Photo.init(row:)) }
+    check(yPhoto?.sharers == [1, 2] && yPhoto?.priv == "withdrawn", "sharers and priv round-trip on Photo")
+    check(wPhoto?.sharers == [2] && wPhoto?.priv == nil, "open photo has sharers and nil priv")
+    let yTile = try await s.read { try $0.one("SELECT \(Tile.columns) FROM photos WHERE sha=?", [y]) { Tile(row: $0) } }
+    let wTile = try await s.read { try $0.one("SELECT \(Tile.columns) FROM photos WHERE sha=?", [w]) { Tile(row: $0) } }
+    check(yTile?.isPrivate == true && wTile?.isPrivate == false, "Tile.isPrivate reflects priv column")
+    let m1Shas = try await s.read { try $0.query("SELECT p.sha FROM photos p WHERE p.id IN (SELECT id FROM tags WHERE kind='sharer' AND name='1')") { $0.text(0) } }
+    let m2Shas = try await s.read { try $0.query("SELECT p.sha FROM photos p WHERE p.id IN (SELECT id FROM tags WHERE kind='sharer' AND name='2') ORDER BY p.sha") { $0.text(0) } }
+    check(m1Shas == [y] && m2Shas == [y, w], "sharer tags index every visible contributor")
+    // Releasing y clears priv on the next sync page.
+    r1.removeValue(forKey: "private")
+    _ = try await sync(s, page([r1], since: 2))
+    let releasedTile = try await s.read { try $0.one("SELECT \(Tile.columns) FROM photos WHERE sha=?", [y]) { Tile(row: $0) } }
+    check(releasedTile?.isPrivate == false, "release updates priv to NULL in replica")
+}
+
 print(failures == 0 ? "replica: ok" : "replica: \(failures) failed")
 exit(failures == 0 ? 0 : 1)

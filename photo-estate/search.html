@@ -57,6 +57,22 @@ body { min-height: 100dvh; }
 .scale button { height: 34px; padding: 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 500; color: var(--ink);
   transition: background .2s var(--ease), color .2s; }
 .scale button.on { background: var(--sun-lit); color: var(--on-sun); }
+.scale button.has-chev { display: inline-flex; align-items: center; gap: 4px; }
+.lib-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px var(--pad) 2px; }
+.lib-sub .chip { height: 32px; padding: 0 13px; border-radius: 999px; background: var(--well); font-size: 13.5px; font-weight: 600; color: var(--ink-2);
+  display: inline-flex; align-items: center; gap: 6px; transition: background .15s, color .15s; }
+.lib-sub .chip:hover { background: var(--well-2); color: var(--ink); }
+.lib-sub .chip.on { background: var(--sun-lit); color: var(--on-sun); }
+.lib-sub .chip.priv { background: var(--sun-wash); color: var(--sun); }
+.lib-sub .chip.priv.on { background: var(--sun-lit); color: var(--on-sun); }
+.menu .seg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; }
+.menu .seg-row span { font-size: 13.5px; font-weight: 500; color: var(--ink); }
+.tidy-list { display: grid; gap: 6px; padding: 6px 10px 10px; max-height: 60vh; overflow-y: auto; width: min(380px, calc(100vw - 32px)); }
+.tidy-row { padding: 10px 12px; border-radius: 14px; background: var(--well); display: grid; gap: 8px; }
+.tidy-row b { font-size: 14px; font-weight: 600; display: block; }
+.tidy-row small { font-size: 12.5px; color: var(--muted); display: block; margin-top: 2px; }
+.tidy-row .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.tidy-row .acts .btn { height: 28px; padding: 0 11px; font-size: 12.5px; }
 .lbar .back { width: 40px; height: 40px; border-radius: 50%; color: var(--ink); display: grid; place-items: center; }
 
 /* ── page heading and the grid ──────────────────────────────────────── */
@@ -502,14 +518,19 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
     <div class="scale glass" id="scale" role="tablist">
       <button data-s="years" role="tab">Years</button><button data-s="months" role="tab">Months</button><button data-s="all" role="tab" aria-label="All photos">All</button>
     </div>
+    <div class="scale glass" id="libScope" role="group" aria-label="Whose photos" hidden>
+      <button data-lib-scope="everyone" class="has-chev"><span>Everyone</span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg></button><button data-lib-scope="mine">Mine</button>
+    </div>
     <div class="sp"></div>
     <div class="caps glass">
+      <button class="round" id="libTidy" aria-label="Tidy rules: filters and hidden photos"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.3V8.5Z"/></svg></button>
       <button class="round" id="libView" aria-label="View options: photo size, and what is left out"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h12M5.5 9h7M8 13h2"/></svg></button>
       <button class="round" id="libMore" aria-label="More of your library"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/></svg><i class="cnt" id="libCnt" hidden></i></button>
     </div>
   </div>
   <main id="libAll">
     <div class="head" id="libHead"><h1>Library</h1><p class="num">&nbsp;</p></div>
+    <div class="lib-sub" id="libSub" hidden></div>
     <div class="sentinel" id="libUp"></div>
     <div class="grid" id="libGrid"></div>
     <div class="sentinel" id="libDown"></div>
@@ -580,6 +601,7 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
     <div class="v-lines">
       <div class="v-why vglass" id="vWhy" role="status" hidden><span></span><button type="button"></button></div>
       <div class="v-why vglass" id="vPriv" role="status" hidden><span></span></div>
+      <div class="v-why vglass" id="vShareState" role="status" hidden><span></span><button type="button"></button></div>
     </div>
     <div class="v-strip" id="vStrip" role="group" aria-label="The shots in this stack" hidden></div>
     <div class="v-bar vglass" id="vBar">
@@ -958,9 +980,69 @@ const LIB = libraryFlow({                            // app/library-flow.js
 // a failure with the months already known leaves it known: the old ones stay up); P, months and shapes are
 // what the state `known` owns (while asking again, what was known before). sort and y are the page's own: the
 // order chosen, and where each place was left.
-const L = { sort: "", y: {}, known: LIB.known,
+const L = { sort: "", scope: "everyone", sharer: "", y: {}, known: LIB.known,
   get scale() { return LIB.scale; }, get anchor() { return LIB.anchor; }, get trail() { return LIB.trail; },
   get P() { return LIB.facts?.P ?? null; }, get months() { return LIB.facts?.months ?? null; }, get shapes() { return LIB.facts?.shapes ?? null; } };
+const memberList = () => INFO?.members || [];
+const memberById = id => memberList().find(m => String(m.id) === String(id)) || null;
+const memberName = id => { const m = memberById(id); return m ? m.name : ""; };
+const hasMultiplayer = () => memberList().length > 1;
+const libTitle = () => {
+  if (!hasMultiplayer() && L.scope === "everyone" && !L.sharer) return "Library";
+  if (L.sharer) return `Shared by ${memberName(L.sharer) || "Member"}`;
+  if (L.scope === "private") return "Private to you";
+  if (L.scope === "mine") return ME?.name ? `${ME.name}’s Library` : "My Library";
+  return "Family Estate";
+};
+function drawLibScope() {
+  const bar = $("#libScope"), show = hasMultiplayer() || (INFO?.private_count || 0) > 0;
+  bar.hidden = !show;
+  const evBtn = $('[data-lib-scope="everyone"]', bar), meBtn = $('[data-lib-scope="mine"]', bar);
+  const inMine = L.scope === "mine" || L.scope === "private";
+  evBtn.classList.toggle("on", !inMine);
+  meBtn.classList.toggle("on", inMine);
+  evBtn.setAttribute("aria-pressed", String(!inMine));
+  meBtn.setAttribute("aria-pressed", String(inMine));
+  $("span", evBtn).textContent = L.sharer ? `By ${memberName(L.sharer) || "Member"}` : "Everyone";
+  $("#libHead h1").textContent = libTitle();
+  const sub = $("#libSub"), pCount = INFO?.private_count || 0;
+  sub.hidden = !inMine;
+  if (inMine) {
+    sub.innerHTML = `<button class="chip${L.scope === "mine" ? " on" : ""}" data-sub-scope="mine">All mine</button>`
+      + `<button class="chip priv${L.scope === "private" ? " on" : ""}" data-sub-scope="private">${I.lock}<span>Private to me${pCount ? ` (${fmt(pCount)})` : ""}</span></button>`
+      + (L.scope === "private" && pCount ? `<a class="chip" href="/held">Review held photos →</a>` : "");
+  }
+}
+function setLibScope(scope, sharer = "") {
+  L.scope = scope; L.sharer = sharer;
+  drawLibScope();
+  libLoad(null);
+}
+$("#libScope").onclick = e => {
+  const b = e.target.closest("[data-lib-scope]"); if (!b) return;
+  const want = b.dataset.libScope;
+  if (want === "mine") { closeMenus(); setLibScope("mine", ""); return; }
+  // Clicking Everyone when already on Everyone/By-member opens the contributor dropdown
+  if (L.scope === "everyone" && hasMultiplayer()) {
+    openMenu(b, el => {
+      const mi = (attr, on, label, n) => `<button class="mi${on ? " on" : ""}" ${attr}>${I.check}<span>${esc(label)}</span>${n != null ? `<small class="num" style="margin-left:auto;color:var(--muted)">${fmt(n)}</small>` : ""}</button>`;
+      el.innerHTML = `<h5>Family Estate</h5>${mi('data-pick-sharer=""', !L.sharer, "Everyone (all shared)", null)}<hr><h5>By contributor</h5>`
+        + memberList().map(m => mi(`data-pick-sharer="${m.id}"`, L.sharer === String(m.id), m.id === ME?.id ? `${m.name} (you)` : m.name, m.n)).join("");
+      el.onclick = ev => {
+        const pick = ev.target.closest("[data-pick-sharer]"); if (!pick) return;
+        closeMenus();
+        setLibScope("everyone", pick.dataset.pickSharer);
+      };
+    });
+    return;
+  }
+  closeMenus();
+  setLibScope("everyone", "");
+};
+$("#libSub").onclick = e => {
+  const b = e.target.closest("[data-sub-scope]"); if (!b) return;
+  setLibScope(b.dataset.subScope, "");
+};
 const libPlace = () => ({ scale: L.scale, anchor: L.anchor, trail: L.trail });
 const libCards = () => L.scale === "years" || L.scale === "months";
 function libSet(place) { LIB.set({ scale: SCALES.includes(place.scale) ? place.scale : L.scale, anchor: place.anchor, trail: place.trail }); }
@@ -1076,7 +1158,14 @@ $("#monNav").onclick = e => {                         // the month before or aft
   const b = e.target.closest("[data-month]");
   if (b) libGo({ ...libPlace(), anchor: b.dataset.month }, "replace", true);
 };
-const libParams = () => { const p = viewParams(new URLSearchParams()); if (L.sort) p.set("sort", L.sort); return p; };
+const libParams = () => {
+  const p = viewParams(new URLSearchParams());
+  if (L.sort) p.set("sort", L.sort);
+  if (L.sharer) p.set("sharer", L.sharer);
+  else if (L.scope === "mine" || L.scope === "private") p.set("scope", L.scope);
+  else if (hasMultiplayer()) p.set("scope", "everyone");
+  return p;
+};
 // The month at the top of All, if All is showing and has been moved from its start: where a reload stays.
 const libHere = () => { const sec = TAB === "library" && L.scale === "all" && (scrollY > 40 || lgrid.lo > 0) ? lgrid.top() : null; return sec?.key || null; };
 // Ask for the library again (another order, a view option, the first time). It stays at the month it is at
@@ -1091,10 +1180,19 @@ function libLoad(keep = libHere()) {                 // keep: the month to stay 
   });
 }
 async function libKnown({ P, q }, keep) {             // the library's months are known (again): everything that shows them
-  const hidden = P.total - P.matching;               // what the view options hide, so the count adds up to the whole library
+  const scoped = L.scope !== "everyone" || !!L.sharer || hasMultiplayer();
+  const hidden = scoped ? 0 : P.total - P.matching;   // only count view-option hides against full single-user total
+  $("#libHead h1").textContent = libTitle();
   $("#libHead p").textContent = hidden > 0 ? `${about(P.matching)} of ${about(P.total)} photos  ·  ${about(hidden)} hidden` : `${about(P.matching)} photos`;
   if (libCards()) renderPeriods();
   if (L.scale === "month") monthShow();              // the same month, in the order and with the view options now asked for
+  if (P.matching === 0 && (L.scope !== "everyone" || L.sharer)) {
+    lgrid.clear();
+    const title = L.scope === "private" ? "No private photos" : L.scope === "mine" ? "None of your photos here yet" : `No photos shared by ${memberName(L.sharer) || "this member"}`;
+    const body = L.scope === "private" ? "Photos held for review or withdrawn by you appear here." : "Switch to Everyone to browse the shared family estate.";
+    lgrid.el.innerHTML = `<div class="blank">${MARK}<h3>${esc(title)}</h3><p>${esc(body)}</p><button class="btn pri" id="libShowEveryone">See Everyone’s photos</button></div>`;
+    return;
+  }
   const m = keep && P.months.find(x => x.key === keep), ghosts = libGhosts(m ? m.at : 0);
   const loading = lgrid.load(m ? m.at : 0, ghosts, q, () => libLoad(keep));
   if (!ghosts && !await loading) return;             // (another list since, or this one failed)
@@ -1139,7 +1237,7 @@ function clearPeriods() { const el = $("#libPeriods"); dropPending(el); el.inner
 function renderPeriods() {
   const big = L.scale === "years", list = (big ? L.P?.years : L.P?.months) || [];
   dropPending($("#libPeriods"));
-  $("#libPeriods").innerHTML = `<div class="head"><h1>Library</h1><p class="num">${esc($("#libHead p").textContent)}</p></div>
+  $("#libPeriods").innerHTML = `<div class="head"><h1>${esc(libTitle())}</h1><p class="num">${esc($("#libHead p").textContent)}</p></div>
     <div class="cards ${L.scale}">${list.map((p, i) => {
       const title = big ? p.key : heading(p.key), y = p.key.slice(0, 4);
       const yr = !big && y !== list[i - 1]?.key.slice(0, 4) ? `<h2 class="yr" data-year="${y}">${y}</h2>` : "";
@@ -1368,12 +1466,12 @@ function albDraw() {
   if (TAB !== "albums" || ALB.id != null || !ALB.listing.is("ready")) return;
   const d = ALB.listing.data, ls = LENS.listing, all = ls?.lenses || [];
   const series = s => s.series != null ? lensOf(s.series) : null;
-  const cards = d.sets.filter(s => s.mine || series(s)?.subscription === "live");
+  const cards = d.sets.filter(s => s.op !== "hide" && (s.mine || series(s)?.subscription === "live"));
+  const hideSets = d.sets.filter(s => s.op === "hide" && s.mine);
   const own = cards.filter(s => s.mine).length, subs = cards.length - own;
   const from = INFO?.facets.album || [];
   const badge = s => !s.mine ? `${esc(series(s)?.owner.name || "Someone")}’s`
-    : s.op !== "hide" ? [s.published ? "Published" : "", s.kind === "live" ? "Live" : ""].filter(Boolean).join(" · ")
-    : s.applied ? `Hiding ${fmt(s.applied)}` : s.state === "done" ? "Hidden" : s.state === "reverted" ? "" : "Up for hiding";
+    : [s.published ? "Published" : "", s.kind === "live" ? "Live" : ""].filter(Boolean).join(" · ");
   const card = s => `<button class="card" data-album="${s.id}" aria-label="${esc(s.title)}">${s.cover[0] ? `<img alt="" loading="lazy" src="/thumb/${s.cover[0]}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${s.cover[0]}" onload="this.classList.add('in')">` : ""}
     <span class="ct"><b>${esc(s.title)}</b><small>${photos(s.n)}</small></span>${badge(s) ? `<span class="badge">${badge(s)}</span>` : ""}</button>`;
   const busy = x => LENS.page.is("saving") && LENS.page.data.key === `lens:${x.id}`;
@@ -1398,6 +1496,7 @@ function albDraw() {
         "None yet. Put an album up for hiding and apply it, and its photos are hidden from you, not from the rest of the family.")
       + group("Estate defaults", filters.filter(x => x.estate_default))
       + group("Published by others", filters.filter(x => !x.mine && !x.estate_default && !asked.includes(x)))
+      + (hideSets.length ? `<h3 class="label lh">Cleanup proposals</h3>${hideSets.map(s => `<div class="lens"><a class="what open" href="/changes/${s.id}">${I.changes}<span><b>${esc(s.title)}</b><small>${photos(s.n)} · ${s.applied ? `Hiding ${fmt(s.applied)}` : s.state === "done" ? "Done" : s.state === "reverted" ? "Undone" : "Waiting for review"}</small></span></a><div class="acts"><a class="btn" href="/changes/${s.id}">Review</a></div></div>`).join("")}` : "")
       + (theirs.length ? `<div class="bt"><h2>Series published by others</h2></div><p class="lnote">A series is opened, like an album, and changes nothing else.</p>${theirs.map(row).join("")}` : "");
   el.innerHTML = `<div class="head"><h1>Albums</h1><p class="num">${[own ? `${fmt(own)} made here` : "None made here yet", subs ? `${fmt(subs)} subscribed` : "",
       from.length ? `${fmt(from.length)} from your sources` : ""].filter(Boolean).join("  ·  ")}</p></div>`
@@ -1420,7 +1519,7 @@ async function lensAct(x, o) {
 }
 // What this member sees has changed (a filter on or off, a photo shown anyway): what the page holds of it is asked for again.
 function seenChanged() {
-  api("/api/info").then(i => { INFO = i; buildVocab(); $("#browse").innerHTML = ""; }).catch(() => {});
+  api("/api/info").then(i => { INFO = i; buildVocab(); $("#browse").innerHTML = ""; drawLibScope(); }).catch(() => {});
   libLoad();
   searchStale = true; refreshSearch();                       // (not showing: Search asks again when it is next shown)
 }
@@ -1590,11 +1689,37 @@ function setDens(i) {
   const n = idx != null && g.tile(idx);
   if (n) scrollTo(0, scrollY + n.getBoundingClientRect().top - off);
 }
+$("#libTidy").onclick = e => openMenu(e.currentTarget, el => {
+  const draw = () => {
+    const ls = LENS.listing, filters = (ls?.lenses || []).filter(x => x.kind === "filter");
+    if (!ls) { el.innerHTML = `<h5>Tidy rules</h5><div class="tidy-list"><small class="sub">Loading…</small></div>`; return; }
+    el.innerHTML = `<h5>Tidy rules (Filters)</h5><div class="tidy-list">`
+      + (filters.length ? filters.map(x => `<div class="tidy-row" data-tidy-lens="${x.id}"><div><b>${esc(x.title)}</b><small>${says(x, ls).map(esc).join(" · ")}</small></div><div class="acts">${offers(x, ls).map((o, i) => `<button class="btn${o.primary ? " pri" : ""}" data-tidy-offer="${i}">${esc(o.label)}</button>`).join("")}</div></div>`).join("")
+        : `<small class="sub">No filters yet. Hide clutter via Changes and it appears here.</small>`)
+      + `</div><hr><button class="mi ln" data-tidy-hidden>${I.filter}<span>See hidden photos</span></button><a class="mi ln" href="/changes">${I.changes}<span>Cleanup proposals</span></a>`;
+  };
+  draw();
+  if (!LENS.listing) LENS.load().then(() => { if (menu?.el === el) draw(); });
+  el.onclick = async ev => {
+    if (ev.target.closest("[data-tidy-hidden]")) { closeMenus(); const x = blank(); x.hidden = true; return find(x); }
+    const o = ev.target.closest("[data-tidy-offer]"), r = ev.target.closest("[data-tidy-lens]");
+    if (!o || !r) return;
+    const x = lensOf(+r.dataset.tidyLens);
+    if (!x) return;
+    await lensAct(x, offers(x, LENS.listing)[+o.dataset.tidyOffer]);
+    if (menu?.el === el) draw();
+  };
+});
 $("#libView").onclick = e => viewMenu(e.currentTarget, "library");
 $("#sView").onclick = e => viewMenu(e.currentTarget, "search");
 $("#libMore").onclick = e => openMenu(e.currentTarget, el => {
   const ln = (href, icon, label) => `<a class="mi ln" href="${href}">${icon}<span>${label}</span></a>`;
+  const defScope = ME?.default_scope || (ME?.role === "sysadmin" ? "everyone" : "mine");
+  const prefRow = ME?.id && hasMultiplayer()
+    ? `<div class="seg-row"><span>Opens to</span><div class="seg"><button type="button" class="${defScope === "mine" ? "on" : ""}" data-def-scope="mine">Mine</button><button type="button" class="${defScope === "everyone" ? "on" : ""}" data-def-scope="everyone">Everyone</button></div></div><hr>`
+    : "";
   el.innerHTML = (ME?.name ? `<h5>You are ${esc(ME.name)}</h5>` : "")          // who this page is for (/api/me)
+    + prefRow
     + `<a class="mi ln" href="/inbox">${I.inbox}<span>Inbox</span>${INBOX ? `<i class="cnt">${inboxBadge(INBOX)}</i>` : ""}</a>`   // what waits for this member to decide
     + (INFO?.faces ? ln("/people", I.people, "Name people") : "") + (INFO && !INFO.demo ? ln("/setup", I.plus, "Add photos") : "")
     + ln("/changes", I.changes, "Changes") + ln("/agents", I.agent, "Connect your agent")   // a member's own agent, and the devices it is allowed on
@@ -1602,6 +1727,15 @@ $("#libMore").onclick = e => openMenu(e.currentTarget, el => {
     + (INFO?.compare ? ln("/compare", I.compare, "Compare models") : "")   // the experiment, when the app has a second model's vectors
     + (ME?.role === "sysadmin" ? ln("/members", I.members, "Members") : "")    // letting people in: whoever looks after the library
     + (INFO?.demo ? ln("/request-access", I.members, "Be another member") : "");   // the demo's members, each a link
+  el.onclick = async ev => {
+    const b = ev.target.closest("[data-def-scope]"); if (!b) return;
+    const want = b.dataset.defScope;
+    try {
+      ME = await api("/api/me", { default_scope: want });
+      toast(`Library now opens to ${want === "mine" ? "Mine" : "Everyone"}`);
+      menu.draw(menu.el);
+    } catch (err) { toast(`Couldn’t save preference: ${err.message}`); }
+  };
 });
 // Pinch a grid to make the photos bigger or smaller, a step at a time, as on the iPhone.
 let pinch = null;
@@ -1684,7 +1818,9 @@ function searchShow(quiet) {                          // which of the three show
   if ($("#q").value !== S.q && !typing()) $("#q").value = S.q;
   titleDoc();
 }
-const filterBits = s => [s.f.person.join(" & "), [...s.f.city, ...s.f.region, ...s.f.country].map(firstPart).join(", "), s.f.album.join(", "),
+const filterBits = s => [
+  s.sharer?.length ? `Shared by ${s.sharer.map(id => memberName(id) || `#${id}`).join(", ")}` : "",
+  s.f.person.join(" & "), [...s.f.city, ...s.f.region, ...s.f.country].map(firstPart).join(", "), s.f.album.join(", "),
   [...s.f.camera, ...s.f.lens].join(", "), s.f.trip.map(id => tripTitle(tripById(id))).join(", "), rangeLabel(s)].filter(Boolean);   // the filters, in words
 function searchHead() {                               // what the answer is, in words (of the question it answers)
   const s = Q.s;
@@ -1701,7 +1837,7 @@ function searchHead() {                               // what the answer is, in 
   else if (D.scope) { title = tripTitle(D.scope); parts = [span(D.scope.start, D.scope.end), n]; }
   else {
     const bits = filterBits(s);
-    title = bits.join(" · ") || (s.hidden ? "Hidden from you" : s.fav && s.video ? "Favourite videos" : s.fav ? "Favourites" : s.video ? "Videos" : "Photos");
+    title = bits.join(" · ") || (s.hidden ? "Hidden from you" : s.scope === "private" ? "Private to you" : s.scope === "mine" ? "My photos" : s.fav && s.video ? "Favourite videos" : s.fav ? "Favourites" : s.video ? "Videos" : "Photos");
     parts = [s.video ? plural(D.matching, "video") : n, s.fav && bits.length ? "favourites" : "",
       s.hidden ? (bits.length ? "hidden from you" : "what your filters leave out: open one to see why") : ""];
   }
@@ -1750,6 +1886,7 @@ function drawNotice(suggesting) {
 
 /* the filter chips under the field: what is chosen comes first */
 const PILLS = [
+  { id: "sharer", label: "Shared by" },
   { id: "where", label: "Where", tabs: [["country", "Countries"], ["region", "Regions"], ["city", "Places"]] },
   { id: "people", label: "People", tabs: [["person", "People"]] },
   { id: "albums", label: "Albums", tabs: [["album", "Albums"]] },
@@ -1757,10 +1894,17 @@ const PILLS = [
   { id: "when", label: "When" },
   { id: "camera", label: "Camera", tabs: [["camera", "Cameras"], ["lens", "Lenses"]] },
   { id: "fav", label: "Favourites" },
+  { id: "private", label: "Private" },
 ];
-const toggles = { fav: I.heart };    // a chip that is on or off, with no sheet behind it
+const toggles = { fav: I.heart, private: I.lock };    // a chip that is on or off, with no sheet behind it
 function pillValue(p, s = S) {
   if (p.id === "fav") return s.fav ? "Favourites" : null;
+  if (p.id === "private") return s.scope === "private" ? "Private to you" : null;
+  if (p.id === "sharer") {
+    if (!s.sharer?.length) return null;
+    const first = memberName(s.sharer[0]) || "Member";
+    return s.sharer.length > 1 ? `By ${first} +${s.sharer.length - 1}` : `By ${first}`;
+  }
   if (p.id === "when") return s.from || s.to ? rangeLabel(s) : null;
   let v = p.tabs.flatMap(([k]) => s.f[k]);
   if (p.id === "trips") v = v.map(id => tripTitle(tripById(id)));
@@ -1770,6 +1914,8 @@ function pillValue(p, s = S) {
 }
 function clearPill(p, s = S) {
   if (p.id === "fav") s.fav = false;
+  else if (p.id === "private") s.scope = "";
+  else if (p.id === "sharer") s.sharer = [];
   else if (p.id === "when") s.from = s.to = "";
   else for (const [k] of p.tabs) s.f[k] = [];
 }
@@ -1780,7 +1926,8 @@ const scopeBar = () => !INFO?.videos && scopeOf() === "all" ? "" : `<div class="
   [["all", "All"], ["photo", "Photos"], ["video", "Videos"]].map(([k, label]) =>
     `<button role="radio" aria-checked="${scopeOf() === k}" data-scope="${k}">${label}</button>`).join("")}</div>`;
 function drawChips(empty) {
-  const order = empty ? [] : [...PILLS].sort((a, b) => (pillValue(a) ? 0 : 1) - (pillValue(b) ? 0 : 1));
+  const visible = PILLS.filter(p => (p.id !== "sharer" || hasMultiplayer()) && (p.id !== "private" || hasMultiplayer() || (INFO?.private_count || 0) > 0 || S.scope === "private"));
+  const order = empty ? [] : [...visible].sort((a, b) => (pillValue(a) ? 0 : 1) - (pillValue(b) ? 0 : 1));
   const hid = S.hidden ? `<button class="chip on" data-pill="hidden" aria-pressed="true"><span>Hidden from you</span><i class="x" data-x aria-label="Show what you see instead">${I.x}</i></button>` : "";   // "show hidden": on until cleared
   $("#chips").innerHTML = scopeBar() + hid + order.map(p => {
     const v = pillValue(p);
@@ -1795,6 +1942,7 @@ $("#chips").onclick = e => {
   const p = PILLS.find(p => p.id === b.dataset.pill);
   if (e.target.closest("[data-x]")) { clearPill(p); return refine(); }
   if (p.id === "fav") { S.fav = !S.fav; return refine(); }
+  if (p.id === "private") { S.scope = S.scope === "private" ? "" : "private"; return refine(); }
   openSheet(p, b);
 };
 
@@ -1826,7 +1974,7 @@ function openSheet(p, anchor) {
 }
 function drawTools() {
   const { p, el } = sheet, tools = $(".sh-tools", el);
-  if (p.id === "when") { tools.hidden = true; return; }
+  if (p.id === "when" || p.id === "sharer") { tools.hidden = true; return; }
   tools.innerHTML = (p.tabs.length > 1 ? `<div class="seg">${p.tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === sheet.tab ? "on" : ""}">${l}</button>`).join("")}</div>` : "")
     + `<input type="search" class="field find" placeholder="Filter" spellcheck="false" autocomplete="off">`;
   $(".find", tools).oninput = drawSheet;
@@ -1838,7 +1986,11 @@ function drawSheet() {
   $(".clr", el).style.visibility = pillValue(p) ? "" : "hidden";
   const counts = (F || INFO);
   let html = "";
-  if (p.id === "when") {                             // years, newest first; a year opens its months
+  if (p.id === "sharer") {
+    const picked = new Set(S.sharer);
+    html = memberList().map(m => `<button class="op${picked.has(String(m.id)) ? " on" : ""}" data-sharer="${m.id}"><span><b>${esc(m.name)}</b>${m.id === ME?.id ? `<small>You</small>` : ""}</span><span class="n">${fmt(m.n)}</span>${I.check}</button>`).join("")
+      || `<div class="none">No members</div>`;
+  } else if (p.id === "when") {                             // years, newest first; a year opens its months
     const years = new Map();
     counts.months.forEach((n, i) => { if (!n) return; const y = Math.floor((i + INFO.m0) / 12); if (!years.has(y)) years.set(y, []); years.get(y).push([i, n]); });
     const a = S.from ? ymOf(S.from) : null, b = S.to ? ymOf(S.to) : null;
@@ -1877,6 +2029,13 @@ function sheetClick(e) {
     const [a, b] = y ? [ymKey(+y.dataset.year * 12 - INFO.m0), ymKey(+y.dataset.year * 12 - INFO.m0 + 11)] : [ymKey(+m.dataset.month), ymKey(+m.dataset.month)];
     if (S.from === a && S.to === b) S.from = S.to = ""; else { S.from = a; S.to = b; }
     drawSheet(); return refine();
+  }
+  const sh = e.target.closest("[data-sharer]");
+  if (sh) {
+    const v = sh.dataset.sharer, i = S.sharer.indexOf(v);
+    i < 0 ? S.sharer.push(v) : S.sharer.splice(i, 1);
+    sh.classList.toggle("on");
+    return refine();
   }
   const o = e.target.closest("[data-k]");
   if (o) {
@@ -2124,7 +2283,9 @@ function vChrome() {                                 // what and when, as a capt
   const o = VO(); if (!o) return;
   const r = shown(), d = dParts(when(r)), note = o.note || (cur.failed ? "The full-size image didn’t load" : "");
   $("#vPrev").disabled = VW.neighbour(-1) == null; $("#vNext").disabled = VW.neighbour(1) == null;
-  $("#vTitle").innerHTML = `<b>${d ? fLong.format(d) : "Undated"}</b><span class="num">${esc([d && when(r).length > 10 && fTime.format(d), firstPart(r.city || "")].filter(Boolean).join("  ·  ")) || "&nbsp;"}</span>`;
+  const byOther = (r.sharers || []).map(memberName).filter(n => n && n !== ME?.name);
+  const subParts = [d && when(r).length > 10 && fTime.format(d), firstPart(r.city || ""), byOther.length ? `Shared by ${byOther.join(", ")}` : ""].filter(Boolean);
+  $("#vTitle").innerHTML = `<b>${d ? fLong.format(d) : "Undated"}</b><span class="num">${esc(subParts.join("  ·  ")) || "&nbsp;"}</span>`;
   $("#vFavBtn").classList.toggle("on", !!r.fav); $("#vFavBtn").setAttribute("aria-pressed", !!r.fav);
   $("#vInfoBtn").classList.toggle("on", infoOn());
   $("#vNote").textContent = note;
@@ -2153,10 +2314,18 @@ function whyDraw() {
   $("span", el).innerHTML = w.html;
   const b = $("button", el); b.textContent = w.action; b.disabled = w.busy;
 }
-function privDraw() {                                // the private line, and the details' row that withdraws
+function privDraw() {                                // the private line, top-bar quick withdraw pill, and details row
   const el = $("#vPriv"), on = viewing() && PRIV.sha === shown()?.sha, w = on ? PRIV.says : null, row = on ? PRIV.row : null;
   el.hidden = !w;
   if (w) el.innerHTML = `<span>${w.html}</span>` + w.offers.map((o, k) => `<button type="button" data-priv="${k}"${w.busy ? " disabled" : ""}>${esc(o.label)}</button>`).join("");
+  const sh = $("#vShareState");
+  if (sh) {
+    sh.hidden = !row || !!w;
+    if (row && !w) {
+      $("span", sh).textContent = "Shared with family";
+      const b = $("button", sh); b.textContent = "Make private"; b.disabled = !!row.busy;
+    }
+  }
   const slot = $("#vPrivRow");
   if (slot) {
     slot.hidden = !row;
@@ -2182,6 +2351,7 @@ $("#vPriv").addEventListener("click", e => {
       closeMenus();
     }));
 });
+$("#vShareState button").onclick = () => privAct({ private: true }, "Made private: only you see it now");
 $("#vInfo").addEventListener("click", e => {
   if (e.target.closest("[data-withdraw]")) privAct({ private: true }, "Withdrawn: only you see it now. Release it from the line above at any time");
 });
@@ -2738,7 +2908,7 @@ async function openPhoto(sha) {
 const openStack = e => { const b = e.target.closest(".stk"); if (b) { const s = blank(); s.stack = b.dataset.stack; find(s); } return !!b; };   // the count on a tile: the whole stack
 $("#albGrid").addEventListener("click", e => { const t = e.target.closest(".t"); if (t) openViewer(agrid, +t.dataset.i); });
 $("#monGrid").addEventListener("click", e => { if (e.target.closest("#libRetry")) return libRetry(mgrid); if (openStack(e)) return; const t = e.target.closest(".t"); if (t) openViewer(mgrid, +t.dataset.i); });
-$("#libGrid").addEventListener("click", e => { if (e.target.closest("#libRetry")) return libRetry(lgrid); if (openStack(e)) return; const t = e.target.closest(".t"); if (t) openViewer(lgrid, +t.dataset.i); });
+$("#libGrid").addEventListener("click", e => { if (e.target.closest("#libRetry")) return libRetry(lgrid); if (e.target.closest("#libShowEveryone")) return setLibScope("everyone", ""); if (openStack(e)) return; const t = e.target.closest(".t"); if (t) openViewer(lgrid, +t.dataset.i); });
 $("#sGrid").addEventListener("click", e => {
   const t = e.target.closest(".t");
   if (t && HELD.choosing) { const r = sgrid.items[+t.dataset.i]; if (r && !r.ghost) t.classList.toggle("chosen", HELD.toggle(r.sha)); return; }   // the held view: chosen, not opened
@@ -2798,6 +2968,9 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
   const me = api("/api/me").catch(() => null);    // (said in the menu; the page works without it)
   INFO = await api("/api/info");                // the library's facts; its facet counts double as the first ones
   ME = await me;
+  L.scope = hasMultiplayer() && ME?.default_scope ? ME.default_scope : "everyone";
+  drawLibScope();
+  if (menu?.anchor === $("#libMore")) menu.draw(menu.el);
   inboxCount();
   addEventListener("pageshow", e => { if (e.persisted) inboxCount(); });   // back from the inbox, or a page it opened
   if (INFO.demo) q.placeholder = "Try: latte art, kitten, waterfall in autumn";

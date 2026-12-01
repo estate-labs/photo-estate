@@ -120,10 +120,35 @@ final class LibraryModel: ObservableObject {
     /// The Library remembers the order chosen for it, like the other view options. Search does not: what is
     /// asked for there has its own natural order (a trip from its start, a stack best first).
     private let remembersOrder: Bool
+    private var scopePicked = false
 
     init(remembersOrder: Bool = false) {
         self.remembersOrder = remembersOrder
         if remembersOrder { query.order = UserDefaults.standard.string(forKey: "view.order").flatMap(Order.init(rawValue:)) }
+    }
+
+    /// Apply the member's server default scope (`mine` for non-stewards, `everyone` for stewards)
+    /// once multiplayer membership is known, without overriding a scope the member already picked.
+    func syncDefaultScope() {
+        guard remembersOrder, !scopePicked else { return }
+        let gate = GateModel.shared
+        guard gate.members.count > 1 || gate.privateCount > 0, let me = gate.me else { return }
+        let want: LibraryScope = me.defaultScope == "mine" ? .mine : .everyone
+        if query.libScope != want {
+            var q = query
+            q.libScope = want
+            q.sharer = nil
+            query = q
+        }
+    }
+
+    /// Switch the Library's multiplayer scope (`everyone`, `mine`, `private`) or contributor filter.
+    func setScope(_ scope: LibraryScope, sharer: Int? = nil) {
+        scopePicked = true
+        var q = query
+        q.libScope = scope
+        q.sharer = scope == .everyone ? sharer : nil
+        query = q
     }
 
     /// The order picked in the view menu.
@@ -242,7 +267,7 @@ final class LibraryModel: ObservableObject {
             }
             guard g == gen else { return }
             let q = query
-            var plan = Reader.plan(q, vocab)
+            var plan = Reader.plan(q, vocab, memberId: GateModel.shared.me?.id)
             var tiles: [Tile] = []
             var note: String?
             var isRanked = false
@@ -454,7 +479,18 @@ final class LibraryModel: ObservableObject {
                                  : bits.joined(separator: " · ")
             parts = [n] + (q.fav && !bits.isEmpty ? ["favourites"] : []) + (q.videos && !bits.isEmpty ? ["videos"] : [])
         } else {
-            title = "Library"
+            let gate = GateModel.shared
+            if let sid = q.sharer, let m = gate.members.first(where: { $0.id == sid }) {
+                title = "Shared by \(m.name)"
+            } else if q.libScope == .private {
+                title = "Private to you"
+            } else if q.libScope == .mine {
+                title = gate.me.map { "\($0.name)’s Library" } ?? "My Library"
+            } else if q.libScope == .everyone && gate.members.count > 1 {
+                title = "Family Estate"
+            } else {
+                title = "Library"
+            }
             parts = hidden > 0 ? ["\(LibraryModel.about(matching)) of \(LibraryModel.about(total)) photos", "\(LibraryModel.about(hidden)) hidden"]
                                : ["\(LibraryModel.about(matching)) photos"]
         }

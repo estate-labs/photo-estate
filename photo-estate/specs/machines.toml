@@ -175,8 +175,8 @@ model = "PhoneGate.tla"
 # the extension's jobs; and on the server, the member's tombstones and the bytes it has. Its Swift is fingerprinted as
 # Type.func, by tests/test_machines.py's swift_defs. estate.py writes tombstones only in purge (member 0, why purged, by
 # hand), which the model leaves out)
-code = { "../ios/Shared/PhoneGate.swift" = ["Gate.known", "Gate.held", "Gate.route", "Gate.queued", "Gate.gather", "Gate.toggle", "Gate.apply", "Gate.shareAfterAll", "Gate.refused", "Gate.keptBack", "Gate.sent", "Gate.me", "Gate.told", "ServerTurns.begin", "ServerTurns.round", "ServerTurns.end", "GateStore.update"], "../ios/PhotoEstate/Gate/GateModel.swift" = ["GateModel.refresh", "GateModel.readMe", "GateModel.gather", "GateModel.toggle", "GateModel.apply", "GateModel.shareAfterAll", "GateModel.tellServer", "GateModel.hashes"], "../ios/PhotoEstate/ForegroundUploader.swift" = ["ForegroundUploader.send", "ForegroundUploader.start", "ForegroundUploader.run", "ForegroundUploader.upload"], "../ios/UploadExtension/UploadExtension.swift" = ["UploadExtension.run", "UploadExtension.queue"], "private.py" = ["tombstones", "change_tombstones", "refused_upload"], "admin.py" = ["Admin.refused", "Admin.upload"] }
-stamp = "36e88bf9e37b7b0b"
+code = { "../ios/Shared/PhoneGate.swift" = ["Gate.known", "Gate.held", "Gate.localExcluded", "Gate.route", "Gate.queued", "Gate.gather", "Gate.toggle", "Gate.apply", "Gate.shareAfterAll", "Gate.refused", "Gate.keptBack", "Gate.sent", "Gate.me", "Gate.told", "ServerTurns.begin", "ServerTurns.round", "ServerTurns.end", "GateStore.update"], "../ios/PhotoEstate/Gate/GateModel.swift" = ["GateModel.refresh", "GateModel.readMe", "GateModel.gather", "GateModel.toggle", "GateModel.apply", "GateModel.shareAfterAll", "GateModel.tellServer", "GateModel.hashes"], "../ios/PhotoEstate/ForegroundUploader.swift" = ["ForegroundUploader.send", "ForegroundUploader.start", "ForegroundUploader.run", "ForegroundUploader.upload"], "../ios/UploadExtension/UploadExtension.swift" = ["UploadExtension.run", "UploadExtension.queue"], "private.py" = ["tombstones", "change_tombstones", "refused_upload"], "admin.py" = ["Admin.refused", "Admin.upload"] }
+stamp = "df5965c4c6321283"
 
 [[machine]]
 name = "a tombstone's reason"
@@ -199,4 +199,4 @@ model = "PhoneReplica.tla"
 # ios/PhotoEstate/Catalog/SyncEngine.swift (SyncEngine.run), Catalog.swift (Catalog.cursor, applyPage, apply,
 # dropOtherEpochs, keep), API.swift (Favourites.set, keep). Their stamp is still to be wired in)
 code = { "sync.py" = ["Feed.update", "Feed.touch", "Feed._write", "Feed._agree", "Feed.page"], "photo_app.py" = ["PhotoApp.feed_of", "PhotoApp.feed_rows", "PhotoApp.feed_update", "PhotoApp.sync_route", "PhotoApp.set_favorites", "PhotoApp.favorite"], "catalog.py" = ["View.feed_row"] }
-stamp = "93497e60f4b0e66a"
+stamp = "bf1815d334f217f5"

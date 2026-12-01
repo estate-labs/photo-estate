@@ -65,7 +65,8 @@ from core.states import MEMBER_MOVES
 ROLES = ("sysadmin", "member")
 STATUSES = ("pending", "active", "revoked")
 POLICIES = ("everything", "review", "review_flagged")
-COLS = "m.id, m.name, m.role, m.status, m.upload_policy, m.person_id, m.kind, m.joined_at"
+SCOPES = ("everyone", "mine")
+COLS = "m.id, m.name, m.role, m.status, m.upload_policy, m.person_id, m.kind, m.joined_at, m.default_scope"
 DEMO = (("Ada", "sysadmin", "everything"), ("Ben", "member", "review"), ("Cleo", "member", "review_flagged"))
 AGENT_NAME = "The estate's agent"
 PEOPLE = "kind IS NOT 'agent'"      # (SQL) the members who are people
@@ -81,6 +82,7 @@ class Member:
     person_id: int | None = None
     kind: str = "person"
     joined_at: str | None = None
+    default_scope: str | None = None   # "everyone" | "mine" | None (role default: sysadmin -> everyone, member -> mine)
     login: str = ""          # the login the request came with ("" for this computer)
     local: bool = False      # a request from this computer itself, which is the sysadmin
 
@@ -92,9 +94,18 @@ class Member:
     def is_sysadmin(self) -> bool:
         return self.active and self.role == "sysadmin"
 
+    @property
+    def effective_scope(self) -> str:
+        """The Library scope this member opens to: their own choice if set, else everyone for a steward and mine for others."""
+        if self.default_scope in SCOPES:
+            return self.default_scope
+        return "everyone" if self.role == "sysadmin" else "mine"
+
     def public(self) -> dict:
         """What GET /api/me answers."""
-        return asdict(self)
+        d = asdict(self)
+        d["default_scope"] = self.effective_scope
+        return d
 
 
 def now() -> str:
@@ -279,6 +290,26 @@ def change(con: sqlite3.Connection, mid: int, actor: int | None, **fields) -> Me
                 member_inbox.close(con, kind, ref, mid)
         elif (m.role, m.status) != ("sysadmin", "active"):           # a sysadmin from now: what waits is theirs too
             _waiting(con, mid)                                       # (issue #127)
+    got = get(con, mid)
+    assert got is not None
+    return got
+
+
+def set_preference(con: sqlite3.Connection, mid: int, *, default_scope: str | None = None) -> Member:
+    """Update a member's own view preferences (POST /api/me). Does not touch role, status or upload_policy."""
+    if default_scope is not None and default_scope not in SCOPES:
+        raise ValueError(f"default_scope must be one of {', '.join(SCOPES)}")
+    with con:
+        _begin(con)
+        m = get(con, mid)
+        if m is None or not m.active:
+            raise ValueError("no such active member")
+        if m.kind == "agent":
+            raise ValueError("the estate's agent has no preferences")
+        if default_scope is not None and default_scope != m.default_scope:
+            con.execute("UPDATE members SET default_scope=? WHERE id=?", (default_scope, mid))
+            journal.append(con, mid, "member.preference", f"member:{mid}",
+                           {"default_scope": [m.effective_scope, default_scope]})
     got = get(con, mid)
     assert got is not None
     return got

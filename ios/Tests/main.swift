@@ -491,5 +491,23 @@ test("PhoneGate.tla ApprovedIsSent: shared after all while its opt-out's POST is
     check(server.got.contains("ha"), "approved, its job's bytes were dropped by the tombstone: lost")
 }
 
+test("PhoneGate.tla KeptBackNotShownAsPending: LocalPhotos excludes kept-back, batched, candidate, and skipped photos") {
+    var s = GateState()
+    s.policy = .review
+    _ = Gate.route(["c1"], &s)
+    check(Gate.localExcluded("c1", s), "unreviewed candidate is excluded from pending-upload tiles")
+    _ = Gate.gather(["c1", "b1", "b2"], flagged: [:], title: "t", &s, id: "B")
+    check(Gate.localExcluded("b1", s) && Gate.localExcluded("b2", s), "photos in a review batch are excluded")
+    Gate.toggle("b2", in: "B", &s)
+    _ = Gate.apply("B", hashes: ["b2": ["hb2"]], &s)
+    check(!Gate.localExcluded("b1", s), "approved photo may appear as pending upload")
+    check(Gate.localExcluded("b2", s), "kept-back photo stays excluded")
+    s.skipped = ["2019"]
+    check(Gate.localExcluded("old", s, year: "2019"), "skipped year chunk is excluded")
+    check(!Gate.localExcluded("old", s, year: "2020"), "unskipped year chunk is not excluded")
+    Gate.shareAfterAll("b2", &s)
+    check(!Gate.localExcluded("b2", s), "shared after all is no longer excluded")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

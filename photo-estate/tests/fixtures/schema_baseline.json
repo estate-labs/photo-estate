@@ -370,7 +370,7 @@
    "table",
    "members",
    "members",
-   "CREATE TABLE members(      -- who the estate knows: not persons (who is *in* photos, faces.py)\n  id INTEGER PRIMARY KEY, name TEXT,\n  kind TEXT DEFAULT 'person',            -- person | agent | device\n  role TEXT DEFAULT 'member',            -- sysadmin | member | viewer\n  person_id INT,                         -- persons.id: who this member is in photos, if known\n  upload_policy TEXT DEFAULT 'review',   -- everything | review | review_flagged\n  joined_at TEXT,                        -- when first let in\n  status TEXT DEFAULT 'pending', questions_per_week INT)"
+   "CREATE TABLE members(      -- who the estate knows: not persons (who is *in* photos, faces.py)\n  id INTEGER PRIMARY KEY, name TEXT,\n  kind TEXT DEFAULT 'person',            -- person | agent | device\n  role TEXT DEFAULT 'member',            -- sysadmin | member | viewer\n  person_id INT,                         -- persons.id: who this member is in photos, if known\n  upload_policy TEXT DEFAULT 'review',   -- everything | review | review_flagged\n  joined_at TEXT,                        -- when first let in\n  status TEXT DEFAULT 'pending', questions_per_week INT, default_scope TEXT)"
   ],
   [
    "table",

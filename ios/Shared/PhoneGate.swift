@@ -98,6 +98,15 @@ enum Gate {
         s.optedOut[asset] != nil || s.batches.contains { $0.assets.contains(asset) }
     }
 
+    /// Whether LocalPhotos should exclude `asset` from the "not yet on your server" pending-upload tiles:
+    /// anything kept back, waiting in a review batch, or still an unreviewed candidate (specs/PhoneGate.tla:
+    /// KeptBackNotShownAsPending), plus photos whose year chunk was explicitly skipped.
+    static func localExcluded(_ asset: String, _ s: GateState, year: String? = nil) -> Bool {
+        if held(asset, s) || s.candidates.contains(asset) { return true }
+        if let year, s.skipped.contains(year) { return true }
+        return false
+    }
+
     /// The extension's: photos PhotoKit says were added since its last run. Returns those to make jobs for now:
     /// under `everything` all of them, as before; otherwise none of them (they become candidates). Either way the
     /// approved photos the app has not sent are taken too, and what an earlier run took and made no job for. A photo

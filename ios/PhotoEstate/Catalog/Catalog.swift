@@ -42,6 +42,8 @@ struct Photo: Identifiable, Equatable {
     var live: String?         // a Live Photo's moving part: the sha of its short clip, also at `/video/<sha>`
     var stackLive: String?    // from a search: the clip its stack plays when held (its own, or its best Live shot's)
     var at: Double?           // a video a typed search found: where in it the words match best, in seconds
+    var sharers: [Int] = []   // visible contributor member ids
+    var priv: String?         // "held" | "withdrawn" | "new" when private to this member
 
     var id: String { sha }
     var when: String { local ?? taken ?? "" }
@@ -65,18 +67,23 @@ struct Photo: Identifiable, Equatable {
         people = (j["people"] as? [String]) ?? []; albums = (j["albums"] as? [String]) ?? []
         stackOf = s("stack_of"); stackN = n("stack").map(Int.init) ?? 0; best = d("best")
         video = s("kind") == "video"; dur = d("dur"); live = s("live"); at = d("at"); stackLive = s("stack_live")
+        sharers = (j["sharers"] as? [NSNumber])?.map(\.intValue) ?? (j["sharers"] as? [Int]) ?? []
+        priv = s("private")
     }
 
     static let columns = """
         sha, ext, taken, local, tz, lat, lon, descr, fav, w, h, ar, path, camera, lens, focal, focal35, fnumber, \
         exposure, iso, place, city, region, country, county, place_inferred, event, event_title, trip, trip_title, people, albums, \
-        stack, best, kind, dur, live
+        stack, best, kind, dur, live, sharers, priv
         """
 
     /// From a row selected with `columns`.
     init(row r: Row) {
         func list(_ i: Int32) -> [String] {
             (r.string(i)?.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
+        }
+        func ints(_ i: Int32) -> [Int] {
+            (r.string(i)?.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Int] } ?? []
         }
         sha = r.text(0); ext = r.text(1); taken = r.string(2); local = r.string(3); tz = r.string(4)
         lat = r.optDouble(5); lon = r.optDouble(6); desc = r.string(7); fav = r.bool(8)
@@ -88,6 +95,7 @@ struct Photo: Identifiable, Equatable {
         people = list(30); albums = list(31)
         stackOf = r.string(32); best = r.optDouble(33)
         video = r.string(34) == "video"; dur = r.optDouble(35); live = r.string(36)
+        sharers = ints(37); priv = r.string(38)
     }
 }
 
@@ -105,13 +113,14 @@ struct Tile: Equatable {
     var stackLive = false             // on top of a stack that has a Live Photo in it: held in the grid, the stack plays its clip
     var dur: Float = 0                // a video's length in seconds
     var at: Float = 0                 // where a video starts playing: where a typed search matched it
+    var isPrivate = false             // private to this member (held, withdrawn, or new)
 
     /// What the grid needs of a row the server sent (a search, an album) or the catalog read.
     init(_ p: Photo) {
         self.init(sha: p.sha, ar: Float(p.ar), when: p.when, city: p.city, fav: p.fav, stack: Int32(p.stackN),
                   best: p.best.map { Float($0) } ?? -.infinity)
         video = p.video; live = p.live != nil; dur = Float(p.dur ?? 0); at = Float(p.at ?? 0)
-        stackLive = p.stackLive != nil
+        stackLive = p.stackLive != nil; isPrivate = p.priv != nil
     }
 
     init(sha: String, ar: Float, when: String, city: String?, fav: Bool, stack: Int32 = 0, best: Float = -.infinity) {
@@ -119,13 +128,13 @@ struct Tile: Equatable {
     }
 
     /// The columns `init(row:)` reads, in order, for a `SELECT ... FROM photos`.
-    static let columns = "sha, ar, whenk, city, fav, best, kind, dur, live IS NOT NULL"
+    static let columns = "sha, ar, whenk, city, fav, best, kind, dur, live IS NOT NULL, priv IS NOT NULL"
 
     /// From a row selected with `columns`, and a stack size if the query counted one.
     init(row r: Row, stack: Int32 = 0) {
         self.init(sha: r.text(0), ar: Float(r.double(1)), when: r.text(2), city: r.string(3), fav: r.bool(4), stack: stack,
                   best: r.optDouble(5).map { Float($0) } ?? -.infinity)
-        video = r.string(6) == "video"; dur = Float(r.optDouble(7) ?? 0); live = r.bool(8)
+        video = r.string(6) == "video"; dur = Float(r.optDouble(7) ?? 0); live = r.bool(8); isPrivate = r.bool(9)
     }
 
     /// A video's length as a clock: 0:07, 12:30, 1:02:03.
@@ -170,7 +179,7 @@ final class Catalog {
             place TEXT, city TEXT, region TEXT, country TEXT, county TEXT, place_inferred INTEGER NOT NULL DEFAULT 0,
             event INTEGER, event_title TEXT, trip INTEGER, trip_title TEXT, people TEXT, albums TEXT,
             place_lc TEXT, place_words TEXT, camera_lc TEXT, albums_lc TEXT, people_lc TEXT, epoch TEXT,
-            stack TEXT, best REAL, kind TEXT, dur REAL, live TEXT);
+            stack TEXT, best REAL, kind TEXT, dur REAL, live TEXT, sharers TEXT, priv TEXT);
         CREATE INDEX IF NOT EXISTS photos_when ON photos(whenk);
         CREATE INDEX IF NOT EXISTS photos_event ON photos(event);
         CREATE INDEX IF NOT EXISTS photos_trip ON photos(trip);
@@ -181,11 +190,12 @@ final class Catalog {
         """
 
     /// A catalog from an older build gets the columns it lacks: two for stacks and "Best first", three for
-    /// videos and Live Photos. They fill in as the server sends rows again (a row changes when the server
-    /// begins to send a new field of it); until then every photo held is a still, as it always was.
+    /// videos and Live Photos, and two for multiplayer sharers and privacy. They fill in as the server sends
+    /// rows again (a row changes when the server begins to send a new field of it).
     static func migrate(_ db: SQLite) throws {
         let have = Set(try db.query("PRAGMA table_info(photos)") { $0.text(1) })
-        for (name, type) in [("stack", "TEXT"), ("best", "REAL"), ("kind", "TEXT"), ("dur", "REAL"), ("live", "TEXT")] where !have.contains(name) {
+        for (name, type) in [("stack", "TEXT"), ("best", "REAL"), ("kind", "TEXT"), ("dur", "REAL"), ("live", "TEXT"),
+                             ("sharers", "TEXT"), ("priv", "TEXT")] where !have.contains(name) {
             try db.exec("ALTER TABLE photos ADD COLUMN \(name) \(type)")
         }
         try db.exec("CREATE INDEX IF NOT EXISTS photos_stack ON photos(stack)")
@@ -226,8 +236,8 @@ final class Catalog {
         INSERT INTO photos (sha, ext, taken, local, tz, whenk, ym, lat, lon, descr, fav, dup, w, h, ar, path, camera, lens,
             focal, focal35, fnumber, exposure, iso, place, city, region, country, county, place_inferred, event, event_title,
             trip, trip_title, people, albums, place_lc, place_words, camera_lc, albums_lc, people_lc, epoch, stack, best,
-            kind, dur, live)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            kind, dur, live, sharers, priv)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(sha) DO UPDATE SET ext=excluded.ext, taken=excluded.taken, local=excluded.local, tz=excluded.tz,
             whenk=excluded.whenk, ym=excluded.ym, lat=excluded.lat, lon=excluded.lon, descr=excluded.descr, fav=excluded.fav,
             dup=excluded.dup, w=excluded.w, h=excluded.h, ar=excluded.ar, path=excluded.path, camera=excluded.camera,
@@ -237,7 +247,8 @@ final class Catalog {
             event_title=excluded.event_title, trip=excluded.trip, trip_title=excluded.trip_title, people=excluded.people,
             albums=excluded.albums, place_lc=excluded.place_lc, place_words=excluded.place_words, camera_lc=excluded.camera_lc,
             albums_lc=excluded.albums_lc, people_lc=excluded.people_lc, epoch=excluded.epoch,
-            stack=excluded.stack, best=excluded.best, kind=excluded.kind, dur=excluded.dur, live=excluded.live
+            stack=excluded.stack, best=excluded.best, kind=excluded.kind, dur=excluded.dur, live=excluded.live,
+            sharers=excluded.sharers, priv=excluded.priv
         """
 
     /// One page of the server's feed. Runs inside the caller's transaction.
@@ -251,6 +262,7 @@ final class Catalog {
             guard p.sha.count == 64 else { continue }
             let placeText = [p.place, p.county].compactMap { $0 }.joined(separator: " ")
             let json = { (xs: [String]) in String(data: (try? JSONSerialization.data(withJSONObject: xs)) ?? Data("[]".utf8), encoding: .utf8) }
+            let intJson = { (xs: [Int]) in String(data: (try? JSONSerialization.data(withJSONObject: xs)) ?? Data("[]".utf8), encoding: .utf8) }
             try db.run(upsert, [
                 p.sha, p.ext, p.taken, p.local, p.tz, p.when, monthNumber(p.when), p.lat, p.lon, p.desc, p.fav,
                 (j["dup"] as? Bool) ?? false, p.w, p.h, p.ar, p.path, p.camera, p.lens, p.focal, p.focal35, p.fnumber,
@@ -258,12 +270,13 @@ final class Catalog {
                 p.trip, p.tripTitle, json(p.people), json(p.albums), placeText.lowercased(), words(placeText),
                 [p.camera, p.lens].compactMap { $0 }.joined(separator: " ").lowercased(),
                 p.albums.joined(separator: " | ").lowercased(), p.people.joined(separator: " | ").lowercased(), epoch,
-                p.stackOf, p.best, p.video ? "video" : nil, p.dur, p.live])
+                p.stackOf, p.best, p.video ? "video" : nil, p.dur, p.live, intJson(p.sharers), p.priv])
             guard let id = try db.one("SELECT id FROM photos WHERE sha=?", [p.sha], { $0.int(0) }) else { continue }
             try db.run("DELETE FROM tags WHERE id=?", [id])
             try db.run("DELETE FROM fts WHERE rowid=?", [id])
             for name in Set(p.people) { try db.run("INSERT INTO tags VALUES ('person', ?, ?)", [name, id]) }
             for name in Set(p.albums) { try db.run("INSERT INTO tags VALUES ('album', ?, ?)", [name, id]) }
+            for mid in Set(p.sharers) { try db.run("INSERT INTO tags VALUES ('sharer', ?, ?)", [String(mid), id]) }
             let text = ([p.desc, p.filename, p.camera, p.lens, p.place, p.county, p.eventTitle, p.tripTitle].compactMap { $0 }
                         + p.people + p.albums).joined(separator: " \n ")
             try db.run("INSERT INTO fts (rowid, text) VALUES (?, ?)", [id, text])

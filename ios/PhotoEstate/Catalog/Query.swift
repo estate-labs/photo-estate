@@ -24,6 +24,13 @@ enum Facet: String, CaseIterable, Identifiable {
 /// ranks, by how well each photo matches (`match`) or, of the photos that match, the best first.
 enum Order: String { case new, old, best, match }
 
+/// Which slice of a multiplayer library is showing: the whole shared estate, only photos this member
+/// contributed (including their private ones), or only their private photos.
+enum LibraryScope: String, Equatable, CaseIterable, Identifiable {
+    case everyone, mine, `private`
+    var id: String { rawValue }
+}
+
 /// The whole question, as the web app's `S` (chapter 13 of the book).
 struct Query: Equatable {
     var text = ""
@@ -38,6 +45,8 @@ struct Query: Equatable {
     var videos = false                // videos only
     var stills = false                // photos only (never with `videos`: `scope` sets one, the other or neither)
     var order: Order?
+    var libScope: LibraryScope?       // multiplayer library scope (nil in single-owner mode)
+    var sharer: Int?                  // contributor member id filter ("Shared by …")
 
     var isFiltered: Bool { picks.values.contains { !$0.isEmpty } || event != nil || stack != nil || from != nil || to != nil || fav || videos || stills }
 
@@ -78,6 +87,8 @@ struct Query: Equatable {
         if stills { out.append(.init(name: "kind", value: "photo")) }
         if let stack { out.append(.init(name: "stack", value: stack)) }
         if let order { out.append(.init(name: "sort", value: order.rawValue)) }
+        if let libScope { out.append(.init(name: "scope", value: libScope.rawValue)) }
+        if let sharer { out.append(.init(name: "sharer", value: String(sharer))) }
         out += [.init(name: "limit", value: String(limit)), .init(name: "cursor", value: String(cursor)),
                 .init(name: "dedupe", value: dedupe ? "1" : "0")]
         return out
@@ -248,8 +259,29 @@ enum Reader {
 
     private static func marks(_ n: Int) -> String { Array(repeating: "?", count: n).joined(separator: ",") }
 
-    @MainActor static func plan(_ q: Query, _ vocab: Vocab) -> Plan {
+    @MainActor static func plan(_ q: Query, _ vocab: Vocab, memberId: Int? = nil) -> Plan {
         var p = Plan()
+        if let libScope = q.libScope {
+            switch libScope {
+            case .everyone:
+                if let mid = memberId {
+                    p.clauses.append(Clause(key: "scope",
+                        sql: "p.priv IS NULL OR EXISTS (SELECT 1 FROM tags t WHERE t.id=p.id AND t.kind='sharer' AND t.name!=?)",
+                        args: [String(mid)]))
+                } else {
+                    p.clauses.append(Clause(key: "scope", sql: "p.priv IS NULL", args: []))
+                }
+            case .mine:
+                if let mid = memberId {
+                    p.clauses.append(Clause(key: "scope", sql: "p.id IN (SELECT id FROM tags WHERE kind='sharer' AND name=?)", args: [String(mid)]))
+                }
+            case .private:
+                p.clauses.append(Clause(key: "scope", sql: "p.priv IS NOT NULL", args: []))
+            }
+        }
+        if let sharer = q.sharer {
+            p.clauses.append(Clause(key: "sharer", sql: "p.id IN (SELECT id FROM tags WHERE kind='sharer' AND name=?)", args: [String(sharer)]))
+        }
         for f in [Facet.country, .region, .city, .camera, .lens] where !q.picked(f).isEmpty {
             p.clauses.append(Clause(key: f.rawValue, sql: "p.\(f.rawValue) IN (\(marks(q.picked(f).count)))", args: q.picked(f)))
         }
@@ -351,7 +383,7 @@ extension Catalog {
         let live = "p.stack IS NOT NULL AND EXISTS (SELECT 1 FROM photos s WHERE s.stack=p.stack AND s.live IS NOT NULL)"
         let q = "SELECT \(Tile.columns), \(size), \(live) FROM photos p WHERE \(sql) ORDER BY p.whenk='' , p.whenk \(oldFirst ? "ASC" : "DESC"), p.sha"
         return (try? await store.read { db in
-            try db.query(q, args) { var t = Tile(row: $0, stack: Int32($0.int(9))); t.stackLive = $0.bool(10); return t }
+            try db.query(q, args) { var t = Tile(row: $0, stack: Int32($0.int(10))); t.stackLive = $0.bool(11); return t }
         }) ?? []
     }
 
