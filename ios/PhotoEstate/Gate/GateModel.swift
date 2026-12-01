@@ -129,7 +129,7 @@ final class GateModel: ObservableObject {
         members = (j["members"] as? [[String: Any]] ?? []).compactMap { r in
             guard let id = (r["id"] as? NSNumber)?.intValue else { return nil }
             return MemberSummary(id: id, name: r["name"] as? String ?? "?", role: r["role"] as? String ?? "member",
-                                 count: (r["count"] as? NSNumber)?.intValue ?? 0)
+                                 count: (r["n"] as? NSNumber)?.intValue ?? (r["count"] as? NSNumber)?.intValue ?? 0)
         }
     }
 
