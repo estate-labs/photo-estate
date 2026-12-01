@@ -29,7 +29,7 @@ struct LibraryView: View {
                 // The title alone: how many, what is hidden and the order are on the settings page.
                 GridView(data: model.grid, rowHeight: model.rowHeight, title: model.title, subtitle: "", topInset: barHeight,
                          jump: model.jump,
-                         onRefresh: { ImageStore.shared.retryNetwork(); await sync.sync(); local.refresh() },
+                         onRefresh: { ImageStore.shared.retryNetwork(); async let s: () = sync.sync(); async let g: () = gate.refresh(); _ = await (s, g); local.refresh() },
                          onRowHeight: { model.rowHeight = $0 },
                          viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, route: router.find)) })
                     .ignoresSafeArea()
@@ -40,7 +40,7 @@ struct LibraryView: View {
                 if model.scale == .month {               // one month, alone: its photos, then the months either side
                     GridView(data: model.monthGrid, rowHeight: model.rowHeight, title: model.monthTitle, subtitle: model.monthSubtitle,
                              topInset: barHeight,
-                             onRefresh: { ImageStore.shared.retryNetwork(); await sync.sync(); local.refresh() },
+                             onRefresh: { ImageStore.shared.retryNetwork(); async let s: () = sync.sync(); async let g: () = gate.refresh(); _ = await (s, g); local.refresh() },
                              onRowHeight: { model.rowHeight = $0 },
                              footer: model.monthFooter, onFooter: { model.goMonth($0) },
                              viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, route: router.find)) })

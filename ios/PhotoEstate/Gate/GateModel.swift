@@ -26,7 +26,7 @@ final class GateModel: ObservableObject {
         }
     }
 
-    struct MemberSummary: Identifiable, Equatable {
+    struct MemberSummary: Identifiable, Equatable, Codable {
         var id: Int
         var name: String
         var role: String
@@ -70,8 +70,8 @@ final class GateModel: ObservableObject {
 
     @Published private(set) var state = GateStore.read()
     @Published private(set) var me: Me?
-    @Published private(set) var members: [MemberSummary] = []
-    @Published private(set) var privateCount = 0
+    @Published private(set) var members: [MemberSummary] = GateModel.loadCachedMembers()
+    @Published private(set) var privateCount = UserDefaults.standard.integer(forKey: "gate.privateCount")
     @Published private(set) var items: [Item] = []
     @Published private(set) var chunks: [Chunk] = []
     @Published private(set) var working: String?
@@ -126,11 +126,21 @@ final class GateModel: ObservableObject {
     private func readInfo() async {
         guard let j = try? await API.get("api/info") else { return }
         privateCount = (j["private_count"] as? NSNumber)?.intValue ?? 0
+        UserDefaults.standard.set(privateCount, forKey: "gate.privateCount")
         members = (j["members"] as? [[String: Any]] ?? []).compactMap { r in
             guard let id = (r["id"] as? NSNumber)?.intValue else { return nil }
             return MemberSummary(id: id, name: r["name"] as? String ?? "?", role: r["role"] as? String ?? "member",
                                  count: (r["n"] as? NSNumber)?.intValue ?? (r["count"] as? NSNumber)?.intValue ?? 0)
         }
+        if let data = try? JSONEncoder().encode(members) {
+            UserDefaults.standard.set(data, forKey: "gate.members")
+        }
+    }
+
+    private static func loadCachedMembers() -> [MemberSummary] {
+        guard let data = UserDefaults.standard.data(forKey: "gate.members"),
+              let list = try? JSONDecoder().decode([MemberSummary].self, from: data) else { return [] }
+        return list
     }
 
     func setDefaultScope(_ scope: String) async {
