@@ -124,7 +124,14 @@ final class LibraryModel: ObservableObject {
 
     init(remembersOrder: Bool = false) {
         self.remembersOrder = remembersOrder
-        if remembersOrder { query.order = UserDefaults.standard.string(forKey: "view.order").flatMap(Order.init(rawValue:)) }
+        if remembersOrder {
+            query.order = UserDefaults.standard.string(forKey: "view.order").flatMap(Order.init(rawValue:))
+            let gate = GateModel.shared
+            if gate.members.count > 1 || gate.privateCount > 0, let me = gate.me {
+                query.libScope = me.defaultScope == "mine" ? .mine : .everyone
+                title = libraryTitle(for: query)
+            }
+        }
     }
 
     /// Apply the member's server default scope (`mine` for non-stewards, `everyone` for stewards)
@@ -276,14 +283,16 @@ final class LibraryModel: ObservableObject {
         next = nil                                 // the old list's place: no page is fetched from it while this loads
         Task {
             let rev = SyncEngine.shared.revision
+            let q = query
             if vocabRevision != rev {
-                vocab = await Catalog.shared.vocab()
-                trips = await Catalog.shared.trips()
                 hasBest = await Catalog.shared.hasBest()
-                vocabRevision = rev
+                if !q.text.isEmpty {
+                    vocab = await Catalog.shared.vocab()
+                    trips = await Catalog.shared.trips()
+                    vocabRevision = rev
+                }
             }
             guard g == gen else { return }
-            let q = query
             var plan = Reader.plan(q, vocab, memberId: GateModel.shared.me?.id)
             var tiles: [Tile] = []
             var note: String?
@@ -360,15 +369,22 @@ final class LibraryModel: ObservableObject {
             // Compute period cards and unhidden totals off the main actor so animations stay at 120fps.
             let snapTiles = tiles
             let wantPeriods = !isRanked && !flat
-            if wantPeriods || needsTotal {
+            if wantPeriods || needsTotal || vocabRevision != rev {
                 let localTotal = needsTotal ? LocalPhotos.shared.tiles(for: q).count : 0
                 let planSnap = plan
+                let needVocab = vocabRevision != rev
                 async let computedPeriods: ([Period], [Period])? = wantPeriods
                     ? Task.detached(priority: .userInitiated) { (LibraryModel.periods(snapTiles, 4), LibraryModel.periods(snapTiles, 7)) }.value
                     : nil
                 async let rawTotal: Int? = needsTotal ? Catalog.shared.count(planSnap) : nil
-                let (p, ct) = await (computedPeriods, rawTotal)
+                async let loadedVocab: (Vocab, [Trip])? = needVocab ? (await Catalog.shared.vocab(), await Catalog.shared.trips()) : nil
+                let (p, ct, vt) = await (computedPeriods, rawTotal, loadedVocab)
                 guard g == gen else { return }
+                if let (v, tr) = vt {
+                    vocab = v
+                    trips = tr
+                    vocabRevision = rev
+                }
                 if let (ys, ms) = p {
                     years = ys
                     months = ms

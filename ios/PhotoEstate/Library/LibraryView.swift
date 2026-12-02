@@ -93,7 +93,13 @@ struct LibraryView: View {
         .onAppear { local.start(); model.syncDefaultScope(); model.reload(reset: false) }
         .onChange(of: sync.revision) { _, _ in local.refresh(); model.catalogChanged() }
         .onChange(of: local.revision) { _, _ in model.catalogChanged() }
-        .onChange(of: gate.me) { _, _ in model.syncDefaultScope(); model.catalogChanged() }
+        .onChange(of: gate.me) { old, new in
+            let prev = model.query.libScope
+            model.syncDefaultScope()
+            if old?.id != new?.id && model.query.libScope == prev && model.query.libScope != nil {
+                model.catalogChanged()
+            }
+        }
         .onChange(of: gate.members) { _, _ in model.syncDefaultScope() }
     }
 }

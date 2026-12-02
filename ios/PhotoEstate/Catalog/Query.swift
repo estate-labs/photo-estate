@@ -266,8 +266,8 @@ enum Reader {
             case .everyone:
                 if let mid = memberId {
                     p.clauses.append(Clause(key: "scope",
-                        sql: "p.priv IS NULL OR EXISTS (SELECT 1 FROM tags t WHERE t.id=p.id AND t.kind='sharer' AND t.name!=?)",
-                        args: [String(mid)]))
+                        sql: "p.priv IS NULL OR (p.sharers IS NOT NULL AND p.sharers != '[]' AND p.sharers != ?)",
+                        args: ["[\(mid)]"]))
                 } else {
                     p.clauses.append(Clause(key: "scope", sql: "p.priv IS NULL", args: []))
                 }

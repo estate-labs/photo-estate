@@ -9,7 +9,7 @@ import Vision
 final class GateModel: ObservableObject {
     static let shared = GateModel()
 
-    struct Me: Equatable {
+    struct Me: Equatable, Codable {
         var id: Int?
         var name: String
         var role: String
@@ -69,7 +69,13 @@ final class GateModel: ObservableObject {
     }
 
     @Published private(set) var state = GateStore.read()
-    @Published private(set) var me: Me?
+    @Published private(set) var me: Me? = GateModel.loadCachedMe() {
+        didSet {
+            if let me, let data = try? JSONEncoder().encode(me) {
+                UserDefaults.standard.set(data, forKey: "gate.me")
+            }
+        }
+    }
     @Published private(set) var members: [MemberSummary] = GateModel.loadCachedMembers()
     @Published private(set) var privateCount = UserDefaults.standard.integer(forKey: "gate.privateCount")
     @Published private(set) var items: [Item] = []
@@ -135,6 +141,12 @@ final class GateModel: ObservableObject {
         if let data = try? JSONEncoder().encode(members) {
             UserDefaults.standard.set(data, forKey: "gate.members")
         }
+    }
+
+    private static func loadCachedMe() -> Me? {
+        guard let data = UserDefaults.standard.data(forKey: "gate.me"),
+              let m = try? JSONDecoder().decode(Me.self, from: data) else { return nil }
+        return m
     }
 
     private static func loadCachedMembers() -> [MemberSummary] {
