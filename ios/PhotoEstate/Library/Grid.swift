@@ -26,6 +26,8 @@ struct GridView: UIViewControllerRepresentable {
     let rowHeight: CGFloat
     var title: String? = nil            // a large heading that scrolls away with the photos
     var subtitle = ""
+    var headerAccessory: AnyView? = nil // optional compact controls tucked right under the heading (scrolls away with it)
+    var headerAccessoryHeight: CGFloat = 0
     var topInset: CGFloat = 0           // a bar drawn over the top of the grid
     var jump = Jump()                   // scroll to this month (or day) when it changes
     var onNearEnd: () -> Void = {}
@@ -45,7 +47,7 @@ struct GridView: UIViewControllerRepresentable {
         c.onTop = onTop
         c.viewer = viewer
         c.onFooter = onFooter
-        c.setHeading(title, subtitle, topInset: topInset)
+        c.setHeading(title, subtitle, topInset: topInset, accessory: headerAccessory, accessoryHeight: headerAccessoryHeight)
         c.setFooter(footer)
         c.show(data, rowHeight: rowHeight)
         c.go(jump)
@@ -89,6 +91,8 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
     private var topKey: String? = nil
     private var jump = Jump()
     private let heading = HeadingView()
+    private var accessoryHost: UIHostingController<AnyView>?
+    private var accessoryHeight: CGFloat = 0
     private let foot = MonthNav()
     private var footer: GridFooter?
     /// Sections have captions: months or days of a list in time order, or an album's own sections.
@@ -160,18 +164,42 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
 
     // MARK: what is shown
 
-    func setHeading(_ title: String?, _ subtitle: String, topInset inset: CGFloat) {
-        let changed = heading.show(title, subtitle) || abs(inset - topInset) > 0.5
+    func setHeading(_ title: String?, _ subtitle: String, topInset inset: CGFloat, accessory: AnyView? = nil, accessoryHeight accH: CGFloat = 0) {
+        let wantH = accessory == nil ? 0 : accH
+        let accChanged = abs(wantH - accessoryHeight) > 0.5
+        if let accessory {
+            if let host = accessoryHost {
+                host.rootView = accessory
+            } else {
+                let host = UIHostingController(rootView: accessory)
+                host.view.backgroundColor = .clear
+                host.safeAreaRegions = []
+                addChild(host)
+                collection.addSubview(host.view)
+                host.didMove(toParent: self)
+                accessoryHost = host
+            }
+            accessoryHost?.view.isHidden = false
+        } else {
+            accessoryHost?.view.isHidden = true
+        }
+        accessoryHeight = wantH
+        let changed = heading.show(title, subtitle) || abs(inset - topInset) > 0.5 || accChanged
         topInset = inset
         if changed, width > 0 { placeHeading() }
     }
 
-    /// The heading sits in the scroll view above the first photo, so it leaves with them.
+    /// The heading (and optional compact accessory below it) sits in the scroll view above the first photo, so it leaves with them.
     private func placeHeading() {
         let h = heading.isHidden ? 0 : heading.height(for: width)
+        let ah = accessoryHeight
+        let total = h + ah
         let atTop = collection.contentOffset.y <= -collection.adjustedContentInset.top + 1
-        heading.frame = CGRect(x: 0, y: -h, width: width, height: h)
-        collection.contentInset.top = topInset + h
+        heading.frame = CGRect(x: 0, y: -total, width: width, height: h)
+        if let v = accessoryHost?.view, ah > 0 {
+            v.frame = CGRect(x: 0, y: -ah, width: width, height: ah)
+        }
+        collection.contentInset.top = topInset + total
         if atTop { collection.setContentOffset(CGPoint(x: 0, y: -collection.adjustedContentInset.top), animated: false) }
     }
 

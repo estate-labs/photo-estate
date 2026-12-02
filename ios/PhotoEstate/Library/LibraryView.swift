@@ -27,7 +27,11 @@ struct LibraryView: View {
                         .overlay { Color.black.opacity(0.12 * (1 - swipe / width)).ignoresSafeArea().allowsHitTesting(false) }
                 }
                 // The title alone: how many, what is hidden and the order are on the settings page.
-                GridView(data: model.grid, rowHeight: model.rowHeight, title: model.title, subtitle: "", topInset: barHeight,
+                let showScope = gate.members.count > 1 || gate.privateCount > 0
+                GridView(data: model.grid, rowHeight: model.rowHeight, title: model.title, subtitle: "",
+                         headerAccessory: showScope ? AnyView(ScopeBar(model: model).padding(.horizontal, 16).padding(.bottom, 6)) : nil,
+                         headerAccessoryHeight: showScope ? 42 : 0,
+                         topInset: barHeight,
                          jump: model.jump,
                          onRefresh: { ImageStore.shared.retryNetwork(); async let s: () = sync.sync(); async let g: () = gate.refresh(); _ = await (s, g); local.refresh() },
                          onRowHeight: { model.rowHeight = $0 },
@@ -94,49 +98,42 @@ struct LibraryView: View {
     }
 }
 
-/// The Library's floating top controls: Years / Months / All and view options, plus the
-/// multiplayer scope bar (`Everyone | Mine`, contributor menu, `Private`) when the estate has members.
+/// The Library's one row of controls, floating over the photos: Years / Months / All on the left,
+/// the view options and what is on this iPhone on the right.
 struct TopBar: View {
     @ObservedObject var model: LibraryModel
     @Binding var settings: Bool
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var downloads = Downloader.shared
-    @ObservedObject private var gate = GateModel.shared
-
-    private var showScope: Bool { gate.members.count > 1 || gate.privateCount > 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                ScalePicker(model: model)
-                Spacer(minLength: 0)
-                // Two buttons side by side: each is a full finger wide and answers anywhere in its own half, with a
-                // gap between, so a tap meant for one never lands on the other.
-                HStack(spacing: 6) {
-                    ViewMenu(model: model, width: 46)
-                    Button { settings = true } label: {
-                        Image(systemName: !sync.online ? "wifi.slash" : sync.state == .syncing || downloads.running ? "arrow.down" : "iphone")
-                            .contentTransition(.symbolEffect(.replace))
-                            .foregroundStyle(sync.online ? Color.primary : Color.sun)
-                            .frame(width: 46, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("On this iPhone")
+        HStack(spacing: 8) {
+            ScalePicker(model: model)
+            Spacer(minLength: 0)
+            // Two buttons side by side: each is a full finger wide and answers anywhere in its own half, with a
+            // gap between, so a tap meant for one never lands on the other.
+            HStack(spacing: 6) {
+                ViewMenu(model: model, width: 46, showScope: true)
+                Button { settings = true } label: {
+                    Image(systemName: !sync.online ? "wifi.slash" : sync.state == .syncing || downloads.running ? "arrow.down" : "iphone")
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(sync.online ? Color.primary : Color.sun)
+                        .frame(width: 46, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 2)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .buttonStyle(.plain)
+                .accessibilityLabel("On this iPhone")
             }
-            if showScope {
-                ScopeBar(model: model)
-            }
+            .padding(.horizontal, 2)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
     }
 }
 
-/// Multiplayer library scope: Everyone (with contributor filter) vs Mine (with Private chip).
+/// Inline multiplayer scope pill tucked cleanly under the Library heading (scrolls away with the photos):
+/// `[ Everyone ▾ | Mine ]`, with a `Private (N)` chip when viewing Mine.
 struct ScopeBar: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject private var gate = GateModel.shared
@@ -152,55 +149,53 @@ struct ScopeBar: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                scopeButton("Everyone", on: !inMine) { model.setScope(.everyone) }
+                if !inMine && gate.members.count > 1 {
+                    Menu {
+                        Button {
+                            Haptics.tick()
+                            model.setScope(.everyone, sharer: nil)
+                        } label: {
+                            if model.query.sharer == nil {
+                                Label("All family photos", systemImage: "checkmark")
+                            } else {
+                                Text("All family photos")
+                            }
+                        }
+                        Divider()
+                        ForEach(gate.members) { m in
+                            Button {
+                                Haptics.tick()
+                                model.setScope(.everyone, sharer: m.id)
+                            } label: {
+                                let label = "\(m.name) (\(m.count.formatted()))"
+                                if model.query.sharer == m.id {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(activeSharerName.map { "By \($0)" } ?? "Everyone")
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 13)
+                        .frame(height: 30)
+                        .foregroundStyle(Color.black)
+                        .background { Capsule().fill(Color.sunLit).matchedGeometryEffect(id: "scope", in: pill) }
+                        .contentShape(Capsule())
+                    }
+                    .accessibilityLabel("Everyone, filter by contributor")
+                } else {
+                    scopeButton("Everyone", on: !inMine) { model.setScope(.everyone) }
+                }
                 scopeButton("Mine", on: inMine) { model.setScope(.mine) }
             }
             .padding(3)
-            .glassEffect(.regular.interactive(), in: .capsule)
-
-            if !inMine && gate.members.count > 1 {
-                Menu {
-                    Button {
-                        Haptics.tick()
-                        model.setScope(.everyone, sharer: nil)
-                    } label: {
-                        if model.query.sharer == nil {
-                            Label("All family photos", systemImage: "checkmark")
-                        } else {
-                            Text("All family photos")
-                        }
-                    }
-                    Divider()
-                    ForEach(gate.members) { m in
-                        Button {
-                            Haptics.tick()
-                            model.setScope(.everyone, sharer: m.id)
-                        } label: {
-                            let label = "\(m.name) (\(m.count.formatted()))"
-                            if model.query.sharer == m.id {
-                                Label(label, systemImage: "checkmark")
-                            } else {
-                                Text(label)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(activeSharerName.map { "By \($0)" } ?? "Contributor")
-                            .font(.caption.weight(.medium))
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .foregroundStyle(activeSharerName != nil ? Color.black : Color.primary)
-                    .padding(.horizontal, 11)
-                    .frame(height: 32)
-                    .background {
-                        if activeSharerName != nil { Capsule().fill(Color.sunLit) }
-                    }
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .accessibilityLabel("Filter by contributor")
-            }
+            .background(Color.well, in: Capsule())
 
             if inMine && gate.privateCount > 0 {
                 let privOn = active == .private
@@ -209,14 +204,11 @@ struct ScopeBar: View {
                     model.setScope(privOn ? .mine : .private)
                 } label: {
                     Label("Private (\(gate.privateCount.formatted()))", systemImage: "lock.fill")
-                        .font(.caption.weight(.medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(privOn ? Color.black : Color.primary)
-                        .padding(.horizontal, 11)
-                        .frame(height: 32)
-                        .background {
-                            if privOn { Capsule().fill(Color.sunLit) }
-                        }
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(privOn ? Color.sunLit : Color.well, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(privOn ? .isSelected : [])
@@ -232,9 +224,9 @@ struct ScopeBar: View {
             action()
         } label: {
             Text(title)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 12)
-                .frame(height: 28)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 13)
+                .frame(height: 30)
                 .foregroundStyle(on ? Color.black : Color.primary)
                 .background { if on { Capsule().fill(Color.sunLit).matchedGeometryEffect(id: "scope", in: pill) } }
                 .contentShape(Capsule())
@@ -315,14 +307,21 @@ struct PeriodsView: View {
     let scale: Scale
     var anchor: String? = nil          // start at the first card whose key starts with this
     let topInset: CGFloat
+    @ObservedObject private var gate = GateModel.shared
 
     var body: some View {
         let periods = scale == .years ? model.years : model.months
+        let showScope = gate.members.count > 1 || gate.privateCount > 0
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: scale == .years ? 16 : 12) {
-                    Text(model.title).font(.title(28, .bold))
-                    .padding(.horizontal, 2)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.title).font(.title(28, .bold))
+                            .padding(.horizontal, 2)
+                        if showScope {
+                            ScopeBar(model: model)
+                        }
+                    }
                     .padding(.top, 12)
                     .padding(.bottom, 4)
                     ForEach(Array(periods.enumerated()), id: \.element.id) { i, p in
@@ -451,10 +450,41 @@ struct CardPress: ButtonStyle {
 struct ViewMenu: View {
     @ObservedObject var model: LibraryModel
     var width: CGFloat = 44
+    var showScope = false
     @ObservedObject private var local = LocalPhotos.shared
+    @ObservedObject private var gate = GateModel.shared
 
     var body: some View {
         Menu {
+            if showScope && (gate.members.count > 1 || gate.privateCount > 0) {
+                Menu("Whose photos") {
+                    let active = model.query.libScope ?? .everyone
+                    Button { model.setScope(.everyone) } label: {
+                        Label("Everyone", systemImage: active == .everyone && model.query.sharer == nil ? "checkmark" : "person.2")
+                    }
+                    Button { model.setScope(.mine) } label: {
+                        Label("Mine", systemImage: active == .mine ? "checkmark" : "person")
+                    }
+                    if gate.privateCount > 0 {
+                        Button { model.setScope(.private) } label: {
+                            Label("Private (\(gate.privateCount.formatted()))", systemImage: active == .private ? "checkmark" : "lock.fill")
+                        }
+                    }
+                    if gate.members.count > 1 {
+                        Divider()
+                        ForEach(gate.members) { m in
+                            Button { model.setScope(.everyone, sharer: m.id) } label: {
+                                let label = "By \(m.name) (\(m.count.formatted()))"
+                                if model.query.sharer == m.id {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if model.ranked {
                 // A described search: the photos that match, closest first or your best first. ("More like this"
                 // is by likeness and nothing else.)
