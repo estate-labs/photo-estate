@@ -31,10 +31,12 @@ struct ContentView: View {
         .environmentObject(router)
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            LaunchPerf.mark("scenePhase.active", onlyOnce: true)
             Task { await GateModel.shared.refresh() }     // who I am, members, inbox: never wait on a big catalog sync
             Task {                       // catch up with the server, then fetch what should be on the phone
                 ImageStore.shared.retryNetwork()
                 await SyncEngine.shared.sync()
+                LaunchPerf.mark("sync.done", onlyOnce: true)
                 Downloader.shared.restart()
                 LocalPhotos.shared.refresh()
             }

@@ -152,6 +152,7 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if abs(collection.bounds.width - width) > 0.5 {
+            LaunchPerf.mark("grid.firstLayout (w=\(Int(collection.bounds.width)), tiles=\(data.tiles.count))", onlyOnce: true)
             width = collection.bounds.width
             layout()
             collection.reloadData()
@@ -836,6 +837,7 @@ private final class TileView: UIImageView {
         task?.cancel()
         sha = tile.sha
         if let ready = ImageStore.shared.ready(tile.sha) {
+            LaunchPerf.mark("tile.firstImage.sync", onlyOnce: true)
             image = ready
             return
         }
@@ -844,6 +846,7 @@ private final class TileView: UIImageView {
         task = Task { [weak self] in
             let img = await ImageStore.shared.thumb(want)
             guard !Task.isCancelled, let self, self.sha == want, let img else { return }
+            LaunchPerf.mark("tile.firstImage.async", onlyOnce: true)
             UIView.transition(with: self, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.image = img }
         }
     }

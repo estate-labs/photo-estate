@@ -47,6 +47,7 @@ final class ImageStore {
     }()
 
     private init() {
+        LaunchPerf.mark("imagestore.init.start")
         let path = Catalog.folder.appendingPathComponent("thumbs.db").path
         let schema = "CREATE TABLE IF NOT EXISTS thumbs (sha TEXT PRIMARY KEY, data BLOB NOT NULL);"
         do {
@@ -59,6 +60,7 @@ final class ImageStore {
             try? FileManager.default.createDirectory(at: fullDir.appendingPathComponent(k.rawValue), withIntermediateDirectories: true)
         }
         memory.totalCostLimit = 160 << 20
+        LaunchPerf.mark("imagestore.init.done")
     }
 
     // MARK: network
@@ -136,6 +138,7 @@ final class ImageStore {
     /// Batch-read and decode the first screenful of thumbnails from `thumbs.db` in parallel so
     /// the grid paints every visible tile synchronously from `ready(_:)` on frame 1 (zero grey flash).
     func prewarm(_ shas: [String]) async {
+        LaunchPerf.mark("prewarm.start (\(shas.count))", onlyOnce: true)
         let missing = shas.filter { LocalPhotos.id($0) == nil && ready($0) == nil }
         guard !missing.isEmpty else { return }
         let marks = Array(repeating: "?", count: missing.count).joined(separator: ",")
@@ -143,6 +146,7 @@ final class ImageStore {
             try db.query("SELECT sha, data FROM thumbs WHERE sha IN (\(marks))", missing) { ($0.text(0), $0.data(1)) }
                 .compactMap { sha, d in d.map { (sha, $0) } }
         }) ?? []
+        LaunchPerf.mark("prewarm.sql.done (\(blobs.count) blobs)", onlyOnce: true)
         guard !blobs.isEmpty else { return }
         await withTaskGroup(of: (String, UIImage?).self) { group in
             for (sha, data) in blobs {
@@ -154,6 +158,7 @@ final class ImageStore {
                 if let img { remember(sha, img) }
             }
         }
+        LaunchPerf.mark("prewarm.decode.done", onlyOnce: true)
     }
 
     func thumb(_ sha: String) async -> UIImage? {
