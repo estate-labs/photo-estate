@@ -415,3 +415,59 @@ def test_teller_can_edit_spoken_transcript_append_only(app):
         with pytest.raises(sqlite3.IntegrityError):
             con.execute(q)
     con.close()
+
+
+def test_album_story_chapters_guest_attribution_and_human_questions(app):
+    """Phase C: spoken album narration with X-Story-Chapters (including revisiting a photo), Kitchen Table Mode
+    guest_name, GET /api/stories/<id>, GET /api/albums/<id>/stories, append-only story_chapters, and human
+    POST /api/questions."""
+    a, b, c = app.live.cat.shas[6], app.live.cat.shas[7], app.live.cat.shas[8]
+    album = call(app, "POST", "/api/albums", ADA,
+                 {"title": "Lake House 1978", "prompt": "slides", "items": [{"sha": a}, {"sha": b}, {"sha": c}]}, expect=201)
+    aid = album["id"]
+
+    # Spoken album narration with Kitchen Table Mode guest_name and chapters (revisiting photo a)
+    ch = [{"sha": a, "start_sec": 0.0, "end_sec": 12.5},
+          {"sha": b, "start_sec": 12.5, "end_sec": 28.0},
+          {"sha": a, "start_sec": 28.0}]
+    r = app.request("POST", f"/api/stories?album_id={aid}&guest_name=Grandma%20Ruth&seconds=42.5",
+                    headers={**ADA, "Content-Type": "audio/wav", "X-Story-Chapters": json.dumps(ch)}, body=wav())
+    assert r.status == 201, r.body
+    st = json.loads(r.body)
+    assert st["album_id"] == aid
+    assert st["guest_name"] == "Grandma Ruth"
+    assert st["photos"] == [a, b]
+    assert st["chapters"] == [{"sha": a, "start_sec": 0.0, "end_sec": 12.5},
+                              {"sha": b, "start_sec": 12.5, "end_sec": 28.0},
+                              {"sha": a, "start_sec": 28.0, "end_sec": 42.5}]
+
+    # Single-story GET and album stories endpoint return the chapters and guest attribution
+    got_one = call(app, "GET", f"/api/stories/{st['id']}", BEN)
+    assert got_one["guest_name"] == "Grandma Ruth" and len(got_one["chapters"]) == 3
+    alb_stories = call(app, "GET", f"/api/albums/{aid}/stories", ADA)["stories"]
+    assert any(s["id"] == st["id"] and len(s["chapters"]) == 3 for s in alb_stories)
+    call(app, "GET", f"/api/albums/{aid}/stories", BEN, expect=404)    # Ada's unpublished album stays private
+    call(app, "POST", f"/api/albums/{aid}/publish", ADA, {"published": True})
+    assert any(s["id"] == st["id"] for s in call(app, "GET", f"/api/albums/{aid}/stories", BEN)["stories"])
+
+    # story_chapters is append-only
+    con = db(app)
+    for q in ("DELETE FROM story_chapters", "UPDATE story_chapters SET start_sec=1"):
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(q)
+    con.close()
+
+    # Human-initiated Ask for Stories (POST /api/questions) deals into recipient's inbox
+    asked = call(app, "POST", "/api/questions", ADA,
+                 {"photos": [a, b], "text": "Who is on the dock in the first photo?", "to": "Ben",
+                  "group_key": "Lake House 1978"}, expect=201)
+    assert asked["status"] == "queued" and asked["to"] == "Ben" and asked["group_key"] == "Lake House 1978"
+    q_items = call(app, "GET", "/api/questions", BEN)["items"]
+    assert any(q["id"] == asked["question"] and q["asked_by"]["name"] == "Ada"
+               for it in q_items for q in it["questions"])
+
+    # Invalid album_id and malformed X-Story-Chapters are refused cleanly
+    r_bad_ch = app.request("POST", f"/api/stories?photos={a}&seconds=3",
+                           headers={**ADA, "Content-Type": "audio/wav", "X-Story-Chapters": "not-json"}, body=wav())
+    assert r_bad_ch.status == 400
+    call(app, "POST", "/api/stories", ADA, {"photos": [a], "text": "hi", "album_id": 999999}, expect=404)

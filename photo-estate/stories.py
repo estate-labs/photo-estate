@@ -72,7 +72,9 @@ from core.states import QUESTION_MOVES, check_move
 
 ALLOWANCE = 3                 # question items a member is dealt a week (open question 2: default low; members.questions_per_week)
 WEEK = timedelta(days=7)
-MAX_PHOTOS = 20               # photos one question or story may name
+MAX_PHOTOS = 20               # photos one question may name
+MAX_STORY_PHOTOS = 60         # photos one story / album narration may span
+MAX_CHAPTERS = 200            # photo chapter timecodes in one narrated album recording
 MAX_RECORDING = 8 * 1024 * 1024   # bytes: http_util.MAX_BODY (an AAC recording of 15 minutes or more)
 AUDIO = {"audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/m4a": ".m4a", "audio/aac": ".aac", "audio/mpeg": ".mp3",
          "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav", "audio/webm": ".webm", "audio/ogg": ".ogg"}
@@ -93,10 +95,45 @@ def stamp(t: datetime | None = None) -> str:
     return (t or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _photos(photos) -> list[str]:
-    if not isinstance(photos, list) or not photos or len(photos) > MAX_PHOTOS or not all(isinstance(s, str) for s in photos):
-        raise StoryError(400, f"photos is a list of 1 to {MAX_PHOTOS} photo ids")
+def _photos(photos, limit: int = MAX_PHOTOS) -> list[str]:
+    if not isinstance(photos, list) or not photos or len(photos) > limit or not all(isinstance(s, str) for s in photos):
+        raise StoryError(400, f"photos is a list of 1 to {limit} photo ids")
     return list(dict.fromkeys(photos))
+
+
+def _chapters(raw, total_seconds: float | None = None) -> list[dict]:
+    """Validate and normalize photo chapter timestamps for a multi-photo / album narration."""
+    if raw is None or raw == []:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_CHAPTERS:
+        raise StoryError(400, f"chapters is a list of at most {MAX_CHAPTERS} photo timecodes")
+    out: list[dict] = []
+    prev = 0.0
+    for item in raw:
+        if not isinstance(item, dict):
+            raise StoryError(400, "each chapter must be an object with sha and start_sec")
+        sha = item.get("sha") or item.get("sha256")
+        start = item.get("start_sec")
+        end = item.get("end_sec")
+        if not isinstance(sha, str) or not sha:
+            raise StoryError(400, "each chapter requires a photo sha")
+        if not isinstance(start, (int, float)) or isinstance(start, bool) or start < 0 or start > 3600:
+            raise StoryError(400, "chapter start_sec must be between 0 and 3600")
+        s = round(max(prev, float(start)), 2)
+        prev = s
+        e = None
+        if end is not None:
+            if not isinstance(end, (int, float)) or isinstance(end, bool) or end < 0 or end > 3600:
+                raise StoryError(400, "chapter end_sec must be between 0 and 3600")
+            e = round(max(s, float(end)), 2)
+        out.append({"sha": sha, "start_sec": s, "end_sec": e})
+    for i, ch in enumerate(out):
+        if ch["end_sec"] is None:
+            if i + 1 < len(out):
+                ch["end_sec"] = out[i + 1]["start_sec"]
+            elif total_seconds is not None:
+                ch["end_sec"] = round(max(ch["start_sec"], total_seconds), 2)
+    return out
 
 
 def _names(con) -> dict[int, tuple[str, str]]:
@@ -358,26 +395,37 @@ def answer(con, member: int | None, qid: int, refused: Refused, text=None, recor
 
 
 def tell(con, member: int | None, photos, refused: Refused, text=None, recording=None, question=None, _asked=None,
-         seconds=None) -> dict:
+         seconds=None, album_id: int | None = None, guest_name: str | None = None, chapters=None) -> dict:
     """A story the member tells about photos they may be shown (404 for any other): `text`, or `recording` (sha, ext)
     from save_recording, or both; `seconds`, how long the recording is as the teller's page measured it (kept beside
-    it: a browser's MP4 does not say until played). One story.told entry; answering closes their part of the question."""
+    it: a browser's MP4 does not say until played); optional `album_id`, `guest_name` (Kitchen Table Mode), and
+    `chapters` (photo chapter timecodes). One story.told entry; answering closes their part of the question."""
     if member is None:
         raise StoryError(403, "only a member tells a story")
-    shas = _photos(photos)
+    secs = float(seconds) if recording and isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and 0 < seconds <= 3600 else None
+    ch = _chapters(chapters, total_seconds=secs)
+    raw_photos = list(photos) if isinstance(photos, list) else []
+    if ch:
+        raw_photos = raw_photos + [c["sha"] for c in ch]
+    shas = _photos(raw_photos, limit=MAX_STORY_PHOTOS)
     for s in shas:
         if refused(s, member):
             raise StoryError(404, f"no such photo: {s}")
     text = str(text).strip()[:10000] if text else None
     if not text and not recording:
         raise StoryError(400, "a story is text, or a recording")
+    aid = int(album_id) if isinstance(album_id, int) and not isinstance(album_id, bool) and album_id > 0 else None
+    guest = " ".join(str(guest_name).split())[:80] if isinstance(guest_name, str) and guest_name.strip() else None
     t = stamp()
     with con:
-        secs = float(seconds) if recording and isinstance(seconds, (int, float)) and 0 < seconds <= 3600 else None
-        sid = con.execute("INSERT INTO stories(member_id, question_id, text, recording, recording_ext, told_at, seconds)"
-                          " VALUES (?,?,?,?,?,?,?)", (member, question, text, recording[0] if recording else None,
-                                                      recording[1] if recording else None, t, secs)).lastrowid
+        sid = con.execute("INSERT INTO stories(member_id, question_id, text, recording, recording_ext, told_at, seconds,"
+                          " album_id, guest_name) VALUES (?,?,?,?,?,?,?,?,?)",
+                          (member, question, text, recording[0] if recording else None,
+                           recording[1] if recording else None, t, secs, aid, guest)).lastrowid
         con.executemany("INSERT INTO story_photos(story_id, sha256) VALUES (?,?)", ((sid, s) for s in shas))
+        if ch:
+            con.executemany("INSERT INTO story_chapters(story_id, seq, sha256, start_sec, end_sec) VALUES (?,?,?,?,?)",
+                            ((sid, i, c["sha"], c["start_sec"], c["end_sec"]) for i, c in enumerate(ch)))
         if question is not None:
             con.execute("UPDATE asked SET answered_at=? WHERE question_id=? AND member_id=? AND answered_at IS NULL",
                         (t, question, member))
@@ -385,7 +433,10 @@ def tell(con, member: int | None, photos, refused: Refused, text=None, recording
             if _asked is not None:
                 _settle(con, _asked)
         journal.append(con, member, "story.told", f"story:{sid}",
-                       {"question": question, "photos": len(shas), "recording": bool(recording), "text": bool(text)})
+                       {"question": question, "photos": len(shas), "recording": bool(recording), "text": bool(text),
+                        **({"album_id": aid} if aid is not None else {}),
+                        **({"guest_name": guest} if guest else {}),
+                        **({"chapters": len(ch)} if ch else {})})
     got = story(con, sid, member, refused)
     assert got is not None
     return got
@@ -394,11 +445,20 @@ def tell(con, member: int | None, photos, refused: Refused, text=None, recording
 # -- reading -------------------------------------------------------------------------------------------------
 
 COLS = "s.id, s.member_id, s.question_id, s.text, s.recording, s.recording_ext, s.told_at, s.transcript, s.transcribed_at," \
-       " s.transcript_error, s.seconds"
+       " s.transcript_error, s.seconds, s.album_id, s.guest_name"
 
 
 def _shas(con, sid: int) -> list[str]:
     return [s for s, in con.execute("SELECT sha256 FROM story_photos WHERE story_id=? ORDER BY rowid", (sid,))]
+
+
+def _chapters_of(con, sid: int) -> list[dict]:
+    try:
+        return [{"sha": sha, "start_sec": start, "end_sec": end}
+                for sha, start, end in con.execute(
+                    "SELECT sha256, start_sec, end_sec FROM story_chapters WHERE story_id=? ORDER BY seq", (sid,))]
+    except sqlite3.OperationalError:
+        return []
 
 
 def may_read(teller: int, shas: list[str], member: int | None, refused: Refused) -> bool:
@@ -416,14 +476,17 @@ def _edited_transcript(con, sid: int) -> tuple[str, str] | None:
 
 
 def _brief(con, row, shas, member, names, refused) -> dict:
-    sid, teller, qid, text, rec, ext, at, transcript, tat, err, seconds = row
+    sid, teller, qid, text, rec, ext, at, transcript, tat, err, seconds, album_id, guest_name = row
     edited = _edited_transcript(con, sid) if rec and transcript is not None else None
     shown_transcript = edited[0] if edited else transcript
     q = con.execute("SELECT text FROM questions WHERE id=?", (qid,)).fetchone() if qid is not None else None
+    ch = [c for c in _chapters_of(con, sid) if not refused(c["sha"], member)]
     return {"id": sid, "told_by": {"id": teller, "name": names.get(teller, ("Someone",))[0]}, "mine": member == teller,
+            "guest_name": guest_name, "album_id": album_id,
             "told_at": at, "text": text,
             "question": {"id": qid, "text": q[0]} if q else None,
             "photos": [s for s in shas if not refused(s, member)],
+            "chapters": ch,
             "recording": {"url": f"/api/stories/{sid}/recording", "type": TYPES.get(ext or "", "audio/mp4"),
                           "seconds": seconds} if rec else None,
             "transcript": shown_transcript, "transcribed_at": tat,
@@ -560,11 +623,19 @@ def transcribed(con, sid: int, text: str | None = None, error: str | None = None
             con.execute("UPDATE stories SET transcript_error=? WHERE id=? AND transcript IS NULL", ((error or "failed")[:500], sid))
 
 
-def album_stories(con, shas: list[str], member: int | None, refused: Refused) -> list[dict]:
-    """A series' stories: those told about any of its photos (`shas`, as the member sees the album) that the member
-    may read, newest first, each once."""
+def album_stories(con, shas: list[str], member: int | None, refused: Refused, album_id: int | None = None) -> list[dict]:
+    """An album's stories: those told about the album directly (`album_id`) or about any of its photos (`shas`,
+    as the member sees the album) that the member may read, newest first, each once."""
     seen: dict[int, dict] = {}
     for lst in about(con, shas, member, refused).values():
         for b in lst:
             seen[b["id"]] = b
+    if album_id is not None:
+        names = _names(con)
+        for row in con.execute(f"SELECT {COLS} FROM stories s WHERE s.album_id=? ORDER BY s.id DESC", (album_id,)):
+            if row[0] in seen:
+                continue
+            s_shas = _shas(con, row[0])
+            if may_read(row[1], s_shas, member, refused):
+                seen[row[0]] = _brief(con, row, s_shas, member, names, refused)
     return sorted(seen.values(), key=lambda b: -b["id"])

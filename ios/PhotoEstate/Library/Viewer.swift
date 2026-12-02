@@ -1062,7 +1062,7 @@ struct StoriesSection: View {
             if !stories.isEmpty {
                 Text("STORIES").font(.caption2.weight(.semibold)).kerning(1.2).foregroundStyle(.secondary)
                 ForEach(stories) { s in
-                    StoryRow(story: s, onUpdated: { got in update(got) })
+                    StoryRow(story: s, photoSha: sha, onUpdated: { got in update(got) })
                         .task(id: s.id) { await StoryFollow.until(s) { got in update(got) } }
                 }
             }

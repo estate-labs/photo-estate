@@ -1283,14 +1283,15 @@ class PhotoApp:
 
     # -- questions and stories (stories.py) ----------------------------------------------------------------
 
-    STORY_ROUTE = re.compile(r"/api/questions(?:/(\d+)/(answer|dismiss))?|/api/stories(?:/(\d+)/(recording|transcript))?"
+    STORY_ROUTE = re.compile(r"/api/questions(?:/(\d+)/(answer|dismiss))?|/api/stories(?:/(\d+)(?:/(recording|transcript))?)?"
                              r"|/api/photos/([0-9a-f]{64})/stories|/api/albums/(\d+)/stories")
 
     def stories_route(self, method: str, path: str, qs: dict, req: Request, m: Member | None) -> Response | None:
-        """The member's questions, answering one (typed: JSON {text}; spoken: the recording as the body, with its
-        audio Content-Type), telling a story about photos, editing a spoken story's transcript, and reading a photo's
-        or a series' stories, or a story's recording (with Range). None if the path is none of these. Inside the gate:
-        every photo is asked may_see."""
+        """The member's questions (GET, or human POST /api/questions to ask the family), answering one (typed:
+        JSON {text}; spoken: the recording as the body, with its audio Content-Type), telling a story about photos
+        or an album (with optional guest_name and chapters / X-Story-Chapters), editing a spoken story's transcript,
+        and reading a photo's, album's, or single story, or a story's recording (with Range). None if the path is
+        none of these. Inside the gate: every photo is asked may_see."""
         r = self.STORY_ROUTE.fullmatch(path)
         if r is None:
             return None
@@ -1307,6 +1308,15 @@ class PhotoApp:
                     for q in it["questions"]:
                         q["photos"] = [v.row(x) for x in q["photos"]]
                 return json_response({"items": items, "questions": sum(len(it["questions"]) for it in items)})
+            if method == "POST" and path == "/api/questions":
+                if viewer is None:
+                    return json_response({"error": "only a member can ask for stories"}, 403)
+                body = parse_json(req.body)
+                if not isinstance(body, dict):
+                    return json_response({"error": "expected a JSON object"}, 400)
+                got = stories.ask(con, viewer, None, body.get("photos"), body.get("text"), why=body.get("why"),
+                                  to=body.get("to"), group_key=body.get("group_key"), follow_up=False, refused=self.unseen)
+                return json_response(got, 201)
             if method == "GET" and sha is not None:
                 if not self.may_see(sha, viewer):
                     return json_response({"error": "no such photo"}, 404)
@@ -1315,7 +1325,13 @@ class PhotoApp:
                 got = self.changes.shas(int(album), viewer)
                 if got is None:
                     return json_response({"error": "no such album"}, 404)
-                return json_response({"album": int(album), "stories": stories.album_stories(con, got[1], viewer, self.unseen)})
+                return json_response({"album": int(album),
+                                      "stories": stories.album_stories(con, got[1], viewer, self.unseen, album_id=int(album))})
+            if method == "GET" and sid is not None and swhat is None:
+                got = stories.story(con, sid, viewer, self.unseen)
+                if got is None:
+                    return json_response({"error": "no such story"}, 404)
+                return json_response(got)
             if method == "GET" and sid is not None and swhat == "recording":
                 return self.recording(con, sid, viewer, req)
             if method == "POST" and sid is not None and swhat == "transcript":
@@ -1336,12 +1352,31 @@ class PhotoApp:
                 seconds = float((qs.get("seconds") or [""])[0]) if spoken and qs.get("seconds") else None
             except ValueError:
                 return json_response({"error": "seconds is a number"}, 400)
+            album_id = None
+            raw_aid = (qs.get("album_id") or [""])[0] if spoken else body.get("album_id")
+            if raw_aid not in (None, ""):
+                try:
+                    album_id = int(raw_aid)
+                except (ValueError, TypeError):
+                    return json_response({"error": "album_id is an integer"}, 400)
+                if self.changes.shas(album_id, viewer) is None:
+                    return json_response({"error": "no such album"}, 404)
+            guest_name = ((qs.get("guest_name") or [""])[0] or None) if spoken else body.get("guest_name")
+            chapters = body.get("chapters")
+            if spoken:
+                ch_hdr = req.headers.get("X-Story-Chapters")
+                if ch_hdr:
+                    try:
+                        chapters = json.loads(ch_hdr)
+                    except ValueError:
+                        return json_response({"error": "X-Story-Chapters must be valid JSON"}, 400)
             recording = stories.save_recording(con, self.recordings, req.body, ctype) if spoken else None
             if qid is not None:
                 got = stories.answer(con, viewer, qid, self.unseen, text=body.get("text"), recording=recording, seconds=seconds)
             else:
                 photos = body.get("photos") if not spoken else [x for x in (qs.get("photos") or [""])[0].split(",") if x]
-                got = stories.tell(con, viewer, photos, self.unseen, text=body.get("text"), recording=recording, seconds=seconds)
+                got = stories.tell(con, viewer, photos, self.unseen, text=body.get("text"), recording=recording,
+                                   seconds=seconds, album_id=album_id, guest_name=guest_name, chapters=chapters)
         except stories.StoryError as e:
             return json_response({"error": str(e)}, e.status)
         finally:

@@ -560,5 +560,45 @@ test("Gate.pick removes from review batch, lifts opted-out, and Gate.markAll swi
     check(s.optedOut["b"] == nil && s.lifting["b"] == ["hb"] && s.unsentLift == ["hb"], "pick lifts opted-out photo")
 }
 
+test("Phase C StoryModel: ChapterRecorder, chapters, guest attribution, and album recording request") {
+    var rec = ChapterRecorder()
+    rec.start("p1")
+    rec.visit("p1", at: 2.0)                  // same photo: no-op
+    rec.visit("p2", at: 10.0)
+    rec.visit("p3", at: 10.1)                 // sub-0.25s rapid flip-through over p2: collapsed
+    rec.visit("p1", at: 22.0)                 // revisit p1
+    let fin = rec.finish(totalSec: 35.0)
+    check(fin.photos == ["p1", "p3"], "unique ordered photos: \(fin.photos)")
+    check(fin.chapters.count == 3, "three chapters after collapsing rapid hop: \(fin.chapters)")
+    check(fin.chapters[0].startSec == 0 && fin.chapters[0].endSec == 10.1, "first chapter extended over dropped hop")
+    check(fin.chapters[1].sha == "p3" && fin.chapters[1].startSec == 10.1 && fin.chapters[1].endSec == 22.0, "second chapter")
+    check(fin.chapters[2].sha == "p1" && fin.chapters[2].startSec == 22.0 && fin.chapters[2].endSec == 35.0, "revisited chapter")
+
+    check(StoryText.chapterAt(fin.chapters, seconds: 0) == 0, "chapter at 0s")
+    check(StoryText.chapterAt(fin.chapters, seconds: 15) == 1, "chapter at 15s")
+    check(StoryText.chapterAt(fin.chapters, seconds: 30) == 2, "chapter at 30s")
+    check(StoryText.chapterFor(fin.chapters, sha: "p3")?.startSec == 10.1, "chapterFor finds first match")
+
+    let parsed = Story([
+        "id": 9, "told_by": ["id": 1, "name": "Ada"], "guest_name": "Grandma Ruth", "album_id": 7,
+        "told_at": "2026-12-01T18:00:00Z", "photos": ["p1", "p3"],
+        "chapters": [["sha": "p1", "start_sec": 0, "end_sec": 10.1], ["sha": "p3", "start_sec": 10.1, "end_sec": 22]],
+        "recording": ["url": "/api/stories/9/recording", "seconds": 35],
+        "transcript": "Lake house", "transcript_state": "done",
+    ])!
+    check(StoryText.speaker(parsed) == "Grandma Ruth (recorded by Ada)", "speaker includes guest name")
+    check(parsed.hasChapters && parsed.chapters.count == 2 && parsed.albumId == 7, "parsed chapters and albumId")
+
+    let req = StorySend.albumRecordingRequest(
+        base: URL(string: "https://estate.test")!, data: Data([1, 2, 3]), seconds: 35.0,
+        albumId: 7, guestName: "Grandma Ruth", chapters: fin.chapters, photos: fin.photos)
+    check(req.url?.query?.contains("album_id=7") == true, "album_id in query")
+    check(req.url?.query?.contains("guest_name=Grandma") == true, "guest_name in query")
+    check(req.value(forHTTPHeaderField: "X-Story-Chapters")?.contains("start_sec") == true, "X-Story-Chapters header encoded")
+
+    let ask = StorySend.askRequest(base: URL(string: "https://estate.test")!, photos: ["p1"], text: "Who?", to: 2, groupKey: "Lake")
+    check(ask.url?.path == "/api/questions" && ask.httpMethod == "POST", "POST /api/questions")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

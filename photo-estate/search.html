@@ -484,6 +484,44 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
 .v-info audio { color-scheme: dark; }
 .v-info .tell { margin-top: 22px; padding: 14px; border-radius: 18px; background: var(--vwell); }
 .v-info .tell textarea { background: rgba(255,255,255,.08); color: #f4f2ee; }
+.alb-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.story-ch-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.btn.sm { padding: 6px 12px; font-size: 12px; border-radius: 999px; }
+/* Album Story Studio & Narrated Documentary Player (Phase C) */
+.theater { position: fixed; inset: 0; z-index: 95; background: #0e0d0c; color: #f4f2ee; display: flex; flex-direction: column; }
+.theater[hidden] { display: none; }
+.th-top { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,.08); flex-wrap: wrap; }
+.th-top h2 { margin: 0; font: 600 17px var(--serif); }
+.th-meta { font-size: 13px; color: #b5b0a8; }
+.th-guest { background: rgba(255,255,255,.08); color: #f4f2ee; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; min-width: 210px; }
+.th-guest::placeholder { color: #9c968d; }
+.th-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px 56px; }
+.th-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 12px; box-shadow: 0 18px 60px rgba(0,0,0,.55); }
+.th-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; border: 0; background: rgba(255,255,255,.14); color: #fff; font-size: 20px; cursor: pointer; display: grid; place-items: center; }
+.th-nav:hover { background: rgba(255,255,255,.24); }
+.th-nav.prev { left: 12px; }
+.th-nav.next { right: 12px; }
+.th-nav:disabled { opacity: .25; cursor: default; }
+.th-strip { display: flex; gap: 6px; padding: 8px 18px; overflow-x: auto; justify-content: center; border-top: 1px solid rgba(255,255,255,.08); }
+.th-thumb { position: relative; flex: 0 0 auto; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #1d1b19; cursor: pointer; opacity: .62; }
+.th-thumb.on { border-color: var(--sun); opacity: 1; }
+.th-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.th-thumb small { position: absolute; inset: auto 2px 2px 2px; background: rgba(0,0,0,.7); color: #fff; font: 600 9px var(--mono); border-radius: 4px; text-align: center; }
+.th-foot { padding: 12px 18px 18px; border-top: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.th-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 760px; }
+.th-rec { display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 999px; border: 0; background: var(--sun); color: #1a1207; font: 600 15px var(--sans); cursor: pointer; }
+.th-rec.live { background: #dc2626; color: #fff; }
+.th-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.th-caption { max-width: 720px; text-align: center; font-size: 14px; line-height: 1.5; color: #e2ddd5; max-height: 72px; overflow-y: auto; }
+.th-foot audio { width: 100%; max-width: 520px; color-scheme: dark; }
+.modal-scrim { position: fixed; inset: 0; z-index: 96; background: rgba(0,0,0,.48); display: grid; place-items: center; padding: 16px; }
+.modal-scrim[hidden] { display: none; }
+.modal-card { width: min(460px, 100%); background: var(--paper); color: var(--ink); border-radius: 20px; padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 12px; }
+.modal-card h3 { margin: 0; font: 600 20px var(--serif); }
+.modal-card label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+.modal-card select, .modal-card textarea, .modal-card input { font: inherit; color: var(--ink); background: var(--well); border: 0; border-radius: 12px; padding: 10px 12px; }
+.modal-card .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .v-info .tell textarea:focus { background: rgba(255,255,255,.12); box-shadow: 0 0 0 3px rgba(255,176,97,.22); }
 .v-info .tell textarea::placeholder { color: var(--vmuted); }
 .v-info .tell .btn { background: rgba(255,255,255,.1); color: #f4f2ee; }
@@ -556,7 +594,7 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
   </div>
   <div class="periods" id="albList"></div>
   <main id="albOne" hidden>
-    <div class="head" id="albHead"><h1>&nbsp;</h1><p class="num">&nbsp;</p><p class="why"></p></div>
+    <div class="head" id="albHead"><h1>&nbsp;</h1><p class="num">&nbsp;</p><p class="why"></p><div class="alb-acts" id="albActs"></div></div>
     <div id="albCands"></div><div id="albStories"></div>
     <div class="grid" id="albGrid"></div>
     <div class="sentinel" id="albDown"></div>
@@ -621,6 +659,57 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
   <button class="tb ts glass" data-tab="search" aria-label="Search your photos (/)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.300"/><path d="m15.300 15.300 5 5"/></svg></button>
 </nav>
 
+<div class="theater" id="storyStudio" role="dialog" aria-modal="true" aria-label="Album Story Studio" hidden>
+  <div class="th-top">
+    <h2 id="studioTitle">Story Studio</h2>
+    <span class="th-meta num" id="studioCount"></span>
+    <span class="sp"></span>
+    <input class="th-guest" id="studioGuest" type="text" maxlength="80" placeholder="Recording as… (optional guest)" aria-label="Recording as guest name">
+    <button type="button" class="btn sm" id="studioClose">Close</button>
+  </div>
+  <div class="th-stage">
+    <button type="button" class="th-nav prev" id="studioPrev" aria-label="Previous photo">‹</button>
+    <img id="studioImg" alt="">
+    <button type="button" class="th-nav next" id="studioNext" aria-label="Next photo">›</button>
+  </div>
+  <div class="th-strip" id="studioStrip"></div>
+  <div class="th-foot" id="studioFoot"></div>
+</div>
+
+<div class="theater" id="storyPlayer" role="dialog" aria-modal="true" aria-label="Narrated Story Player" hidden>
+  <div class="th-top">
+    <h2 id="playerWho">Story</h2>
+    <span class="th-meta num" id="playerCount"></span>
+    <span class="sp"></span>
+    <button type="button" class="btn sm" id="playerClose">Close</button>
+  </div>
+  <div class="th-stage">
+    <img id="playerImg" alt="">
+  </div>
+  <div class="th-strip" id="playerStrip"></div>
+  <div class="th-foot">
+    <audio id="playerAudio" controls></audio>
+    <div class="th-caption" id="playerCaption"></div>
+  </div>
+</div>
+
+<div class="modal-scrim" id="askDialog" role="dialog" aria-modal="true" aria-label="Ask for stories" hidden>
+  <form class="modal-card" id="askForm">
+    <h3>Ask for stories</h3>
+    <p class="th-meta" id="askAbout" style="color:var(--muted);margin:0"></p>
+    <label>Ask whom
+      <select id="askTo"></select>
+    </label>
+    <label>Your question
+      <textarea id="askText" rows="3" maxlength="500" required placeholder="Who is in this photo, or what do you remember from that day?"></textarea>
+    </label>
+    <div class="acts">
+      <button type="button" class="btn" id="askCancel">Cancel</button>
+      <button type="submit" class="btn pri" id="askSubmit">Send question</button>
+    </div>
+  </form>
+</div>
+
 <div class="toast" id="toast"></div>
 <script type="module">
 // What every page shares is in app/*.js (book chapter 2): native modules, fetched as they are. The names
@@ -641,7 +730,8 @@ import { videoFlow } from "/app/video-flow.js";
 import { lensesFlow, whyFlow, offers, says, said } from "/app/lens-flow.js";
 import { badge as inboxBadge } from "/app/inbox-flow.js";
 import { privateLine, heldView, barSays } from "/app/private-flow.js";
-import { photoStories, mountTeller, storyHtml, follow, spoken } from "/app/story-flow.js";
+import { photoStories, mountTeller, storyHtml, follow, spoken, teller, browserMicrophone, browserRecorder, toldBy, refusedSays, transcriptSays } from "/app/story-flow.js";
+import { chapterTracker, activeChapter, studioStoryPath } from "/app/story-studio-flow.js";
 import { growsFrom } from "/app/query.js";
 
 const EASE = "cubic-bezier(.2,.7,.2,1)";
@@ -1401,7 +1491,7 @@ function albHead(n) {
     a.op === "hide" ? (a.applied ? `Hiding ${photos(a.applied)} from ${a.lens != null && lensOf(a.lens)?.estate_default ? "everyone" : "you"}` : a.state === "done" ? "Hidden" : "Up for hiding") : ""].filter(Boolean).join("  ·  ");
   $(".why", $("#albHead")).textContent = a.prompt || "";
   titleDoc();
-  seriesOn(a);
+  seriesOn(a, n);
 }
 // A series (app/albums-flow.js, listeners.py): for its owner, the new photos its search found that wait to be added
 // (all chosen at first: a tap leaves one out), added or none, which closes the series_update inbox item; and for
@@ -1414,14 +1504,21 @@ const CANDS = candidatesFlow({
 const SSTORIES = photoStories({ read: (key, signal) => api(`/api/albums/${key.slice(6)}/stories`, undefined, { signal }), onChange: () => sstoriesDraw() });
 let candsOf = null;                                  // the album whose candidates were asked for
 const isSeries = a => a.grows_from != null || a.series != null || a.maintained_by != null;
-function seriesOn(a) {
-  if (a.op === "hide" || !isSeries(a)) return seriesOff();
-  if (a.mine && a.grows_from && candsOf !== a.id) { candsOf = a.id; CANDS.load(a.id); }
+function seriesOn(a, n = 0) {
+  if (a.op === "hide") return seriesOff();
+  if (isSeries(a) && a.mine && a.grows_from && candsOf !== a.id) { candsOf = a.id; CANDS.load(a.id); }
   SSTORIES.look(`album:${a.id}`);
+  const acts = $("#albActs");
+  if (acts) {
+    acts.innerHTML = ME?.id && (n > 0 || (agrid.items || []).length > 0 || a.n > 0)
+      ? `<button type="button" class="btn pri sm" id="albNarrate">🎙 Narrate album</button><button type="button" class="btn sm" id="albAsk">Ask for stories</button>`
+      : "";
+  }
 }
 function seriesOff() {
   candsOf = null; CANDS.clear(); SSTORIES.clear();
   $("#albCands").innerHTML = ""; $("#albStories").innerHTML = "";
+  if ($("#albActs")) $("#albActs").innerHTML = "";
 }
 function candsDraw() {
   const p = CANDS.page, el = $("#albCands");
@@ -1448,6 +1545,240 @@ function sstoriesDraw() {
   el.innerHTML = `<div class="sstories"><h2>Stories</h2><div class="list">${p.data.stories.map(x =>
     `<div class="one">${x.photos[0] ? `<img alt="" loading="lazy" src="/thumb/${esc(x.photos[0])}">` : ""}${storyHtml(x)}</div>`).join("")}</div></div>`;
 }
+// ── Album Story Studio, Narrated Documentary Player, and human Ask for Stories (Phase C) ────────────────────
+let STUDIO = null;                                   // { album, shas, idx, tracker, t, tick, finalized }
+let PLAYER = null;                                   // { story, idx }
+let ASK_CTX = null;                                  // { album, shas }
+function albumShasNow() {
+  return (agrid.items || []).filter(r => r && r.sha && !r.ghost).map(r => r.sha);
+}
+async function ensureAlbumShas(aid, limit) {
+  let shas = albumShasNow();
+  if (!shas.length) {
+    const d = await api(`/api/albums/${aid}/photos?limit=${limit}&cursor=0`);
+    shas = (d.results || []).map(r => r.sha).filter(Boolean);
+  }
+  return shas.slice(0, limit);
+}
+function studioDraw() {
+  if (!STUDIO) return;
+  const { album: a, shas, idx, tracker, t } = STUDIO, sha = shas[idx];
+  $("#studioTitle").textContent = a ? a.title : "Story Studio";
+  $("#studioCount").textContent = `Photo ${idx + 1} of ${shas.length}`;
+  $("#studioImg").src = `/preview/${sha}`;
+  $("#studioPrev").disabled = idx <= 0;
+  $("#studioNext").disabled = idx >= shas.length - 1;
+  $("#studioStrip").innerHTML = shas.map((s, i) =>
+    `<button type="button" class="th-thumb${i === idx ? " on" : ""}" data-studio-i="${i}" aria-label="Photo ${i + 1}"><img alt="" src="/thumb/${esc(s)}"></button>`).join("");
+  const p = t.page, st = p.state, foot = $("#studioFoot");
+  if (st === "idle") {
+    foot.innerHTML = `<div class="th-row"><button type="button" class="th-rec" data-st="record">● Record Story</button></div>`
+      + `<p class="th-meta" style="margin:0">Hit Record once and flip through the photos as you talk — each photo is chaptered automatically.</p>`;
+  } else if (st === "asking") {
+    foot.innerHTML = `<div class="th-row"><span class="th-meta">Waiting for the microphone…</span><button type="button" class="btn sm" data-st="cancel">Cancel</button></div>`;
+  } else if (st === "refused") {
+    foot.innerHTML = `<p class="err" style="margin:0">${esc(refusedSays(p.data.error))}</p><div class="th-row"><button type="button" class="btn sm" data-st="record">Try again</button><button type="button" class="btn sm" data-st="cancel">Back</button></div>`;
+  } else if (st === "recording") {
+    const chCount = tracker.chapters().length;
+    foot.innerHTML = `<div class="th-row"><button type="button" class="th-rec live" data-st="stop"><i class="th-dot"></i>Stop · <span class="num" id="studioClock">${duration(t.seconds()) || "0:00"}</span></button>`
+      + `<span class="th-meta">${plural(chCount, "chapter")} stamped · use ← / → to flip photos</span>`
+      + `<button type="button" class="btn sm" data-st="cancel">Cancel</button></div>`;
+  } else if (st === "recorded" || st === "sending" || st === "failed") {
+    const clip = st === "recorded" ? p.data : p.data.what;
+    const fin = STUDIO.finalized || { chapters: [], photos: [] };
+    foot.innerHTML = (clip?.url ? `<audio controls src="${esc(clip.url)}"></audio>` : "")
+      + (st === "failed" ? `<p class="err" style="margin:0">Couldn’t save: ${esc(p.data.error?.message || "")}</p>` : "")
+      + `<div class="th-row"><span class="th-meta">${plural(fin.chapters.length, "chapter")} · ${duration(clip?.seconds || 0) || "0:00"}</span>`
+      + (st === "recorded" ? `<button type="button" class="btn sm" data-st="redo">Redo</button>` : "")
+      + (st !== "sending" ? `<button type="button" class="btn sm" data-st="discard">Discard</button>` : "")
+      + `<button type="button" class="btn pri sm" data-st="${st === "failed" ? "retry" : "send"}"${st === "sending" ? " disabled" : ""}>${st === "sending" ? "Saving…" : st === "failed" ? "Try again" : "Save story"}</button></div>`;
+  }
+}
+function studioMove(nextIdx) {
+  if (!STUDIO) return;
+  const i = Math.max(0, Math.min(STUDIO.shas.length - 1, nextIdx));
+  if (i === STUDIO.idx) return;
+  STUDIO.idx = i;
+  if (STUDIO.t.page.is("recording")) STUDIO.tracker.visit(STUDIO.shas[i], STUDIO.t.seconds());
+  studioDraw();
+}
+function closeStudio() {
+  if (!STUDIO) return;
+  clearInterval(STUDIO.tick);
+  try { STUDIO.t.cancel(); } catch {}
+  try { STUDIO.t.discard(); } catch {}
+  STUDIO = null;
+  $("#storyStudio").hidden = true;
+}
+async function openStudio(a) {
+  const shas = await ensureAlbumShas(a.id, 60);
+  if (!shas.length) return toast("This album has no photos yet");
+  const tracker = chapterTracker();
+  const state = { album: a, shas, idx: 0, tracker, tick: null, finalized: null, t: null };
+  state.t = teller({
+    microphone: browserMicrophone(),
+    recorder: browserRecorder(),
+    send: async clip => {
+      if (!("blob" in clip)) throw new Error("expected a recording");
+      const fin = state.finalized || tracker.finish(clip.seconds);
+      const guestName = $("#studioGuest").value.trim() || null;
+      const url = studioStoryPath(clip, { albumId: a.id, guestName, photos: fin.photos });
+      return api(url, clip.blob, { headers: { "X-Story-Chapters": JSON.stringify(fin.chapters) } });
+    },
+    onChange(to) {
+      clearInterval(state.tick); state.tick = null;
+      if (to === "recording") {
+        tracker.start(state.shas[state.idx]);
+        state.finalized = null;
+        state.tick = setInterval(() => {
+          const c = $("#studioClock");
+          if (c) c.textContent = duration(state.t.seconds()) || "0:00";
+        }, 250);
+      } else if (to === "recorded") {
+        state.finalized = tracker.finish(state.t.page.data.seconds);
+      } else if (to === "sent") {
+        const story = state.t.page.data.story;
+        closeStudio();
+        SSTORIES.told(story);
+        storyFollow(story);
+        toast("Story saved to this album");
+        return;
+      }
+      studioDraw();
+    },
+  });
+  STUDIO = state;
+  $("#studioGuest").value = "";
+  $("#storyStudio").hidden = false;
+  studioDraw();
+}
+$("#studioClose").onclick = closeStudio;
+$("#studioPrev").onclick = () => STUDIO && studioMove(STUDIO.idx - 1);
+$("#studioNext").onclick = () => STUDIO && studioMove(STUDIO.idx + 1);
+$("#studioStrip").addEventListener("click", e => {
+  const b = e.target.closest("[data-studio-i]");
+  if (b && STUDIO) studioMove(+b.dataset.studioI);
+});
+$("#studioFoot").addEventListener("click", e => {
+  const b = e.target.closest("[data-st]");
+  if (!b || !STUDIO) return;
+  const act = b.dataset.st, t = STUDIO.t;
+  if (act === "record") t.page.is("recorded", "failed") ? t.redo() : t.record();
+  else if (act === "redo") t.redo();
+  else if (act === "stop") t.stop();
+  else if (act === "cancel") t.cancel();
+  else if (act === "discard") t.discard();
+  else if (act === "send") t.submit();
+  else if (act === "retry") t.retry();
+});
+// Synchronized Narrated Documentary Player
+function playerSync(sec) {
+  if (!PLAYER) return;
+  const chs = PLAYER.story.chapters || [];
+  const idx = activeChapter(chs, sec);
+  if (idx < 0 || idx === PLAYER.idx) return;
+  PLAYER.idx = idx;
+  const ch = chs[idx];
+  $("#playerImg").src = `/preview/${ch.sha}`;
+  $("#playerCount").textContent = `Chapter ${idx + 1} of ${chs.length} · ${duration(ch.start_sec) || "0:00"}`;
+  for (const el of $$("#playerStrip .th-thumb")) el.classList.toggle("on", +el.dataset.plI === idx);
+}
+function closePlayer() {
+  const a = $("#playerAudio");
+  a.pause(); a.removeAttribute("src"); a.load();
+  PLAYER = null;
+  $("#storyPlayer").hidden = true;
+}
+async function openStoryPlayer(sid, seekSec = 0) {
+  const cached = (SSTORIES.page.is("known") ? SSTORIES.page.data.stories : [])
+    .concat(STORIES.page.is("known") ? STORIES.page.data.stories : [])
+    .find(x => x.id === sid);
+  const story = cached || await api(`/api/stories/${sid}`).catch(() => null);
+  if (!story || !story.recording || !story.chapters?.length) return toast("This story has no photo chapters yet");
+  PLAYER = { story, idx: -1 };
+  $("#playerWho").textContent = toldBy(story);
+  const tr = transcriptSays(story);
+  $("#playerCaption").textContent = tr?.final ? tr.text : (story.text || tr?.text || "");
+  $("#playerStrip").innerHTML = story.chapters.map((c, i) =>
+    `<button type="button" class="th-thumb" data-pl-i="${i}" data-pl-sec="${c.start_sec}" aria-label="Chapter ${i + 1}"><img alt="" src="/thumb/${esc(c.sha)}"><small>${duration(c.start_sec) || "0:00"}</small></button>`).join("");
+  const audio = $("#playerAudio");
+  audio.src = story.recording.url;
+  $("#storyPlayer").hidden = false;
+  playerSync(seekSec);
+  const startPlay = () => {
+    if (seekSec > 0) try { audio.currentTime = seekSec; } catch {}
+    audio.play().catch(() => {});
+  };
+  if (audio.readyState >= 1) startPlay();
+  else audio.addEventListener("loadedmetadata", startPlay, { once: true });
+}
+$("#playerClose").onclick = closePlayer;
+$("#playerAudio").addEventListener("timeupdate", e => playerSync(e.currentTarget.currentTime));
+$("#playerAudio").addEventListener("seeked", e => playerSync(e.currentTarget.currentTime));
+$("#playerStrip").addEventListener("click", e => {
+  const b = e.target.closest("[data-pl-i]");
+  if (!b || !PLAYER) return;
+  const sec = +b.dataset.plSec || 0;
+  const a = $("#playerAudio");
+  try { a.currentTime = sec; } catch {}
+  playerSync(sec);
+  a.play().catch(() => {});
+});
+// Human Ask for Stories modal
+async function openAskDialog(a) {
+  const shas = await ensureAlbumShas(a.id, 20);
+  if (!shas.length) return toast("This album has no photos yet");
+  ASK_CTX = { album: a, shas };
+  $("#askAbout").textContent = `About “${a.title}” (${plural(shas.length, "photo")})`;
+  const sel = $("#askTo");
+  const others = (INFO?.members || []).filter(m => m.id !== ME?.id);
+  sel.innerHTML = `<option value="">The whole family</option>` + others.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  $("#askText").value = "";
+  $("#askDialog").hidden = false;
+  setTimeout(() => $("#askText").focus());
+}
+function closeAskDialog() { ASK_CTX = null; $("#askDialog").hidden = true; }
+$("#askCancel").onclick = closeAskDialog;
+$("#askDialog").addEventListener("click", e => { if (e.target === $("#askDialog")) closeAskDialog(); });
+$("#askForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!ASK_CTX) return;
+  const text = $("#askText").value.trim();
+  if (!text) return;
+  const toVal = $("#askTo").value;
+  $("#askSubmit").disabled = true;
+  try {
+    const got = await api("/api/questions", {
+      photos: ASK_CTX.shas,
+      text,
+      to: toVal ? +toVal : null,
+      group_key: ASK_CTX.album.title,
+    });
+    closeAskDialog();
+    toast(`Asked ${got.to}`);
+  } catch (err) {
+    toast(`Couldn’t send question: ${err.message}`);
+  } finally {
+    $("#askSubmit").disabled = false;
+  }
+});
+document.addEventListener("click", e => {
+  if (e.target.closest("#albNarrate")) { const a = album(); if (a) openStudio(a); return; }
+  if (e.target.closest("#albAsk")) { const a = album(); if (a) openAskDialog(a); return; }
+  const pl = e.target.closest("[data-story-play]");
+  if (pl) { openStoryPlayer(+pl.dataset.storyPlay, 0); return; }
+  const sk = e.target.closest("[data-story-seek]");
+  if (sk) { openStoryPlayer(+sk.dataset.storySeek, +sk.dataset.sec || 0); return; }
+});
+document.addEventListener("keydown", e => {
+  if (!$("#askDialog").hidden) { if (e.key === "Escape") { e.preventDefault(); closeAskDialog(); } return; }
+  if (PLAYER) { if (e.key === "Escape") { e.preventDefault(); closePlayer(); } return; }
+  if (STUDIO) {
+    if (e.key === "Escape") { e.preventDefault(); closeStudio(); }
+    else if (e.key === "ArrowLeft" && document.activeElement !== $("#studioGuest")) { e.preventDefault(); studioMove(STUDIO.idx - 1); }
+    else if (e.key === "ArrowRight" && document.activeElement !== $("#studioGuest")) { e.preventDefault(); studioMove(STUDIO.idx + 1); }
+  }
+});
 async function albList() {
   const el = $("#albList");
   if (!el.childElementCount) el.innerHTML = `<div class="head"><h1>Albums</h1><p class="num">&nbsp;</p></div>`;
@@ -2636,7 +2967,7 @@ function storiesDraw() {
   if (!viewing() || !p.is("known") || p.data.sha !== r?.sha) { untell(); slot.innerHTML = ""; return; }
   const d = p.data;
   if (!$(".vstories", slot)) slot.innerHTML = `<div class="vstories"></div><div class="vtell"></div>`;
-  $(".vstories", slot).innerHTML = d.stories.length ? `<h4>Stories</h4>${d.stories.map(x => storyHtml(x)).join("")}` : "";
+  $(".vstories", slot).innerHTML = d.stories.length ? `<h4>Stories</h4>${d.stories.map(x => storyHtml(x, { photo: d.sha })).join("")}` : "";
   const el = $(".vtell", slot);
   if (!d.telling) {
     untell();
@@ -2656,10 +2987,10 @@ function storiesDraw() {
 }
 function storyFollow(story) {                        // a spoken story: ask again, gently, until it is written down
   if (!story.recording || story.transcript_state !== "waiting" || following.has(story.id)) return;
-  const ctl = new AbortController(), sha = story.photos[0];
+  const ctl = new AbortController();
   following.set(story.id, ctl);
-  follow(async signal => (await api(`/api/photos/${sha}/stories`, undefined, { signal })).stories.find(x => x.id === story.id) || null, { signal: ctl.signal })
-    .then(x => { if (x) STORIES.told(x); }, () => {})
+  follow(async signal => api(`/api/stories/${story.id}`, undefined, { signal }), { signal: ctl.signal })
+    .then(x => { if (x) { STORIES.told(x); SSTORIES.told(x); } }, () => {})
     .finally(() => { if (following.get(story.id) === ctl) following.delete(story.id); });
 }
 $("#vInfo").addEventListener("click", e => { if (e.target.closest("[data-tell-open]")) STORIES.tell(true); });

@@ -57,6 +57,7 @@ final class AlbumsModel: ObservableObject {
     @Published private(set) var sources: [(name: String, count: Int)] = []   // albums that came with the photos
     @Published private(set) var open: Album?
     @Published private(set) var grid = GridData()
+    @Published private(set) var stories: [Story] = []
     @Published private(set) var opening = Phase.loading
     @Published private(set) var working = false              // something asked of the server has not answered yet
     @Published var problem: String?                          // what it said when it would not
@@ -110,8 +111,24 @@ final class AlbumsModel: ObservableObject {
         open = album
         members = []
         served = [:]
+        stories = []
         grid = GridData(id: grid.id + 1, reset: grid.reset + 1)
         Task { await fetch() }
+    }
+
+    var shas: [String] { members.map(\.sha) }
+
+    func loadStories() async {
+        guard let id = open?.id, open?.hiding != true else { stories = []; return }
+        guard let j = try? await API.get("api/albums/\(id)/stories") else { return }
+        guard open?.id == id else { return }
+        stories = (j["stories"] as? [Any] ?? []).compactMap(Story.init)
+    }
+
+    func storySaved(_ s: Story) {
+        stories.removeAll { $0.id == s.id }
+        stories.insert(s, at: 0)
+        notice = "Story saved to this album."
     }
 
     /// A new album of these photos, fixed as they are now and in this order (Search makes one of what it
@@ -135,6 +152,7 @@ final class AlbumsModel: ObservableObject {
         guard let id = open?.id else { return }
         gen += 1
         let g = gen
+        Task { await loadStories() }
         if members.isEmpty { opening = .loading }
         var all: [Member] = [], rows: [String: Photo] = [:], cursor: Int? = 0, raw: [[String: Any]] = [], info: [String: Any] = [:]
         do {
@@ -452,10 +470,18 @@ private struct AlbumPage: View {
     @State private var barHeight: CGFloat = 0
     @State private var reviewing = false
     @State private var deleting = false
+    @State private var narrating = false
+    @State private var asking = false
+    @State private var showStories = false
+    @State private var playingStory: Story?
 
     var body: some View {
+        let canStory = model.open?.hiding == false && !model.shas.isEmpty
         ZStack(alignment: .top) {
-            GridView(data: model.grid, rowHeight: model.rowHeight, title: model.open?.title ?? "", subtitle: model.subtitle, topInset: barHeight,
+            GridView(data: model.grid, rowHeight: model.rowHeight, title: model.open?.title ?? "", subtitle: model.subtitle,
+                     headerAccessory: canStory ? AnyView(storyBar) : nil,
+                     headerAccessoryHeight: canStory ? 44 : 0,
+                     topInset: barHeight,
                      onRefresh: { await model.fetch() },
                      onRowHeight: { model.rowHeight = $0 },
                      viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, reason: model.reason, route: router.find)) })
@@ -493,6 +519,87 @@ private struct AlbumPage: View {
                 }
                 .tint(.sun)
             }
+        }
+        .fullScreenCover(isPresented: $narrating) {
+            if let a = model.open {
+                AlbumStoryStudioView(album: a, shas: model.shas) { model.storySaved($0) }
+            }
+        }
+        .fullScreenCover(item: $playingStory) { s in
+            NarratedAlbumPlayerView(story: s)
+        }
+        .sheet(isPresented: $showStories) {
+            if let a = model.open {
+                AlbumStoriesSheet(album: a, stories: model.stories,
+                                  onPlay: { playingStory = $0 },
+                                  onNarrate: { narrating = true })
+            }
+        }
+        .sheet(isPresented: $asking) {
+            if let a = model.open {
+                AskForStoriesSheet(album: a, shas: model.shas) { model.notice = $0 }
+            }
+        }
+    }
+
+    private var storyBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if let first = model.stories.first(where: \.hasChapters) {
+                    Button {
+                        Haptics.tap()
+                        if model.stories.count == 1 { playingStory = first } else { showStories = true }
+                    } label: {
+                        Label(model.stories.count == 1 ? "Listen to story" : "Stories (\(model.stories.count))",
+                              systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(Color.sun, in: Capsule())
+                            .foregroundStyle(.black)
+                    }
+                    .buttonStyle(.plain)
+                } else if !model.stories.isEmpty {
+                    Button {
+                        Haptics.tick()
+                        showStories = true
+                    } label: {
+                        Label("Stories (\(model.stories.count))", systemImage: "text.bubble.fill")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(Color.well, in: Capsule())
+                            .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    Haptics.tap()
+                    narrating = true
+                } label: {
+                    Label("Narrate", systemImage: "mic.fill")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(Color.well, in: Capsule())
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    Haptics.tick()
+                    asking = true
+                } label: {
+                    Label("Ask for stories", systemImage: "bubble.left")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(Color.well, in: Capsule())
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
         }
     }
 
@@ -534,6 +641,14 @@ private struct AlbumPage: View {
 
     @ViewBuilder private var actions: some View {
         if let a = model.open {
+            if !a.hiding && !model.shas.isEmpty {
+                Button { narrating = true } label: { Label("Narrate this album", systemImage: "mic.fill") }
+                Button { asking = true } label: { Label("Ask for stories", systemImage: "bubble.left") }
+                if !model.stories.isEmpty {
+                    Button { showStories = true } label: { Label("Stories (\(model.stories.count))", systemImage: "waveform") }
+                }
+                Divider()
+            }
             Button { model.favourite(true) } label: { Label("Make all favourites", systemImage: "heart.fill") }
             Button { model.favourite(false) } label: { Label("Take all out of favourites", systemImage: "heart.slash") }
             Button { openURL(API.url("api/albums/\(a.id)/download")) } label: { Label("Download the originals", systemImage: "arrow.down.circle") }

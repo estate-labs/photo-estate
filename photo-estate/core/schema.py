@@ -357,6 +357,15 @@ CREATE INDEX IF NOT EXISTS story_photos_sha ON story_photos(sha256);
 CREATE TABLE IF NOT EXISTS story_transcript_edits(   -- teller's corrections to a spoken story's transcript (append-only; stories.transcript keeps the original)
   id INTEGER PRIMARY KEY, story_id INT, member_id INT, transcript TEXT, edited_at TEXT);
 CREATE INDEX IF NOT EXISTS story_transcript_edits_story ON story_transcript_edits(story_id);
+CREATE TABLE IF NOT EXISTS story_chapters(           -- photo chapter timestamps inside a multi-photo / album narration (append-only)
+  id INTEGER PRIMARY KEY,
+  story_id INT NOT NULL,
+  seq INT NOT NULL,
+  sha256 TEXT NOT NULL,
+  start_sec REAL NOT NULL,
+  end_sec REAL);
+CREATE INDEX IF NOT EXISTS story_chapters_story ON story_chapters(story_id, seq);
+CREATE INDEX IF NOT EXISTS story_chapters_sha ON story_chapters(sha256);
 CREATE TABLE IF NOT EXISTS listener_cursors(name TEXT PRIMARY KEY, journal_id INT);
 CREATE TRIGGER IF NOT EXISTS stories_no_delete BEFORE DELETE ON stories
   BEGIN SELECT RAISE(ABORT, 'a story is never deleted'); END;
@@ -380,6 +389,10 @@ CREATE TRIGGER IF NOT EXISTS story_transcript_edits_no_delete BEFORE DELETE ON s
   BEGIN SELECT RAISE(ABORT, 'transcript edits are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS story_transcript_edits_no_update BEFORE UPDATE ON story_transcript_edits
   BEGIN SELECT RAISE(ABORT, 'transcript edits are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS story_chapters_no_delete BEFORE DELETE ON story_chapters
+  BEGIN SELECT RAISE(ABORT, 'story chapters are append-only: removed only by estate.py purge'); END;
+CREATE TRIGGER IF NOT EXISTS story_chapters_no_update BEFORE UPDATE ON story_chapters
+  BEGIN SELECT RAISE(ABORT, 'story chapters are append-only'); END;
 """
 SYNC = """
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
@@ -427,8 +440,8 @@ ADDED = {
     # default_scope: the Library scope this member opens on ("mine" | "everyone"; NULL: "everyone" for sysadmin, "mine" for members)
     "members": {"members": (("questions_per_week", "INT"), ("default_scope", "TEXT"))},
     # seconds: how long a recording is, as the teller's page measured it (a browser's MP4 says nothing of its length
-    # until played); NULL when it was not sent (the phone, a text story)
-    "stories": {"stories": (("seconds", "REAL"),)},
+    # until played); album_id: change_sets.id when told about an album; guest_name: who spoke in Kitchen Table Mode
+    "stories": {"stories": (("seconds", "REAL"), ("album_id", "INT"), ("guest_name", "TEXT"))},
 }
 
 

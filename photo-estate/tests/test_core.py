@@ -158,7 +158,7 @@ def test_fresh_databases_match_what_the_old_code_made(tmp_path):
     baseline = json.loads((FIXTURES / "schema_baseline.json").read_text())
     # Tables newer than the baseline: only ever added (the video area: live_pairs and video_frames). They
     # must be there, and everything else must be as the old code made it.
-    since = {"live_pairs", "video_frames", "story_transcript_edits"}
+    since = {"live_pairs", "video_frames", "story_transcript_edits", "story_chapters"}
     old_only = lambda rows: [r for r in rows if r[2] not in since]
     got = every_open_path(tmp_path)
     assert since <= {r[1] for r in got["catalog"] if r[0] == "table"}
