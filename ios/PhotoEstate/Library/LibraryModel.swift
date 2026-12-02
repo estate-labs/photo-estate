@@ -274,9 +274,16 @@ final class LibraryModel: ObservableObject {
 
     // MARK: answering it
 
+    private var started = false
+
+    func ensureLoaded() {
+        if !started { reload(reset: false) }
+    }
+
     func catalogChanged() { reload(reset: false) }
 
     func reload(reset: Bool) {
+        started = true
         gen += 1
         let g = gen
         loading = true
@@ -285,10 +292,11 @@ final class LibraryModel: ObservableObject {
             let rev = SyncEngine.shared.revision
             let q = query
             if vocabRevision != rev {
-                hasBest = await Catalog.shared.hasBest()
+                if q.order == .best { hasBest = await Catalog.shared.hasBest() }
                 if !q.text.isEmpty {
                     vocab = await Catalog.shared.vocab()
                     trips = await Catalog.shared.trips()
+                    hasBest = await Catalog.shared.hasBest()
                     vocabRevision = rev
                 }
             }
@@ -305,7 +313,12 @@ final class LibraryModel: ObservableObject {
             if order == .best && !hasBest { order = scope != nil || q.stack != nil ? .old : .new }
             let old = order == .old
             let collapse = hideDups && q.stack == nil       // a stack's own photos are never behind one another
+            var grain = 7
+            let flat = order == .best && !q.isEmpty      // not in time order: no months or days to head
+            if scope != nil { grain = 10 }
+            else if let a = q.from, let b = q.to, b - a <= 1 { grain = 10 }
             var needsTotal = false
+            var didHead = false
             if q.similar != nil || !plan.text.isEmpty {
                 do {
                     let page = try await Remote.search(q, cursor: 0, dedupe: collapse)
@@ -336,8 +349,36 @@ final class LibraryModel: ObservableObject {
                     total = matching
                 }
             } else {
-                tiles = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots)
                 let mine = LocalPhotos.shared.tiles(for: q, hideShots: hideShots)        // on this iPhone, not yet on the server
+                // Stage 1 (instant first paint): fetch only the first 120 rows off the `photos_when` index and
+                // batch-decode the top 36 thumbnails in parallel so the screen paints crisp in ~30ms.
+                let bigEnoughForHead = q.sharer == nil || (GateModel.shared.members.first(where: { $0.id == q.sharer })?.count ?? 0) > 500
+                if !scale.isCards && order != .best && bigEnoughForHead {
+                    var head = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots, limit: 120)
+                    head = mergeByTime(head, mine, oldFirst: old)
+                    if head.count > 120 { head = Array(head.prefix(120)) }
+                    if !collapse { for i in head.indices where head[i].stack != 0 { head[i].stack = 0; head[i].stackLive = false } }
+                    guard g == gen else { return }
+                    if !head.isEmpty {
+                        await ImageStore.shared.prewarm(Array(head.prefix(36).map(\.sha)))
+                        guard g == gen else { return }
+                        self.plan = plan
+                        ranked = false
+                        self.order = order
+                        let said = order == usual
+                        orderNote = said ? nil : order == .old ? "oldest first" : "newest first"
+                        notice = nil
+                        self.pending = mine.count
+                        grid = GridData(tiles: head, grain: grain, id: grid.id + 1, reset: grid.reset + (reset ? 1 : 0))
+                        matching = head.count
+                        total = head.count
+                        describe(q, plan, scope)
+                        loading = false
+                        didHead = true
+                    }
+                }
+                // Stage 2: fetch the full list seamlessly behind the already-painted first screen.
+                tiles = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots)
                 tiles = mergeByTime(tiles, mine, oldFirst: old)
                 // Best first is per view: in the whole library it is the best of each month, the months in order as
                 // ever; in anything asked for (a person, a trip, a year, a stack) it is the best of all of it.
@@ -358,15 +399,11 @@ final class LibraryModel: ObservableObject {
             orderNote = said ? nil : order == .best ? (q.isEmpty ? "best first in each month" : "best first") : order == .old ? "oldest first" : "newest first"
             notice = note
             self.pending = pending
-            var grain = 7
-            let flat = order == .best && !q.isEmpty      // not in time order: no months or days to head
             if isRanked || flat { grain = 0 }
-            else if scope != nil { grain = 10 }
-            else if let a = q.from, let b = q.to, b - a <= 1 { grain = 10 }
-            grid = GridData(tiles: tiles, grain: grain, id: grid.id + 1, reset: grid.reset + (reset ? 1 : 0))
+            grid = GridData(tiles: tiles, grain: grain, id: grid.id + 1, reset: grid.reset + (reset && !didHead ? 1 : 0))
             describe(q, plan, scope)
             loading = false
-            // Compute period cards and unhidden totals off the main actor so animations stay at 120fps.
+            // Compute period cards, unhidden totals, and search vocab off the main actor so animations stay at 120fps.
             let snapTiles = tiles
             let wantPeriods = !isRanked && !flat
             if wantPeriods || needsTotal || vocabRevision != rev {
@@ -377,12 +414,14 @@ final class LibraryModel: ObservableObject {
                     ? Task.detached(priority: .userInitiated) { (LibraryModel.periods(snapTiles, 4), LibraryModel.periods(snapTiles, 7)) }.value
                     : nil
                 async let rawTotal: Int? = needsTotal ? Catalog.shared.count(planSnap) : nil
-                async let loadedVocab: (Vocab, [Trip])? = needVocab ? (await Catalog.shared.vocab(), await Catalog.shared.trips()) : nil
+                async let loadedVocab: (Vocab, [Trip], Bool)? = needVocab
+                    ? (await Catalog.shared.vocab(), await Catalog.shared.trips(), await Catalog.shared.hasBest()) : nil
                 let (p, ct, vt) = await (computedPeriods, rawTotal, loadedVocab)
                 guard g == gen else { return }
-                if let (v, tr) = vt {
+                if let (v, tr, hb) = vt {
                     vocab = v
                     trips = tr
+                    hasBest = hb
                     vocabRevision = rev
                 }
                 if let (ys, ms) = p {
@@ -560,6 +599,10 @@ final class Router: ObservableObject {
     let library = LibraryModel(remembersOrder: true)
     let albums = AlbumsModel()
     let search = LibraryModel()
+
+    init() {
+        library.ensureLoaded()      // overlap first-screen SQLite head + thumbnail prewarm with initial view mount
+    }
 
     func find(_ q: Query) {
         search.go(q)

@@ -90,7 +90,7 @@ struct LibraryView: View {
             }))
         }
         .sheet(isPresented: $settings) { ThisPhoneView(library: model) }
-        .onAppear { local.start(); model.syncDefaultScope(); model.reload(reset: false) }
+        .onAppear { local.start(); model.syncDefaultScope(); model.ensureLoaded() }
         .onChange(of: sync.revision) { _, _ in local.refresh(); model.catalogChanged() }
         .onChange(of: local.revision) { _, _ in model.catalogChanged() }
         .onChange(of: gate.me) { old, new in

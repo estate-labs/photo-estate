@@ -133,6 +133,29 @@ final class ImageStore {
     /// A thumbnail that is already decoded, without waiting. The grid asks this first.
     func ready(_ sha: String) -> UIImage? { memory.object(forKey: sha as NSString) }
 
+    /// Batch-read and decode the first screenful of thumbnails from `thumbs.db` in parallel so
+    /// the grid paints every visible tile synchronously from `ready(_:)` on frame 1 (zero grey flash).
+    func prewarm(_ shas: [String]) async {
+        let missing = shas.filter { LocalPhotos.id($0) == nil && ready($0) == nil }
+        guard !missing.isEmpty else { return }
+        let marks = Array(repeating: "?", count: missing.count).joined(separator: ",")
+        let blobs: [(String, Data)] = (try? await thumbs.read { db in
+            try db.query("SELECT sha, data FROM thumbs WHERE sha IN (\(marks))", missing) { ($0.text(0), $0.data(1)) }
+                .compactMap { sha, d in d.map { (sha, $0) } }
+        }) ?? []
+        guard !blobs.isEmpty else { return }
+        await withTaskGroup(of: (String, UIImage?).self) { group in
+            for (sha, data) in blobs {
+                group.addTask(priority: .userInitiated) {
+                    (sha, UIImage(data: data)?.preparingForDisplay())
+                }
+            }
+            for await (sha, img) in group {
+                if let img { remember(sha, img) }
+            }
+        }
+    }
+
     func thumb(_ sha: String) async -> UIImage? {
         if let i = ready(sha) { return i }
         if LocalPhotos.id(sha) != nil {          // not on the server yet: from Photos

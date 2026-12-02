@@ -375,19 +375,61 @@ struct Scope: Equatable {
     let end: String
 }
 
+/// Per-sync cache of stack sizes & Live Photo presence, eliminating ~40k correlated subqueries per `Catalog.tiles` call.
+private actor StackCache {
+    static let shared = StackCache()
+    private var rev = -1
+    private var stats: [String: (count: Int32, live: Bool)] = [:]
+
+    func get(_ store: Store, revision: Int) async -> [String: (count: Int32, live: Bool)] {
+        if rev == revision { return stats }
+        let rows: [(String, Int32, Bool)] = (try? await store.read { db in
+            try db.query("SELECT stack, count(*), max(live IS NOT NULL) FROM photos WHERE stack IS NOT NULL GROUP BY stack") {
+                ($0.text(0), Int32($0.int(1)), $0.bool(2))
+            }
+        }) ?? []
+        var map: [String: (Int32, Bool)] = [:]
+        map.reserveCapacity(rows.count)
+        for (k, n, l) in rows { map[k] = (n, l) }
+        rev = revision
+        stats = map
+        return map
+    }
+}
+
 /// Answers from the phone's catalog.
 extension Catalog {
     /// Every photo the plan selects, in time order. `words`: also require these words (offline text search).
-    func tiles(_ plan: Plan, oldFirst: Bool, hideDups: Bool, hideShots: Bool = false, words: String? = nil) async -> [Tile] {
+    /// `limit`: when set, uses the `photos_when` index directly for an instant (<5ms) first-screen head slice.
+    func tiles(_ plan: Plan, oldFirst: Bool, hideDups: Bool, hideShots: Bool = false, words: String? = nil, limit: Int? = nil) async -> [Tile] {
         var (sql, args) = plan.condition()
         if let words { sql += " AND p.id IN (SELECT rowid FROM fts WHERE fts MATCH ?)"; args.append(words) }
         if hideDups { sql += " AND p.dup=0" }
         if hideShots { sql += " AND NOT \(Screenshots.sql)" }
-        let size = "CASE WHEN p.stack IS NULL THEN 0 ELSE (SELECT count(*) FROM photos s WHERE s.stack=p.stack) END"
-        let live = "p.stack IS NOT NULL AND EXISTS (SELECT 1 FROM photos s WHERE s.stack=p.stack AND s.live IS NOT NULL)"
-        let q = "SELECT \(Tile.columns), \(size), \(live) FROM photos p WHERE \(sql) ORDER BY p.whenk='' , p.whenk \(oldFirst ? "ASC" : "DESC"), p.sha"
+        if let limit {
+            let cond = oldFirst ? "(\(sql)) AND p.whenk!=''" : sql
+            let order = oldFirst ? "p.whenk ASC, p.sha" : "p.whenk DESC, p.sha"
+            let size = "CASE WHEN p.stack IS NULL THEN 0 ELSE (SELECT count(*) FROM photos s WHERE s.stack=p.stack) END"
+            let live = "p.stack IS NOT NULL AND EXISTS (SELECT 1 FROM photos s WHERE s.stack=p.stack AND s.live IS NOT NULL)"
+            let q = "SELECT \(Tile.columns), \(size), \(live) FROM photos p WHERE \(cond) ORDER BY \(order) LIMIT \(limit)"
+            return (try? await store.read { db in
+                try db.query(q, args) { var t = Tile(row: $0, stack: Int32($0.int(10))); t.stackLive = $0.bool(11); return t }
+            }) ?? []
+        }
+        let rev = await MainActor.run { SyncEngine.shared.revision }
+        let stacks = await StackCache.shared.get(store, revision: rev)
+        // For DESC, '2026-...' > '' so `p.whenk DESC` already puts undated last while staying on the `photos_when` index.
+        let order = oldFirst ? "p.whenk='', p.whenk ASC, p.sha" : "p.whenk DESC, p.sha"
+        let q = "SELECT \(Tile.columns), p.stack FROM photos p WHERE \(sql) ORDER BY \(order)"
         return (try? await store.read { db in
-            try db.query(q, args) { var t = Tile(row: $0, stack: Int32($0.int(10))); t.stackLive = $0.bool(11); return t }
+            try db.query(q, args) { r in
+                var t = Tile(row: r)
+                if let st = r.string(10), let info = stacks[st] {
+                    t.stack = info.count
+                    t.stackLive = info.live
+                }
+                return t
+            }
         }) ?? []
     }
 
