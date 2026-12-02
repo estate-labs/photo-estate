@@ -19,9 +19,10 @@ final class GateModel: ObservableObject {
 
         var policyText: String {
             switch policy {
-            case .everything: "Shares everything from this iPhone"
+            case .manual: "Private by default — only photos you pick are shared"
             case .review: "Looks over new photos before they are shared"
             case .review_flagged: "Looks over what may be private; the rest is shared"
+            case .everything: "Shares everything from this iPhone"
             }
         }
     }
@@ -84,7 +85,9 @@ final class GateModel: ObservableObject {
     @Published var problem: String?
 
     var gated: Bool { state.policy?.gated ?? false }
-    var badge: Int { (gated ? state.batches.count : 0) + items.count }
+    var batchesNew: Bool { state.policy?.batchesNew ?? false }
+    var isManual: Bool { state.policy == .manual }
+    var badge: Int { state.batches.count + items.count }
 
     private var refreshing = false
 
@@ -108,7 +111,7 @@ final class GateModel: ObservableObject {
             }
         }
         reload()
-        if gated, !state.candidates.isEmpty { await gather(state.candidates, title: nil) }
+        if batchesNew, !state.candidates.isEmpty { await gather(state.candidates, title: nil) }
         if !state.approved.isEmpty { ForegroundUploader.shared.send(state.approved) }
         loadChunks()
     }
@@ -163,6 +166,39 @@ final class GateModel: ObservableObject {
             m.defaultScope = s
             me = m
         }
+    }
+
+    func setUploadPolicy(_ policy: UploadPolicy) async {
+        if var m = me { m.policy = policy; me = m }
+        if let j = try? await API.post("api/me", ["upload_policy": policy.rawValue]),
+           let raw = j["upload_policy"] as? String,
+           let applied = UploadPolicy(rawValue: raw),
+           var m = me {
+            m.policy = applied
+            me = m
+            GateStore.update { Gate.me(member: m.id, name: m.name, policy: applied, joined: m.joined, &$0) }
+        } else if let m = me {
+            GateStore.update { Gate.me(member: m.id, name: m.name, policy: policy, joined: m.joined, &$0) }
+        }
+        reload()
+        LocalPhotos.shared.refresh()
+        loadChunks()
+        if !state.approved.isEmpty { ForegroundUploader.shared.send(state.approved) }
+    }
+
+    /// Explicitly pick photos on this iPhone to share (under `manual`, or from anywhere).
+    func pick(_ ids: [String]) async {
+        guard !ids.isEmpty else { return }
+        GateStore.update { Gate.pick(ids, &$0) }
+        reload()
+        LocalPhotos.shared.refresh()
+        if !state.unsentLift.isEmpty { await tellServer() }
+        if !state.approved.isEmpty { ForegroundUploader.shared.send(state.approved) }
+    }
+
+    func markAll(_ batch: String, kept: Bool) {
+        GateStore.update { Gate.markAll(batch, kept: kept, &$0) }
+        reload()
     }
 
     // MARK: batches
@@ -282,7 +318,7 @@ final class GateModel: ObservableObject {
     /// The photos on this iPhone the gate has no place for yet, by chunk: since joining, then each year. Not for
     /// `everything`, whose backlog is "Upload recent photos", as before.
     func loadChunks() {
-        guard gated, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { chunks = []; return }
+        guard batchesNew, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { chunks = []; return }
         let known = Gate.known(state), skipped = Set(state.skipped), joined = state.joined
         Task.detached(priority: .utility) {
             let all = PHAsset.fetchAssets(with: PHFetchOptions())

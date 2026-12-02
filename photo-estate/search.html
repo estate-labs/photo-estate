@@ -1715,8 +1715,14 @@ $("#sView").onclick = e => viewMenu(e.currentTarget, "search");
 $("#libMore").onclick = e => openMenu(e.currentTarget, el => {
   const ln = (href, icon, label) => `<a class="mi ln" href="${href}">${icon}<span>${label}</span></a>`;
   const defScope = ME?.default_scope || (ME?.role === "sysadmin" ? "everyone" : "mine");
-  const prefRow = ME?.id && hasMultiplayer()
-    ? `<div class="seg-row"><span>Opens to</span><div class="seg"><button type="button" class="${defScope === "mine" ? "on" : ""}" data-def-scope="mine">Mine</button><button type="button" class="${defScope === "everyone" ? "on" : ""}" data-def-scope="everyone">Everyone</button></div></div><hr>`
+  const pol = ME?.upload_policy || "review";
+  const prefRow = ME?.id
+    ? (hasMultiplayer() ? `<div class="seg-row"><span>Opens to</span><div class="seg"><button type="button" class="${defScope === "mine" ? "on" : ""}" data-def-scope="mine">Mine</button><button type="button" class="${defScope === "everyone" ? "on" : ""}" data-def-scope="everyone">Everyone</button></div></div>` : "")
+      + `<div class="seg-row"><span>Phone uploads</span><select data-my-policy aria-label="Phone upload posture" style="font:inherit;font-size:12px;background:var(--well);color:var(--ink);border:0;border-radius:8px;padding:4px 8px">`
+      + `<option value="manual"${pol === "manual" ? " selected" : ""}>Private by default</option>`
+      + `<option value="review"${pol === "review" ? " selected" : ""}>Review each batch</option>`
+      + `<option value="review_flagged"${pol === "review_flagged" ? " selected" : ""}>Auto Safe (flag private)</option>`
+      + `<option value="everything"${pol === "everything" ? " selected" : ""}>Share everything</option></select></div><hr>`
     : "";
   el.innerHTML = (ME?.name ? `<h5>You are ${esc(ME.name)}</h5>` : "")          // who this page is for (/api/me)
     + prefRow
@@ -1735,6 +1741,13 @@ $("#libMore").onclick = e => openMenu(e.currentTarget, el => {
       toast(`Library now opens to ${want === "mine" ? "Mine" : "Everyone"}`);
       menu.draw(menu.el);
     } catch (err) { toast(`Couldn’t save preference: ${err.message}`); }
+  };
+  el.onchange = async ev => {
+    const sel = ev.target.closest("[data-my-policy]"); if (!sel) return;
+    try {
+      ME = await api("/api/me", { upload_policy: sel.value });
+      toast("Sharing posture saved");
+    } catch (err) { toast(`Couldn’t save sharing posture: ${err.message}`); }
   };
 });
 // Pinch a grid to make the photos bigger or smaller, a step at a time, as on the iPhone.

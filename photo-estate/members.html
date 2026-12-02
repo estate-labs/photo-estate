@@ -56,7 +56,7 @@ import { membersFlow, actions, STATUS } from "/app/members-flow.js";
 import { toast } from "/app/toast.js";
 
 const ROLE = { sysadmin: "Sysadmin", member: "Member" };
-const POLICY = { everything: "Shares everything", review: "Reviews each batch", review_flagged: "Reviews what may be private" };
+const POLICY = { everything: "Shares everything", review: "Reviews each batch", review_flagged: "Reviews what may be private", manual: "Private by default (only photos they pick)" };
 const day = when => when ? new Date(when).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "";
 const options = (values, names, chosen) => values.map(v => `<option value="${esc(v)}"${v === chosen ? " selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 

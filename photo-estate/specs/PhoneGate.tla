@@ -1,7 +1,8 @@
 ----------------------------- MODULE PhoneGate -----------------------------
-(* The phone gate of the iPhone app (ios/Shared/PhoneGate.swift): a member whose upload policy is `review` or
-   `review_flagged` looks over new photos on the phone before any is sent, and a photo they mark is kept back for
-   good, as a tombstone (the SHA-256 of its file) told to the server. "A photo sent is for good."
+(* The phone gate of the iPhone app (ios/Shared/PhoneGate.swift): a member whose upload policy is `review`,
+   `review_flagged`, or `manual` (private by default) controls what leaves this iPhone before anything is sent,
+   and a photo they mark is kept back for good, as a tombstone (the SHA-256 of its file) told to the server.
+   "A photo sent is for good."
 
    THE MACHINE (step 1 of specs/README.md's loop)
 
@@ -71,8 +72,8 @@ P == {"p1", "p2"}
 Hs == {"h1", "h2"}
 B == {1, 2}                                     \* batch ids
 T == {1, 2}                                     \* tellServer calls under way at once
-Policies == {"everything", "review", "flagged"} \* flagged: review_flagged
-Gated(pol) == pol # "everything"                \* (route's `policy?.gated ?? true`: "none" is nil)
+Policies == {"everything", "review", "flagged", "manual"} \* flagged: review_flagged; manual: private by default
+Gated(pol) == pol # "everything"                          \* (route's `policy?.gated ?? true`: "none" is nil)
 
 VARIABLES
   dup,        \* the two photos have the same bytes (fixed for a run)
@@ -166,15 +167,19 @@ Say == said < MaxSaid /\ said' = said + 1
 --------------------------------------------------------------------------
 (* The app: who I am, batches, marks *)
 
-\* GateModel.readMe, Gate.me: the policy /api/me says (as a sysadmin set it on /members). Under everything the
-\* candidates are approved.
+\* GateModel.readMe, GateModel.setUploadPolicy, Gate.me: the policy /api/me says (set by a sysadmin on /members
+\* or by the member via POST /api/me). Under everything the candidates are approved; under manual unreviewed
+\* candidates are cleared so they remain strictly on this iPhone until explicitly picked.
 Me(pol) ==
-  /\ pol # policy /\ (policy = "none" \/ pol = "everything")    \* (a policy moved back from everything: left out)
+  /\ pol # policy /\ policy # "everything" /\ (policy = "none" \/ pol \in {"everything", "manual"})
   /\ policy' = pol
-  /\ IF pol = "everything"
-       THEN /\ approved' = approved \cup cand /\ cand' = {}
+  /\ CASE pol = "everything" ->
+            /\ approved' = approved \cup cand /\ cand' = {}
             /\ byPol' = byPol \cup {p \in cand : wish[p] = "none"}
-       ELSE UNCHANGED <<approved, cand, byPol>>
+       [] pol = "manual" ->
+            /\ cand' = {} /\ UNCHANGED <<approved, byPol>>
+       [] OTHER ->
+            UNCHANGED <<approved, cand, byPol>>
   /\ UNCHANGED <<dup, batch, marked, shared, kept, keptH, lifting, srvT, uAdd, uLift, gPend>>
   /\ UNCHANGED <<extVars, appVars, srvVars, wish, recent, after, leak, unasked>>
   /\ Say
@@ -189,11 +194,14 @@ GatherBody(ids, vision) ==
       ask == CASE policy = "everything" -> {}
                [] policy = "flagged" -> (IF vision THEN ids2 ELSE {})
                [] OTHER -> ids2
-      nb == CHOOSE b \in B : \A p \in P : batch[p] # b
-  IN /\ cand' = cand \ ids2
-     /\ approved' = approved \cup (ids2 \ ask)
-     /\ byPol' = byPol \cup (IF policy = "everything" THEN {p \in ids2 : wish[p] = "none"} ELSE {})
-     /\ batch' = IF ask = {} THEN batch ELSE [p \in P |-> IF p \in ask THEN nb ELSE batch[p]]
+      nb == CHOOSE b \in B : (\A p \in P : batch[p] # b) /\ (ap.pc = "idle" \/ b # ap.b)
+  IN IF policy = "manual"
+       THEN /\ cand' = cand \ ids2
+            /\ UNCHANGED <<approved, byPol, batch>>
+       ELSE /\ cand' = cand \ ids2
+            /\ approved' = approved \cup (ids2 \ ask)
+            /\ byPol' = byPol \cup (IF policy = "everything" THEN {p \in ids2 : wish[p] = "none"} ELSE {})
+            /\ batch' = IF ask = {} THEN batch ELSE [p \in P |-> IF p \in ask THEN nb ELSE batch[p]]
 
 \* GateModel.gather, from refresh (the candidates) or share(chunk) (photos the gate had no place for when the chunks
 \* were made), only while gated. Under review its flags are Flags.quick and there is no await before Gate.gather:
@@ -222,8 +230,9 @@ GatherWrite ==
   /\ UNCHANGED <<dup, marked, shared, kept, keptH, lifting, srvT, uAdd, uLift, gPend, policy>>
   /\ UNCHANGED <<extVars, ap, tl, gt, up, srvVars, wish, recent, after, leak, unasked, said>>
 
-\* GateModel.toggle, Gate.toggle: a tap on a photo of a batch. A mark is the member's word to keep it back; a mark
-\* taken off while its batch is being applied is their word to share it.
+\* GateModel.toggle, GateModel.markAll, Gate.toggle, Gate.markAll: a tap on a photo of a batch (or switching
+\* opt-in/opt-out mode on the whole batch). A mark is the member's word to keep it back; a mark taken off
+\* while its batch is being applied is their word to share it.
 Toggle(p) ==
   /\ batch[p] # 0
   /\ marked' = IF p \in marked THEN marked \ {p} ELSE marked \cup {p}
@@ -302,6 +311,20 @@ ShareAfterAll(p) ==
   /\ UNCHANGED <<extVars, appVars, srvVars, byPol, recent, leak, unasked>>
   /\ Say
 
+\* GateModel.pick, Gate.pick: the member explicitly picks photo p on this iPhone to share (e.g. PhotosPicker
+\* under `manual`, or choosing a photo directly). For a photo already kept back, Gate.pick delegates to
+\* Gate.shareAfterAll (modeled by ShareAfterAll above).
+Pick(p) ==
+  /\ policy # "none" /\ p \notin kept /\ p \notin lifting /\ p \notin approved
+  /\ cand' = cand \ {p}
+  /\ batch' = [batch EXCEPT ![p] = 0]
+  /\ marked' = marked \ {p}
+  /\ approved' = approved \cup {p}
+  /\ wish' = [wish EXCEPT ![p] = "share"]
+  /\ UNCHANGED <<dup, policy, shared, kept, keptH, lifting, srvT, uAdd, uLift, gPend>>
+  /\ UNCHANGED <<extVars, appVars, srvVars, byPol, recent, after, leak, unasked>>
+  /\ Say
+
 --------------------------------------------------------------------------
 (* The app and the server: tombstones *)
 
@@ -343,7 +366,7 @@ TellWrite(t) ==
 \* GateModel.refresh, gated: GET /api/tombstones (private.tombstones), the server answering. Guarded: in turn with
 \* the POSTs (ServerTurns)
 GetRead ==
-  /\ gt.pc = "idle" /\ policy \in {"review", "flagged"}
+  /\ gt.pc = "idle" /\ policy \in {"review", "flagged", "manual"}
   /\ Guarded => Alone
   /\ gt' = [pc |-> "answered", val |-> tomb]
   /\ UNCHANGED <<dup, gateVars, extVars, ga, ap, tl, up, srvVars, ghostVars>>
@@ -417,7 +440,7 @@ ExtRoute ==
          newJobs == IF policy = "everything" THEN ins ELSE {}
          out == IF Guarded THEN (gPend \cup approved \cup newJobs) \ Held ELSE (approved \cup newJobs) \ kept
      IN /\ approved' = {}
-        /\ cand' = IF policy # "everything" THEN cand \cup (ins \ Known) ELSE cand
+        /\ cand' = IF policy \in {"none", "review", "flagged"} THEN cand \cup (ins \ Known) ELSE cand
         /\ shared' = IF Gated(policy) THEN shared \cup out ELSE shared
         /\ byPol' = byPol \cup {p \in newJobs \cap out : wish[p] = "none"}
         /\ IF Guarded THEN gPend' = out /\ extMem' = out ELSE extMem' = defPend \cup out /\ UNCHANGED gPend
@@ -468,7 +491,7 @@ Next ==
   \/ \E pol \in Policies : Me(pol)
   \/ \E ids \in SUBSET P : GatherNow(ids) \/ GatherRead(ids)
   \/ GatherWrite
-  \/ \E p \in P : Toggle(p) \/ ShareAfterAll(p) \/ UpOne(p) \/ JobSend(p)
+  \/ \E p \in P : Toggle(p) \/ ShareAfterAll(p) \/ Pick(p) \/ UpOne(p) \/ JobSend(p)
   \/ \E b \in B : ApplyRead(b)
   \/ \E p \in P, ok \in BOOLEAN : Hash(p, ok)
   \/ ApplyWrite
@@ -528,9 +551,13 @@ NeverBothLists == uAdd \cap uLift = {}
 
 \* LocalPhotos (ios/PhotoEstate/Library/LocalPhotos.swift) shows uncatalogued photos on this iPhone with an
 \* upload-pending badge. Guarded: it consults Gate.localExcluded, so a photo kept back (optedOut), waiting
-\* in a review batch, or an unreviewed candidate is never shown as a pending upload in the Library.
-ShownAsPending(p) == H(p) \notin got /\ (Guarded => ~(p \in Held \/ p \in cand))
-KeptBackNotShownAsPending == \A p \in P : (p \in kept \/ p \in InBatch \/ p \in cand) => ~ShownAsPending(p)
+\* in a review batch, an unreviewed candidate, or any unpicked photo under `manual` (private by default)
+\* is never shown as a pending upload in the Library.
+ShownAsPending(p) ==
+  /\ H(p) \notin got
+  /\ Guarded => ~(p \in Held \/ p \in cand \/ (policy = "manual" /\ p \notin approved \cup gPend))
+KeptBackNotShownAsPending ==
+  \A p \in P : (p \in kept \/ p \in InBatch \/ p \in cand \/ (policy = "manual" /\ p \notin approved \cup gPend)) => ~ShownAsPending(p)
 
 (* Broken by the code as it is, and not in PhoneGate.cfg: a question for the owner (see the end of this module) *)
 

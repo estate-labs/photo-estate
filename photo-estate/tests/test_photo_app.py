@@ -186,7 +186,7 @@ def test_members_changes_are_the_sysadmins(app):
     assert app.request("POST", f"/api/members/{ada['id']}", AS_ADA, body=[1]).status == 400
     listed = app.request("GET", "/api/members", AS_ADA).json()
     assert listed["me"] == ada["id"] and listed["demo"] is True and listed["persons"] == []
-    assert listed["roles"] == ["sysadmin", "member"] and listed["policies"] == ["everything", "review", "review_flagged"]
+    assert listed["roles"] == ["sysadmin", "member"] and listed["policies"] == ["everything", "review", "review_flagged", "manual"]
 
 
 def test_be_this_member_sets_the_demo_cookie(app):

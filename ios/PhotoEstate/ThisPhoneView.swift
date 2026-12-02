@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 /// What is on this iPhone, and what it should keep: opened from the Library's bar. The ring is the
@@ -7,9 +8,11 @@ struct ThisPhoneView: View {
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var downloads = Downloader.shared
     @ObservedObject private var gate = GateModel.shared
+    @ObservedObject private var local = LocalPhotos.shared
     @Environment(\.dismiss) private var dismiss
     @State private var usage = ImageStore.Usage()
     @State private var confirmClear = false
+    @State private var showPosture = false
     #if !NO_BACKGROUND_UPLOAD
     @ObservedObject private var uploader = ForegroundUploader.shared
     #endif
@@ -39,16 +42,46 @@ struct ThisPhoneView: View {
                     .listRowBackground(Color.clear)
                 }
 
-                Section {
-                    if gate.members.count > 1, let me = gate.me {
-                        Picker("Opens to", selection: Binding(
-                            get: { me.defaultScope },
-                            set: { v in Task { await gate.setDefaultScope(v) } }
+                if let me = gate.me {
+                    Section {
+                        Picker("Sharing posture", selection: Binding(
+                            get: { me.policy },
+                            set: { next in
+                                Task {
+                                    await gate.setUploadPolicy(next)
+                                    if next != .manual, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+                                        _ = await local.requestAccess()
+                                    }
+                                }
+                            }
                         )) {
-                            Text("Mine").tag("mine")
-                            Text("Everyone").tag("everyone")
+                            Text("Private by default").tag(UploadPolicy.manual)
+                            Text("Review every batch").tag(UploadPolicy.review)
+                            Text("Auto Safe").tag(UploadPolicy.review_flagged)
+                            Text("Share everything").tag(UploadPolicy.everything)
                         }
+                        if gate.members.count > 1 {
+                            Picker("Opens to", selection: Binding(
+                                get: { me.defaultScope },
+                                set: { v in Task { await gate.setDefaultScope(v) } }
+                            )) {
+                                Text("Mine").tag("mine")
+                                Text("Everyone").tag("everyone")
+                            }
+                        }
+                        SharePickedRow()
+                        if !local.allowed && !gate.isManual {
+                            Button("Connect Photo Library") {
+                                Task { _ = await local.requestAccess() }
+                            }
+                        }
+                        Button("Sharing & privacy guide…") { showPosture = true }
+                    } header: { Text("My Sharing & Privacy") } footer: {
+                        Text(me.policyText)
                     }
+                }
+
+                Section {
                     ForEach(library.facts, id: \.label) { LabeledContent($0.label, value: $0.value) }
                 } header: { Text("Library") } footer: {
                     if library.facts.contains(where: { $0.label.hasPrefix("Hidden") }) {
@@ -99,6 +132,7 @@ struct ThisPhoneView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
             .task(id: "\(downloads.thumbsHave)/\(downloads.fullHave)/\(downloads.running)") { usage = await ImageStore.shared.usage() }
+            .sheet(isPresented: $showPosture) { OnboardingView() }
             .confirmationDialog("Remove the full-screen copies kept on this iPhone?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Remove \(bytes(usage.fullBytes))", role: .destructive) {
                     Task { downloads.stop(); await ImageStore.shared.clearFull(); usage = await ImageStore.shared.usage(); downloads.restart() }

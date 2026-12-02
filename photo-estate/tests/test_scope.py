@@ -150,3 +150,28 @@ def test_layout_honors_scope(env, scope):
     lay = app.request("GET", f"/api/layout?scope={scope}", BEN)
     assert lay.status == 200
     assert len(lay.body) == per["matching"]
+
+
+def test_self_service_upload_policy_and_manual_posture(env):
+    app, _shas, _ada, _ben, _cleo = env
+    # Regular member Ben switches himself to 'manual' (Private by Default) via POST /api/me
+    r = app.request("POST", "/api/me", BEN, {"upload_policy": "manual"})
+    assert r.status == 200 and r.json()["upload_policy"] == "manual"
+    assert app.request("GET", "/api/me", BEN).json()["upload_policy"] == "manual"
+
+    # Both default_scope and upload_policy can be updated together
+    r2 = app.request("POST", "/api/me", BEN, {"default_scope": "everyone", "upload_policy": "review_flagged"})
+    assert r2.status == 200
+    assert r2.json()["default_scope"] == "everyone"
+    assert r2.json()["upload_policy"] == "review_flagged"
+
+    # Invalid policy rejected with 400; role/status cannot be escalated via /api/me
+    bad = app.request("POST", "/api/me", BEN, {"upload_policy": "bogus"})
+    assert bad.status == 400
+    esc = app.request("POST", "/api/me", BEN, {"role": "sysadmin", "upload_policy": "manual"})
+    assert esc.status == 200
+    assert esc.json()["role"] == "member"
+    assert esc.json()["upload_policy"] == "manual"
+
+    # Reset Ben back to original review + mine
+    app.request("POST", "/api/me", BEN, {"default_scope": "mine", "upload_policy": "review"})

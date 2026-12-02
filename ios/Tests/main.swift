@@ -509,5 +509,56 @@ test("PhoneGate.tla KeptBackNotShownAsPending: LocalPhotos excludes kept-back, b
     check(!Gate.localExcluded("b2", s), "shared after all is no longer excluded")
 }
 
+test("PhoneGate.tla manual posture: private by default never auto-routes, never gathers, excludes unpicked, and Gate.pick approves") {
+    var s = GateState()
+    Gate.me(member: 2, name: "Ben", policy: .manual, joined: nil, &s)
+    let jobs = Gate.route(["p1", "p2"], &s)
+    check(jobs.isEmpty, "manual never makes background jobs for new photos")
+    check(s.candidates.isEmpty, "manual never queues new photos as candidates")
+    check(Gate.localExcluded("p1", s), "unpicked photo is excluded from pending-upload tiles under manual")
+    check(Gate.gather(["p1"], flagged: [:], title: "t", &s) == nil, "gather under manual is a no-op")
+    check(s.batches.isEmpty && s.approved.isEmpty, "gather under manual creates no batch and approves nothing")
+
+    Gate.pick(["p1"], &s)
+    check(s.approved == ["p1"], "Gate.pick approves the explicitly picked photo")
+    check(!Gate.localExcluded("p1", s), "picked photo is allowed as pending upload")
+    check(Gate.localExcluded("p2", s), "unpicked photo remains excluded")
+    let out = Gate.route(["p3"], &s)
+    check(out == ["p1"], "route sends only picked photo, ignoring new photo p3")
+    check(!Gate.localExcluded("p1", s), "pending picked photo remains visible while uploading")
+    check(Gate.localExcluded("p3", s), "new photo p3 stays excluded")
+
+    // Moving from review to manual clears unreviewed candidates without approving them
+    var s2 = GateState()
+    Gate.me(member: 2, name: "Ben", policy: .review, joined: nil, &s2)
+    _ = Gate.route(["c1", "c2"], &s2)
+    check(s2.candidates == ["c1", "c2"], "candidates collected under review")
+    Gate.me(member: 2, name: "Ben", policy: .manual, joined: nil, &s2)
+    check(s2.candidates.isEmpty && s2.approved.isEmpty, "switching to manual clears candidates without approving them")
+}
+
+test("Gate.pick removes from review batch, lifts opted-out, and Gate.markAll switches opt-in/opt-out") {
+    var s = GateState()
+    s.policy = .review
+    _ = Gate.gather(["a", "b", "c"], flagged: [:], title: "t", &s, id: "B")
+    Gate.markAll("B", kept: true, &s)
+    check(s.batches[0].marked == Set(["a", "b", "c"]), "markAll(kept: true) enables opt-in mode")
+    check(s.batches[0].sharing == 0, "sharing count is 0 when all marked")
+    Gate.markAll("B", kept: false, &s)
+    check(s.batches[0].marked.isEmpty, "markAll(kept: false) returns to opt-out mode")
+
+    // Pick removes a photo cleanly from an open batch and approves it
+    Gate.pick(["a"], &s)
+    check(s.approved == ["a"], "picked photo approved")
+    check(s.batches[0].assets == ["b", "c"], "picked photo removed from batch")
+
+    // Pick on a kept-back photo delegates to shareAfterAll (lifts hash)
+    Gate.toggle("b", in: "B", &s)
+    _ = Gate.apply("B", hashes: ["b": ["hb"]], &s)
+    check(s.optedOut["b"] == ["hb"], "b kept back")
+    Gate.pick(["b"], &s)
+    check(s.optedOut["b"] == nil && s.lifting["b"] == ["hb"] && s.unsentLift == ["hb"], "pick lifts opted-out photo")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)

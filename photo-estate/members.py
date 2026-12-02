@@ -64,7 +64,7 @@ from core.states import MEMBER_MOVES
 
 ROLES = ("sysadmin", "member")
 STATUSES = ("pending", "active", "revoked")
-POLICIES = ("everything", "review", "review_flagged")
+POLICIES = ("everything", "review", "review_flagged", "manual")
 SCOPES = ("everyone", "mine")
 COLS = "m.id, m.name, m.role, m.status, m.upload_policy, m.person_id, m.kind, m.joined_at, m.default_scope"
 DEMO = (("Ada", "sysadmin", "everything"), ("Ben", "member", "review"), ("Cleo", "member", "review_flagged"))
@@ -295,10 +295,13 @@ def change(con: sqlite3.Connection, mid: int, actor: int | None, **fields) -> Me
     return got
 
 
-def set_preference(con: sqlite3.Connection, mid: int, *, default_scope: str | None = None) -> Member:
-    """Update a member's own view preferences (POST /api/me). Does not touch role, status or upload_policy."""
+def set_preference(con: sqlite3.Connection, mid: int, *, default_scope: str | None = None,
+                   upload_policy: str | None = None) -> Member:
+    """Update a member's own view and upload-posture preferences (POST /api/me). Never touches role or status."""
     if default_scope is not None and default_scope not in SCOPES:
         raise ValueError(f"default_scope must be one of {', '.join(SCOPES)}")
+    if upload_policy is not None and upload_policy not in POLICIES:
+        raise ValueError(f"upload_policy must be one of {', '.join(POLICIES)}")
     with con:
         _begin(con)
         m = get(con, mid)
@@ -306,10 +309,19 @@ def set_preference(con: sqlite3.Connection, mid: int, *, default_scope: str | No
             raise ValueError("no such active member")
         if m.kind == "agent":
             raise ValueError("the estate's agent has no preferences")
+        diff: dict[str, list[str]] = {}
+        new_scope = m.default_scope
+        new_policy = m.upload_policy
         if default_scope is not None and default_scope != m.default_scope:
-            con.execute("UPDATE members SET default_scope=? WHERE id=?", (default_scope, mid))
-            journal.append(con, mid, "member.preference", f"member:{mid}",
-                           {"default_scope": [m.effective_scope, default_scope]})
+            diff["default_scope"] = [m.effective_scope, default_scope]
+            new_scope = default_scope
+        if upload_policy is not None and upload_policy != m.upload_policy:
+            diff["upload_policy"] = [m.upload_policy, upload_policy]
+            new_policy = upload_policy
+        if diff:
+            con.execute("UPDATE members SET default_scope=?, upload_policy=? WHERE id=?",
+                        (new_scope, new_policy, mid))
+            journal.append(con, mid, "member.preference", f"member:{mid}", diff)
     got = get(con, mid)
     assert got is not None
     return got

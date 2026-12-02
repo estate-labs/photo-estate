@@ -8,6 +8,7 @@ struct ContentView: View {
     @StateObject private var router = Router()
     @ObservedObject private var gate = GateModel.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showOnboarding = false
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -29,6 +30,10 @@ struct ContentView: View {
         }
         .tint(.sun)
         .environmentObject(router)
+        .sheet(isPresented: $showOnboarding) { OnboardingView() }
+        .onChange(of: gate.me, initial: true) { _, newMe in
+            if OnboardingView.shouldAutoPresent(me: newMe) { showOnboarding = true }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
             LaunchPerf.mark("scenePhase.active", onlyOnce: true)

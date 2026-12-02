@@ -112,15 +112,21 @@ def test_role_defaults_scope_switching_and_contributor_filter(env, be):   # noqa
     assert "Tidy rules" in pb.locator(".menu").inner_text()
     pb.keyboard.press("Escape")
 
-    # Ben changes his default home view to Everyone via #libMore and reloads
+    # Ben changes his default home view to Everyone and his sharing posture to Private by default via #libMore
     pb.locator("#libMore").click()
     pb.locator(".menu [data-def-scope=everyone]").wait_for()
     pb.locator(".menu [data-def-scope=everyone]").click()
     until(lambda: call(base, "ben", "/api/me")["default_scope"] == "everyone", "default_scope saved")
+    pb.locator(".menu [data-my-policy]").wait_for()
+    pb.locator(".menu [data-my-policy]").select_option("manual")
+    until(lambda: call(base, "ben", "/api/me")["upload_policy"] == "manual", "upload_policy saved")
     pb.goto(f"{base}/")
     pb.wait_for_function("() => document.querySelector('#libScope [data-lib-scope=everyone]')?.classList.contains('on')")
-    # Reset Ben back to mine
-    call(base, "ben", "/api/me", {"default_scope": "mine"})
+    pb.locator("#libMore").click()
+    pb.locator(".menu [data-my-policy]").wait_for()
+    assert pb.locator(".menu [data-my-policy]").input_value() == "manual"
+    # Reset Ben back to mine + review
+    call(base, "ben", "/api/me", {"default_scope": "mine", "upload_policy": "review"})
 
 
 def test_viewer_one_tap_make_private_and_release(env, be):   # noqa: F811
