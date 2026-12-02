@@ -42,22 +42,25 @@ final class LocalPhotos: NSObject, ObservableObject, PHPhotoLibraryChangeObserve
 
     nonisolated static func id(_ sha: String) -> String? { sha.hasPrefix(prefix) ? String(sha.dropFirst(prefix.count)) : nil }
 
-    /// Ask for the photo library once, then look.
+    /// Observe the photo library only if access was already granted; never prompt unprompted on launch.
     func start() {
         switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
         case .authorized, .limited:
             allowed = true
             observe()
             refresh()
-        case .notDetermined:
-            Task {
-                let s = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-                allowed = s == .authorized || s == .limited
-                if allowed { observe(); refresh() }
-            }
         default:
             allowed = false
         }
+    }
+
+    /// Ask for Photo Library access when the member explicitly chooses an automatic or review sharing posture.
+    @discardableResult
+    func requestAccess() async -> Bool {
+        let s = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        allowed = s == .authorized || s == .limited
+        if allowed { observe(); refresh() }
+        return allowed
     }
 
     private func observe() {

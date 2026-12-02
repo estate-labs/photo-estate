@@ -12,7 +12,7 @@ const member = (/** @type {number} */ id, /** @type {string} */ status, extra = 
   logins: [{ login: `m${id}`, added_at: "2026-11-22T00:00:00Z" }], ...extra,
 });
 const listing = () => ({ members: [member(1, "active", { role: "sysadmin" }), member(2, "pending")], persons: [], me: 1,
-  demo: true, roles: ["sysadmin", "member"], policies: ["everything", "review", "review_flagged"] });
+  demo: true, roles: ["sysadmin", "member"], policies: ["everything", "review", "review_flagged", "manual"] });
 
 test("the members machine: every legal step is taken, every other pair throws TransitionError", () => {
   assert.deepEqual(everyPair(MEMBERS_STEPS, (/** @type {any} */ s, /** @type {any} */ from) => flow("t", s, from), assert.throws),

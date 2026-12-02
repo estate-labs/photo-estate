@@ -25,7 +25,7 @@ import { flow, latest, STALE } from "./fsm.js";
  * @property {string} name
  * @property {string} role               sysadmin | member
  * @property {string} status             pending | active | revoked
- * @property {string} upload_policy      everything | review | review_flagged
+ * @property {string} upload_policy      everything | review | review_flagged | manual
  * @property {number | null} person_id
  * @property {string | null} person      that person's name
  * @property {string | null} joined_at

@@ -23,10 +23,15 @@ import Foundation
 /// - Until the app has read `/api/me`, the policy is not known and the extension makes no job (a candidate is
 ///   safe; a photo sent is for good). Under `everything` the candidates are approved.
 /// - specs/PhoneGate.tla is a model of all of this, with every writer; ios/Tests/main.swift replays its traces.
-enum UploadPolicy: String, Codable {
-    case everything, review, review_flagged
+enum UploadPolicy: String, Codable, CaseIterable {
+    case manual, review, review_flagged, everything
 
+    /// Anything other than `everything` (never auto-uploads new photos in the background).
     var gated: Bool { self != .everything }
+    /// Gathers new photos into review batches and offers older year chunks (`review` and `review_flagged`).
+    var batchesNew: Bool { self == .review || self == .review_flagged }
+    /// Pure on-device private by default: nothing leaves this iPhone until explicitly picked.
+    var isManual: Bool { self == .manual }
 }
 
 /// One of the app's Inbox items made on the phone: photos to look over before they are shared.
@@ -99,25 +104,27 @@ enum Gate {
     }
 
     /// Whether LocalPhotos should exclude `asset` from the "not yet on your server" pending-upload tiles:
-    /// anything kept back, waiting in a review batch, or still an unreviewed candidate (specs/PhoneGate.tla:
-    /// KeptBackNotShownAsPending), plus photos whose year chunk was explicitly skipped.
+    /// anything kept back, waiting in a review batch, still an unreviewed candidate, or any unpicked photo
+    /// under `manual` (specs/PhoneGate.tla: KeptBackNotShownAsPending), plus skipped year chunks.
     static func localExcluded(_ asset: String, _ s: GateState, year: String? = nil) -> Bool {
         if held(asset, s) || s.candidates.contains(asset) { return true }
+        if s.policy == .manual, !s.approved.contains(asset), !s.pending.contains(asset) { return true }
         if let year, s.skipped.contains(year) { return true }
         return false
     }
 
     /// The extension's: photos PhotoKit says were added since its last run. Returns those to make jobs for now:
-    /// under `everything` all of them, as before; otherwise none of them (they become candidates). Either way the
-    /// approved photos the app has not sent are taken too, and what an earlier run took and made no job for. A photo
-    /// held back here is never a job. What it returns stays in `pending`, in this same locked write, until
-    /// `queued` says its jobs exist: an extension ended in between loses nothing (specs/PhoneGate.tla).
+    /// under `everything` all of them, as before; under `manual` none of them (not even as candidates);
+    /// otherwise none of them (they become candidates). Either way the approved photos the app has not sent
+    /// are taken too, and what an earlier run took and made no job for. A photo held back here is never a job.
+    /// What it returns stays in `pending`, in this same locked write, until `queued` says its jobs exist:
+    /// an extension ended in between loses nothing (specs/PhoneGate.tla).
     static func route(_ inserted: [String], _ s: inout GateState) -> [String] {
         var out = s.pending + s.approved
         s.approved = []
         if s.policy == .everything {
             out += inserted
-        } else {
+        } else if s.policy != .manual {
             let k = known(s)
             for id in inserted where !k.contains(id) && !s.candidates.contains(id) { s.candidates.append(id) }
         }
@@ -142,12 +149,12 @@ enum Gate {
         let k = known(s).subtracting(s.candidates)
         let ids = unique(ids.filter { !k.contains($0) })
         s.candidates.removeAll { ids.contains($0) }
-        guard !ids.isEmpty else { return nil }
+        guard !ids.isEmpty, s.policy != .manual else { return nil }
         var ask = ids
         switch s.policy ?? .review {
         case .everything: ask = []
         case .review_flagged: ask = s.told ? ids.filter { flagged[$0] != nil } : ids   // the first time, all: the line is shown first
-        case .review: break
+        case .review, .manual: break
         }
         s.approved += ids.filter { !ask.contains($0) }
         guard !ask.isEmpty else { return nil }
@@ -159,6 +166,32 @@ enum Gate {
     static func toggle(_ asset: String, in batch: String, _ s: inout GateState) {
         guard let i = s.batches.firstIndex(where: { $0.id == batch }) else { return }
         if s.batches[i].marked.contains(asset) { s.batches[i].marked.remove(asset) } else { s.batches[i].marked.insert(asset) }
+    }
+
+    /// Mark every photo in a batch as kept back (`kept == true`: opt-in) or shared (`kept == false`: opt-out).
+    static func markAll(_ batch: String, kept: Bool, _ s: inout GateState) {
+        guard let i = s.batches.firstIndex(where: { $0.id == batch }) else { return }
+        s.batches[i].marked = kept ? Set(s.batches[i].assets) : []
+    }
+
+    /// The member explicitly picked these photos on this iPhone to share (under `manual` or from anywhere).
+    /// Kept-back photos are lifted via `shareAfterAll`; candidates or batch items are removed and approved.
+    static func pick(_ ids: [String], _ s: inout GateState) {
+        for id in unique(ids) {
+            if s.optedOut[id] != nil {
+                shareAfterAll(id, &s)
+                continue
+            }
+            if s.lifting[id] != nil { continue }
+            s.candidates.removeAll { $0 == id }
+            for i in s.batches.indices.reversed() {
+                s.batches[i].assets.removeAll { $0 == id }
+                s.batches[i].marked.remove(id)
+                s.batches[i].flagged.removeValue(forKey: id)
+                if s.batches[i].assets.isEmpty { s.batches.remove(at: i) }
+            }
+            if !s.approved.contains(id) { s.approved.append(id) }
+        }
     }
 
     /// Apply a batch: the unmarked are approved, the marked opted out with the hashes of their files (`hashes`,
@@ -242,7 +275,8 @@ enum Gate {
         if s.policy?.gated ?? true { s.shared.insert(asset) }
     }
 
-    /// What /api/me said. A different member on this phone starts again; under `everything` the candidates go.
+    /// What /api/me said. A different member on this phone starts again; under `everything` candidates are
+    /// approved; under `manual` unreviewed candidates are cleared so they stay private on this iPhone.
     static func me(member: Int?, name: String, policy: UploadPolicy, joined: Date?, _ s: inout GateState) {
         if s.member != nil, s.member != member {
             s = GateState()
@@ -253,6 +287,8 @@ enum Gate {
         s.joined = joined
         if policy == .everything, !s.candidates.isEmpty {
             s.approved += s.candidates.filter { !s.approved.contains($0) }
+            s.candidates = []
+        } else if policy == .manual {
             s.candidates = []
         }
     }

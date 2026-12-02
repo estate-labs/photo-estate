@@ -1638,16 +1638,17 @@ class PhotoApp:
         return json_response({"status": m.status})
 
     def update_me(self, body, m: Member | None) -> Response:
-        """POST /api/me {default_scope}: a member updates their own view preferences."""
+        """POST /api/me {default_scope?, upload_policy?}: a member updates their own view & sharing preferences."""
         if not isinstance(body, dict):
             return json_response({"error": "expected a JSON object"}, 400)
         if m is None or m.id is None:
             return json_response({"error": "no member to update"}, 400)
-        if "default_scope" not in body:
+        if "default_scope" not in body and "upload_policy" not in body:
             return json_response(m.public())
         con = connect(self.a.db)
         try:
-            got = members.set_preference(con, m.id, default_scope=body.get("default_scope"))
+            got = members.set_preference(con, m.id, default_scope=body.get("default_scope"),
+                                         upload_policy=body.get("upload_policy"))
         except ValueError as e:
             return json_response({"error": str(e)}, 400)
         finally:

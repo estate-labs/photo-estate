@@ -1,5 +1,8 @@
+import ImageIO
 import Photos
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Sends photos from inside the app. It is the way to send photos that were taken before the system
 /// uploader was switched on, the fallback if the system uploader does not run, and how the photos a
@@ -38,6 +41,23 @@ final class ForegroundUploader: ObservableObject {
     func send(_ ids: [String]) {
         guard !running, !ids.isEmpty else { return }
         begin(PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil), empty: "Nothing to send.")
+    }
+
+    /// Photos chosen directly from the system `PhotosPicker` — works with zero Photo Library permission.
+    func sendPicked(_ items: [PhotosPickerItem]) {
+        guard !running, !items.isEmpty else { return }
+        running = true
+        sent = 0; skipped = 0; kept = 0; failed = 0; total = items.count
+        status = "Sending \(items.count) picked photo\(items.count == 1 ? "" : "s")…"
+        task = Task {
+            await runPicked(items)
+            running = false
+            GateModel.shared.reload()
+            if sent > 0 {
+                await SyncEngine.shared.sync()
+                await GateModel.shared.refresh()
+            }
+        }
     }
 
     func stop() { task?.cancel() }
@@ -99,5 +119,108 @@ final class ForegroundUploader: ObservableObject {
         } catch {
             return .failed("\(name): \(error.localizedDescription)")
         }
+    }
+
+    private struct PickedFile: Transferable {
+        let url: URL
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .item) { received in
+                let dir = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("pick-\(UUID().uuidString.prefix(8))", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let dst = dir.appendingPathComponent(received.file.lastPathComponent)
+                try FileManager.default.copyItem(at: received.file, to: dst)
+                return Self(url: dst)
+            }
+        }
+    }
+
+    private func runPicked(_ items: [PhotosPickerItem]) async {
+        let batch = (id: UploadRequest.newBatch(), count: items.count)
+        let hasAuth = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
+        for item in items {
+            if Task.isCancelled { break }
+            switch await uploadPicked(item, batch: batch, hasAuth: hasAuth) {
+            case .sent: sent += 1
+            case .exists: skipped += 1
+            case .kept(let sha):
+                kept += 1
+                if let id = item.itemIdentifier {
+                    GateStore.update { Gate.keptBack(id, sha: sha, &$0) }
+                }
+            case .failed(let why): failed += 1; status = why
+            }
+            if failed == 0 {
+                status = "Sent \(sent), already there \(skipped)" + (kept > 0 ? ", kept back \(kept)" : "") + ", of \(total)."
+            }
+        }
+        if Task.isCancelled { status = "Stopped. Sent \(sent), already there \(skipped)." }
+    }
+
+    private func uploadPicked(_ item: PhotosPickerItem, batch: (id: String, count: Int), hasAuth: Bool) async -> Outcome {
+        // If full library access is already granted and we have a localIdentifier, reuse the exact PhotoKit
+        // upload path so Live Photos and asset metadata match 1-for-1 without duplicating files.
+        if hasAuth, let id = item.itemIdentifier,
+           let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
+            GateStore.update { Gate.pick([id], &$0) }
+            var anySent = false, anyKept: String? = nil
+            for r in PHAssetResource.assetResources(for: asset) where UploadRequest.wanted(r) {
+                switch await upload(asset, r, batch) {
+                case .sent: anySent = true
+                case .exists: break
+                case .kept(let sha): anyKept = sha
+                case .failed(let why): return .failed(why)
+                }
+            }
+            if let sha = anyKept { return .kept(sha) }
+            GateStore.update { Gate.sent(id, &$0) }
+            return anySent ? .sent : .exists
+        }
+
+        do {
+            guard let picked = try await item.loadTransferable(type: PickedFile.self) else {
+                return .failed("Could not read picked photo.")
+            }
+            defer { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
+            let sha = try FileHash.sha256(picked.url)
+            if Gate.refused(sha, GateStore.read()) { return .kept(sha) }
+            let fields = UploadRequest.Fields(
+                created: Self.exifDate(picked.url),
+                filename: picked.url.lastPathComponent,
+                localIdentifier: item.itemIdentifier ?? sha
+            )
+            let req = UploadRequest.make(fields, batch: batch, sha256: sha)
+            let (data, resp) = try await URLSession.shared.upload(for: req, fromFile: picked.url)
+            switch UploadRequest.answer(resp as? HTTPURLResponse) {
+            case .stored:
+                if let id = item.itemIdentifier { GateStore.update { Gate.sent(id, &$0) } }
+                return .sent
+            case .exists:
+                if let id = item.itemIdentifier { GateStore.update { Gate.sent(id, &$0) } }
+                return .exists
+            case .refused(let why): return why == "opted_out" ? .kept(sha) : .exists
+            case .failed(let code):
+                return .failed("\(picked.url.lastPathComponent): server said \(code) \(String(decoding: data.prefix(120), as: UTF8.self))")
+            }
+        } catch {
+            return .failed("Picked photo: \(error.localizedDescription)")
+        }
+    }
+
+    private static func exifDate(_ url: URL) -> Date? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let raw = (exif[kCGImagePropertyExifDateTimeOriginal] ?? exif[kCGImagePropertyExifDateTimeDigitized]) as? String
+        else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        if let tz = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String {
+            f.timeZone = TimeZone(identifier: "GMT" + tz) ?? .current
+        } else {
+            f.timeZone = .current
+        }
+        return f.date(from: raw)
     }
 }
