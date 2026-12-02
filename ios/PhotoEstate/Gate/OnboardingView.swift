@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Calm, plain-English Sharing & Privacy setup sheet: lets a member pick one of the four upload postures
 /// (starting with pure on-device Private by default, which needs zero Photo Library permission) and their
-/// default home scope (`Mine` vs `Everyone`). Auto-presented once to new non-sysadmin members, and always
-/// reachable from This Phone or Inbox.
+/// default home scope (`Mine` vs `Everyone`). Auto-presented once on a fresh install (never on an update,
+/// which preserves prior choices), and always reachable from the profile menu or Inbox.
 struct OnboardingView: View {
     static let doneKey = "gate.onboardingDone"
 
@@ -14,6 +14,16 @@ struct OnboardingView: View {
     @State private var defaultScope: String
     @State private var saving = false
 
+    /// Captured once at launch before `GateModel.refresh()` writes state, so a fresh install is cleanly
+    /// distinguished from an update over an existing install (which preserves what the user chose before).
+    private static let freshAtLaunch: Bool = {
+        guard !UserDefaults.standard.bool(forKey: doneKey) else { return false }
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined else { return false }
+        guard UserDefaults.standard.data(forKey: "gate.me") == nil else { return false }
+        let gate = GateStore.read()
+        return gate.member == nil && !gate.told
+    }()
+
     init() {
         let me = GateModel.shared.me
         _policy = State(initialValue: me?.policy ?? .manual)
@@ -21,9 +31,8 @@ struct OnboardingView: View {
     }
 
     static func shouldAutoPresent(me: GateModel.Me?) -> Bool {
-        guard let me, me.role != "sysadmin" else { return false }
-        guard !UserDefaults.standard.bool(forKey: doneKey) else { return false }
-        return PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
+        guard me != nil, freshAtLaunch else { return false }
+        return !UserDefaults.standard.bool(forKey: doneKey)
     }
 
     var body: some View {

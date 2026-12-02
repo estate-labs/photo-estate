@@ -31,7 +31,7 @@ struct ContentView: View {
         .tint(.sun)
         .environmentObject(router)
         .sheet(isPresented: $showOnboarding) { OnboardingView() }
-        .onChange(of: gate.me) { _, newMe in
+        .onChange(of: gate.me, initial: true) { _, newMe in
             if OnboardingView.shouldAutoPresent(me: newMe) { showOnboarding = true }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

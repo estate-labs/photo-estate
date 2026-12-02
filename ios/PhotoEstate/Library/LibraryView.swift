@@ -111,6 +111,13 @@ struct TopBar: View {
     @Binding var settings: Bool
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var downloads = Downloader.shared
+    @ObservedObject private var gate = GateModel.shared
+
+    private var initial: String? {
+        guard let raw = gate.me?.name.trimmingCharacters(in: .whitespacesAndNewlines),
+              let first = raw.first, first != "?" else { return nil }
+        return String(first).uppercased()
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -121,14 +128,30 @@ struct TopBar: View {
             HStack(spacing: 6) {
                 ViewMenu(model: model, width: 46, showScope: true)
                 Button { settings = true } label: {
-                    Image(systemName: !sync.online ? "wifi.slash" : sync.state == .syncing || downloads.running ? "arrow.down" : "iphone")
-                        .contentTransition(.symbolEffect(.replace))
-                        .foregroundStyle(sync.online ? Color.primary : Color.sun)
-                        .frame(width: 46, height: 44)
-                        .contentShape(Rectangle())
+                    Group {
+                        if !sync.online {
+                            Image(systemName: "wifi.slash")
+                                .foregroundStyle(Color.sun)
+                        } else if sync.state == .syncing || downloads.running {
+                            Image(systemName: "arrow.down")
+                                .foregroundStyle(Color.primary)
+                        } else if let initial {
+                            Text(initial)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                                .frame(width: 26, height: 26)
+                                .background(Color.primary.opacity(0.12), in: Circle())
+                        } else {
+                            Image(systemName: "person.crop.circle")
+                                .font(.body)
+                                .foregroundStyle(Color.primary)
+                        }
+                    }
+                    .frame(width: 46, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("On this iPhone")
+                .accessibilityLabel(gate.me.map { "\($0.name), account and settings" } ?? "Account and settings")
             }
             .padding(.horizontal, 2)
             .glassEffect(.regular.interactive(), in: .capsule)
