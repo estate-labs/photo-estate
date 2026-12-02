@@ -102,6 +102,13 @@ def _upright(frame: Any, side: int | None):
     return im
 
 
+def _first(container: Any, stream: Any):
+    """The first decodable frame without seeking (for containers like old .3gp whose seek fails)."""
+    for frame in container.decode(stream):
+        return frame
+    return None
+
+
 def _at(container: Any, stream: Any, t: float):
     """The first frame decoded after seeking to the key frame at or before t (None at the end of the file)."""
     container.seek(max(0, int(t * 1_000_000)), backward=True, any_frame=False)
@@ -134,11 +141,19 @@ def frames(path: str, every: float = EVERY, cap: int = CAP, side: int | None = N
 
 
 def poster(path: str, side: int | None = None):
-    """The still that stands for the video in the grid: about a second in, or the first frame of a shorter one."""
+    """The still that stands for the video in the grid: about a second in, or the first frame of a shorter one
+    (or when the container cannot seek, as with some old .3gp files)."""
     with _open(path) as c:
         v = _stream(c)
         t = POSTER_AT if _seconds(c, v) > 2 * POSTER_AT else 0.0
-        f = _at(c, v, t) or (_at(c, v, 0.0) if t else None)
+        f = None
+        try:
+            f = _at(c, v, t) or (_at(c, v, 0.0) if t else None)
+        except Exception:
+            pass
+        if f is None:
+            with _open(path) as c2:
+                f = _first(c2, _stream(c2))
         return _upright(f, side) if f is not None else None
 
 

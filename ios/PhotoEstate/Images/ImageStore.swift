@@ -63,18 +63,32 @@ final class ImageStore {
 
     // MARK: network
 
+    enum FetchOutcome { case ok, unavailable, offline }
+
+    private var serverUnavailable: Set<String> = []
+
     private var reachable: Bool {
         lock.lock(); defer { lock.unlock() }
         return Date() >= quietUntil
     }
 
+    private func isUnavailable(_ kind: ImageKind, _ sha: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return serverUnavailable.contains("\(kind.rawValue)/\(sha)")
+    }
+
     private func download(_ kind: ImageKind, _ sha: String) async -> Data? {
         guard reachable else { return nil }
-        let url = Server.baseURL.appendingPathComponent("\(kind.rawValue)/\(sha)")
+        let key = "\(kind.rawValue)/\(sha)"
+        let url = Server.baseURL.appendingPathComponent(key)
         do {
             let (data, resp) = try await session.data(from: url)
             Task { @MainActor in SyncEngine.shared.markOnline(true) }
-            guard (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
+                lock.lock(); serverUnavailable.insert(key); lock.unlock()
+                return nil
+            }
+            lock.lock(); serverUnavailable.remove(key); lock.unlock()
             return data
         } catch {
             if (error as? URLError)?.code != .cancelled {
@@ -87,7 +101,23 @@ final class ImageStore {
 
     /// Try the network again now (the app came to the front, or the user asked).
     func retryNetwork() {
-        lock.lock(); quietUntil = .distantPast; lock.unlock()
+        lock.lock()
+        quietUntil = .distantPast
+        serverUnavailable.removeAll()
+        lock.unlock()
+    }
+
+    /// Fetch for the background Downloader, distinguishing a server-side 404/500 (.unavailable) from an
+    /// unreachable server (.offline) so undecodable items never masquerade as offline.
+    func fetchStatus(_ kind: ImageKind, _ sha: String) async -> FetchOutcome {
+        let got: Bool
+        if kind == .thumb {
+            got = await thumbData(sha) != nil
+        } else {
+            got = await fetch(kind, sha, touch: false) != nil
+        }
+        if got { return .ok }
+        return isUnavailable(kind, sha) ? .unavailable : .offline
     }
 
     private static func decode(_ data: Data) async -> UIImage? {
