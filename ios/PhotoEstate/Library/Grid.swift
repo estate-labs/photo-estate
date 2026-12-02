@@ -85,6 +85,9 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
 
     private var data = GridData()
     private var rowHeight: CGFloat = 128
+    private var pendingGridId = -1
+    private var pendingRowHeight: CGFloat = 0
+    private var layoutGen = 0
     private var sections: [SectionLayout] = []
     private var width: CGFloat = 0
     private var topInset: CGFloat = 0
@@ -168,9 +171,8 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
         let wantH = accessory == nil ? 0 : accH
         let accChanged = abs(wantH - accessoryHeight) > 0.5
         if let accessory {
-            if let host = accessoryHost {
-                host.rootView = accessory
-            } else {
+            // Create the hosting controller once; SwiftUI observes model changes directly so animations never stutter.
+            if accessoryHost == nil {
                 let host = UIHostingController(rootView: accessory)
                 host.view.backgroundColor = .clear
                 host.safeAreaRegions = []
@@ -220,16 +222,38 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
     }
 
     func show(_ new: GridData, rowHeight h: CGFloat) {
-        guard new.id != data.id || h != rowHeight else { return }
+        guard new.id != pendingGridId || h != pendingRowHeight else { return }
+        pendingGridId = new.id
+        pendingRowHeight = h
         let reset = new.reset != data.reset
         let grew = !reset && h == rowHeight && new.grain == 0 && data.grain == 0 && new.tiles.count > data.tiles.count
         // Refreshed in place (a sync, or a new size): keep looking at the same photo.
         let anchor = reset || grew ? nil : topPhoto()
         let resized = h != rowHeight && new.id == data.id
+        guard width > 0 else { data = new; rowHeight = h; return }
+        layoutGen += 1
+        let gen = layoutGen
+        let W = width
+        if new.tiles.count > 2000 {
+            let tiles = new.tiles, grain = new.grain, runs = new.runs
+            Task.detached(priority: .userInitiated) {
+                let built = GridController.buildSections(tiles: tiles, grain: grain, runs: runs, width: W, rowHeight: h)
+                await MainActor.run { [weak self] in
+                    guard let self, self.layoutGen == gen else { return }
+                    self.apply(new, rowHeight: h, sections: built, reset: reset, resized: resized, anchor: anchor)
+                }
+            }
+        } else {
+            let built = GridController.buildSections(tiles: new.tiles, grain: new.grain, runs: new.runs, width: W, rowHeight: h)
+            apply(new, rowHeight: h, sections: built, reset: reset, resized: resized, anchor: anchor)
+        }
+    }
+
+    private func apply(_ new: GridData, rowHeight h: CGFloat, sections built: [SectionLayout],
+                       reset: Bool, resized: Bool, anchor: (sha: String, offset: CGFloat)?) {
         data = new
         rowHeight = h
-        guard width > 0 else { return }
-        layout()
+        sections = built
         if resized {
             UIView.transition(with: collection, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.collection.reloadData() }
         } else {
@@ -303,25 +327,31 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
     // MARK: layout
 
     private func layout() {
-        let gap = Estate.gap, W = width
-        let H = max(56, rowHeight)
+        sections = GridController.buildSections(tiles: data.tiles, grain: data.grain, runs: data.runs, width: width, rowHeight: rowHeight)
+    }
+
+    nonisolated private static func buildSections(tiles: [Tile], grain: Int, runs: [GridData.Run]?, width W: CGFloat, rowHeight rawH: CGFloat) -> [SectionLayout] {
+        let gap = Estate.gap
+        let H = max(56, rawH)
         var out: [SectionLayout] = []
-        let tiles = data.tiles
         let shape = { (i: Int) in CGFloat(min(max(tiles[i].ar, 0.5), 2.6)) }
         var i = 0, run = 0
         while i < tiles.count {
             // one section: the next of the list's own runs (an album's sections), or the photos sharing the
             // first `grain` characters of their time
-            var key = data.grain == 0 ? "" : String(tiles[i].when.prefix(data.grain))
+            var key = grain == 0 ? "" : String(tiles[i].when.prefix(grain))
             var j = i
             var cities: [Substring: Int] = [:]
-            if let runs = data.runs {
+            if let runs {
                 key = run < runs.count ? runs[run].title : ""
                 j = run + 1 < runs.count ? min(i + max(runs[run].count, 1), tiles.count) : tiles.count   // the last takes what is left
                 run += 1
             } else {
-                while j < tiles.count, data.grain == 0 || tiles[j].when.prefix(data.grain) == key {
-                    if data.grain > 0, let c = tiles[j].city?.split(separator: ",").first { cities[c, default: 0] += 1 }
+                while j < tiles.count, grain == 0 || tiles[j].when.prefix(grain) == key {
+                    if grain > 0, let city = tiles[j].city {
+                        let c = city.firstIndex(of: ",").map { city[..<$0] } ?? city[...]
+                        cities[c, default: 0] += 1
+                    }
                     j += 1
                 }
             }
@@ -356,7 +386,7 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
             out.append(SectionLayout(key: key, places: top, count: j - i, videos: tiles[i..<j].allSatisfy { $0.video }, rows: rows))
             i = j
         }
-        sections = out
+        return out
     }
 
     private func path(ofIndex index: Int) -> IndexPath? {
@@ -527,7 +557,12 @@ private final class HeadingView: UIView {
     /// True if anything changed.
     func show(_ t: String?, _ sub: String) -> Bool {
         guard t != title.text || sub != detail.text || isHidden != (t == nil) else { return false }
-        title.text = t
+        let hadTitle = !(title.text?.isEmpty ?? true) && t != nil && t != title.text
+        if hadTitle {
+            UIView.transition(with: title, duration: 0.14, options: .transitionCrossDissolve) { self.title.text = t }
+        } else {
+            title.text = t
+        }
         detail.text = sub
         isHidden = t == nil
         setNeedsLayout()

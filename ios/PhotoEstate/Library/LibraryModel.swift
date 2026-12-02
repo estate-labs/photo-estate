@@ -138,17 +138,34 @@ final class LibraryModel: ObservableObject {
             var q = query
             q.libScope = want
             q.sharer = nil
+            if q.isEmpty { title = libraryTitle(for: q) }
             query = q
         }
     }
 
     /// Switch the Library's multiplayer scope (`everyone`, `mine`, `private`) or contributor filter.
+    /// Updates the heading immediately so it transitions in sync with the scope pill.
     func setScope(_ scope: LibraryScope, sharer: Int? = nil) {
         scopePicked = true
         var q = query
         q.libScope = scope
         q.sharer = scope == .everyone ? sharer : nil
+        if q.isEmpty { title = libraryTitle(for: q) }
         query = q
+    }
+
+    private func libraryTitle(for q: Query) -> String {
+        let gate = GateModel.shared
+        if let sid = q.sharer, let m = gate.members.first(where: { $0.id == sid }) {
+            return "Shared by \(m.name)"
+        } else if q.libScope == .private {
+            return "Private to you"
+        } else if q.libScope == .mine {
+            return gate.me.map { "\($0.name)’s Library" } ?? "My Library"
+        } else if q.libScope == .everyone && gate.members.count > 1 {
+            return "Family Estate"
+        }
+        return "Library"
     }
 
     /// The order picked in the view menu.
@@ -279,6 +296,7 @@ final class LibraryModel: ObservableObject {
             if order == .best && !hasBest { order = scope != nil || q.stack != nil ? .old : .new }
             let old = order == .old
             let collapse = hideDups && q.stack == nil       // a stack's own photos are never behind one another
+            var needsTotal = false
             if q.similar != nil || !plan.text.isEmpty {
                 do {
                     let page = try await Remote.search(q, cursor: 0, dedupe: collapse)
@@ -318,7 +336,8 @@ final class LibraryModel: ObservableObject {
                 pending = mine.count
                 next = nil
                 matching = tiles.count
-                total = await Catalog.shared.count(plan) + LocalPhotos.shared.tiles(for: q).count
+                total = matching
+                needsTotal = collapse || hideShots
             }
             guard g == gen else { return }
             // The count on a tile says "there are more behind this one": not so when stacks are spread out.
@@ -336,13 +355,32 @@ final class LibraryModel: ObservableObject {
             else if scope != nil { grain = 10 }
             else if let a = q.from, let b = q.to, b - a <= 1 { grain = 10 }
             grid = GridData(tiles: tiles, grain: grain, id: grid.id + 1, reset: grid.reset + (reset ? 1 : 0))
-            if !isRanked && !flat {
-                years = LibraryModel.periods(tiles, 4)
-                months = LibraryModel.periods(tiles, 7)
-            }
-            remonth(reset: false)
             describe(q, plan, scope)
             loading = false
+            // Compute period cards and unhidden totals off the main actor so animations stay at 120fps.
+            let snapTiles = tiles
+            let wantPeriods = !isRanked && !flat
+            if wantPeriods || needsTotal {
+                let localTotal = needsTotal ? LocalPhotos.shared.tiles(for: q).count : 0
+                let planSnap = plan
+                async let computedPeriods: ([Period], [Period])? = wantPeriods
+                    ? Task.detached(priority: .userInitiated) { (LibraryModel.periods(snapTiles, 4), LibraryModel.periods(snapTiles, 7)) }.value
+                    : nil
+                async let rawTotal: Int? = needsTotal ? Catalog.shared.count(planSnap) : nil
+                let (p, ct) = await (computedPeriods, rawTotal)
+                guard g == gen else { return }
+                if let (ys, ms) = p {
+                    years = ys
+                    months = ms
+                    remonth(reset: false)
+                }
+                if let ct {
+                    total = ct + localTotal
+                    describe(q, plan, scope)
+                }
+            } else {
+                remonth(reset: false)
+            }
         }
     }
 
@@ -409,7 +447,7 @@ final class LibraryModel: ObservableObject {
     /// The photos grouped by year (`grain` 4) or month (7), in the list's order. The card's photo is a
     /// favourite if there is one, a landscape one if not; among those the best one, or the one nearest
     /// the middle of the stretch when the server has not said which photos are best.
-    static func periods(_ tiles: [Tile], _ grain: Int) -> [Period] {
+    nonisolated static func periods(_ tiles: [Tile], _ grain: Int) -> [Period] {
         var out: [Period] = []
         var i = 0
         while i < tiles.count {
@@ -417,7 +455,10 @@ final class LibraryModel: ObservableObject {
             var j = i
             var cities: [Substring: Int] = [:]
             while j < tiles.count, tiles[j].when.prefix(grain) == key {
-                if let c = tiles[j].city?.split(separator: ",").first { cities[c, default: 0] += 1 }
+                if let city = tiles[j].city {
+                    let c = city.firstIndex(of: ",").map { city[..<$0] } ?? city[...]
+                    cities[c, default: 0] += 1
+                }
                 j += 1
             }
             if key.count == grain {                          // undated photos have no year or month
@@ -479,18 +520,7 @@ final class LibraryModel: ObservableObject {
                                  : bits.joined(separator: " · ")
             parts = [n] + (q.fav && !bits.isEmpty ? ["favourites"] : []) + (q.videos && !bits.isEmpty ? ["videos"] : [])
         } else {
-            let gate = GateModel.shared
-            if let sid = q.sharer, let m = gate.members.first(where: { $0.id == sid }) {
-                title = "Shared by \(m.name)"
-            } else if q.libScope == .private {
-                title = "Private to you"
-            } else if q.libScope == .mine {
-                title = gate.me.map { "\($0.name)’s Library" } ?? "My Library"
-            } else if q.libScope == .everyone && gate.members.count > 1 {
-                title = "Family Estate"
-            } else {
-                title = "Library"
-            }
+            title = libraryTitle(for: q)
             parts = hidden > 0 ? ["\(LibraryModel.about(matching)) of \(LibraryModel.about(total)) photos", "\(LibraryModel.about(hidden)) hidden"]
                                : ["\(LibraryModel.about(matching)) photos"]
         }

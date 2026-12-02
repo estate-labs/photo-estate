@@ -273,14 +273,18 @@ enum Reader {
                 }
             case .mine:
                 if let mid = memberId {
-                    p.clauses.append(Clause(key: "scope", sql: "p.id IN (SELECT id FROM tags WHERE kind='sharer' AND name=?)", args: [String(mid)]))
+                    p.clauses.append(Clause(key: "scope",
+                        sql: "EXISTS (SELECT 1 FROM tags t WHERE t.kind='sharer' AND t.name=? AND t.id=p.id)",
+                        args: [String(mid)]))
                 }
             case .private:
                 p.clauses.append(Clause(key: "scope", sql: "p.priv IS NOT NULL", args: []))
             }
         }
         if let sharer = q.sharer {
-            p.clauses.append(Clause(key: "sharer", sql: "p.id IN (SELECT id FROM tags WHERE kind='sharer' AND name=?)", args: [String(sharer)]))
+            p.clauses.append(Clause(key: "sharer",
+                sql: "EXISTS (SELECT 1 FROM tags t WHERE t.kind='sharer' AND t.name=? AND t.id=p.id)",
+                args: [String(sharer)]))
         }
         for f in [Facet.country, .region, .city, .camera, .lens] where !q.picked(f).isEmpty {
             p.clauses.append(Clause(key: f.rawValue, sql: "p.\(f.rawValue) IN (\(marks(q.picked(f).count)))", args: q.picked(f)))

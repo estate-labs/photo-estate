@@ -201,7 +201,7 @@ struct ScopeBar: View {
                 let privOn = active == .private
                 Button {
                     Haptics.tick()
-                    model.setScope(privOn ? .mine : .private)
+                    withAnimation(.snappy(duration: 0.22)) { model.setScope(privOn ? .mine : .private) }
                 } label: {
                     Label("Private (\(gate.privateCount.formatted()))", systemImage: "lock.fill")
                         .font(.subheadline.weight(.medium))
@@ -221,7 +221,7 @@ struct ScopeBar: View {
         Button {
             guard !on else { return }
             Haptics.tick()
-            action()
+            withAnimation(.snappy(duration: 0.22)) { action() }
         } label: {
             Text(title)
                 .font(.subheadline.weight(.medium))
