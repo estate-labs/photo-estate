@@ -46,6 +46,107 @@ struct Jump: Equatable {
     var id = 0
 }
 
+/// Pre-fetches the first 120 tiles and decodes the top 36 thumbnails on a background thread starting at
+/// `PhotoEstateApp.init()` (t = 0 ms), overlapping all SQLite & WebP work with SwiftUI's initial view mount.
+enum LaunchHead {
+    struct Ready: Sendable {
+        let key: String
+        let tiles: [Tile]
+    }
+    private static let lock = NSLock()
+    private static var task: Task<Ready?, Never>?
+    private static var finished: Ready?
+
+    static func key(libScope: LibraryScope?, order: Order?, hideDups: Bool, hideShots: Bool) -> String {
+        "\(libScope?.rawValue ?? "")|\(order?.rawValue ?? "")|\(hideDups)|\(hideShots)"
+    }
+
+    static func start() {
+        let d = UserDefaults.standard
+        let scale = Scale.bar.first { $0.rawValue == d.string(forKey: "view.scale") } ?? .all
+        let order = d.string(forKey: "view.order").flatMap(Order.init(rawValue:))
+        guard !scale.isCards && order != .best else { return }
+        let hideDups = d.object(forKey: "view.hideDups") as? Bool ?? true
+        let hideShots = d.object(forKey: "view.hideShots") as? Bool ?? true
+        // Read cached member info directly from UserDefaults without touching MainActor.
+        var libScope: LibraryScope? = nil
+        var memberId: Int? = nil
+        let privCount = d.integer(forKey: "gate.privateCount")
+        let memberCount: Int = {
+            guard let data = d.data(forKey: "gate.members"),
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return 0 }
+            return arr.count
+        }()
+        if (memberCount > 1 || privCount > 0),
+           let data = d.data(forKey: "gate.me"),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            memberId = (obj["id"] as? NSNumber)?.intValue
+            let def = obj["defaultScope"] as? String ?? "everyone"
+            libScope = def == "mine" ? .mine : .everyone
+        }
+        let k = key(libScope: libScope, order: order, hideDups: hideDups, hideShots: hideShots)
+        var plan = Plan()
+        if let libScope {
+            switch libScope {
+            case .everyone:
+                if let mid = memberId {
+                    plan.clauses.append(Clause(key: "scope",
+                        sql: "p.priv IS NULL OR (p.sharers IS NOT NULL AND p.sharers != '[]' AND p.sharers != ?)",
+                        args: ["[\(mid)]"]))
+                } else {
+                    plan.clauses.append(Clause(key: "scope", sql: "p.priv IS NULL", args: []))
+                }
+            case .mine:
+                if let mid = memberId {
+                    plan.clauses.append(Clause(key: "scope",
+                        sql: "EXISTS (SELECT 1 FROM tags t WHERE t.kind='sharer' AND t.name=? AND t.id=p.id)",
+                        args: [String(mid)]))
+                }
+            case .private:
+                plan.clauses.append(Clause(key: "scope", sql: "p.priv IS NOT NULL", args: []))
+            }
+        }
+        let old = order == .old
+        let p = plan
+        let t = Task.detached(priority: .userInitiated) { () -> Ready? in
+            LaunchPerf.mark("launchHead.sql.start", onlyOnce: true)
+            var head = await Catalog.shared.tiles(p, oldFirst: old, hideDups: hideDups, hideShots: hideShots, limit: 120)
+            LaunchPerf.mark("launchHead.sql.done (\(head.count))", onlyOnce: true)
+            guard !head.isEmpty else { return nil }
+            if !hideDups { for i in head.indices where head[i].stack != 0 { head[i].stack = 0; head[i].stackLive = false } }
+            await ImageStore.shared.prewarm(Array(head.prefix(36).map(\.sha)))
+            let r = Ready(key: k, tiles: head)
+            lock.lock(); finished = r; lock.unlock()
+            LaunchPerf.mark("launchHead.ready (\(head.count))", onlyOnce: true)
+            return r
+        }
+        lock.lock(); task = t; lock.unlock()
+    }
+
+    /// Synchronous grab if already finished before `LibraryModel.init`!
+    static func takeReady(matching k: String) -> [Tile]? {
+        lock.lock(); defer { lock.unlock() }
+        guard let f = finished, f.key == k else { return nil }
+        finished = nil
+        task = nil
+        return f.tiles
+    }
+
+    /// Async grab if still running (completes in a few ms).
+    static func awaitReady(matching k: String) async -> [Tile]? {
+        lock.lock()
+        if let f = finished {
+            finished = nil; task = nil; lock.unlock()
+            return f.key == k ? f.tiles : nil
+        }
+        let t = task
+        task = nil
+        lock.unlock()
+        guard let r = await t?.value, r.key == k else { return nil }
+        return r.tiles
+    }
+}
+
 /// The Library tab's state: the question (`query`) and its answer (`grid`).
 ///
 /// Browsing, filters, names, places and dates are answered from the phone's catalog, online or not.
@@ -120,10 +221,68 @@ final class LibraryModel: ObservableObject {
     /// The Library remembers the order chosen for it, like the other view options. Search does not: what is
     /// asked for there has its own natural order (a trip from its start, a stack best first).
     private let remembersOrder: Bool
+    private var scopePicked = false
 
     init(remembersOrder: Bool = false) {
         self.remembersOrder = remembersOrder
-        if remembersOrder { query.order = UserDefaults.standard.string(forKey: "view.order").flatMap(Order.init(rawValue:)) }
+        if remembersOrder {
+            query.order = UserDefaults.standard.string(forKey: "view.order").flatMap(Order.init(rawValue:))
+            let gate = GateModel.shared
+            if gate.members.count > 1 || gate.privateCount > 0, let me = gate.me {
+                query.libScope = me.defaultScope == "mine" ? .mine : .everyone
+                title = libraryTitle(for: query)
+            }
+            // If LaunchHead already finished during app startup, populate the grid synchronously BEFORE first layout!
+            let k = LaunchHead.key(libScope: query.libScope, order: query.order, hideDups: hideDups, hideShots: hideShots)
+            if let ready = LaunchHead.takeReady(matching: k) {
+                grid = GridData(tiles: ready, grain: 7, id: 1, reset: 0)
+                matching = ready.count
+                total = ready.count
+                loading = false
+                LaunchPerf.mark("libraryModel.init.syncHit (\(ready.count))", onlyOnce: true)
+            }
+        }
+    }
+
+    /// Apply the member's server default scope (`mine` for non-stewards, `everyone` for stewards)
+    /// once multiplayer membership is known, without overriding a scope the member already picked.
+    func syncDefaultScope() {
+        guard remembersOrder, !scopePicked else { return }
+        let gate = GateModel.shared
+        guard gate.members.count > 1 || gate.privateCount > 0, let me = gate.me else { return }
+        let want: LibraryScope = me.defaultScope == "mine" ? .mine : .everyone
+        if query.libScope != want {
+            var q = query
+            q.libScope = want
+            q.sharer = nil
+            if q.isEmpty { title = libraryTitle(for: q) }
+            query = q
+        }
+    }
+
+    /// Switch the Library's multiplayer scope (`everyone`, `mine`, `private`) or contributor filter.
+    /// Updates the heading immediately so it transitions in sync with the scope pill.
+    func setScope(_ scope: LibraryScope, sharer: Int? = nil) {
+        scopePicked = true
+        var q = query
+        q.libScope = scope
+        q.sharer = scope == .everyone ? sharer : nil
+        if q.isEmpty { title = libraryTitle(for: q) }
+        query = q
+    }
+
+    private func libraryTitle(for q: Query) -> String {
+        let gate = GateModel.shared
+        if let sid = q.sharer, let m = gate.members.first(where: { $0.id == sid }) {
+            return "Shared by \(m.name)"
+        } else if q.libScope == .private {
+            return "Private to you"
+        } else if q.libScope == .mine {
+            return gate.me.map { "\($0.name)’s Library" } ?? "My Library"
+        } else if q.libScope == .everyone && gate.members.count > 1 {
+            return "Family Estate"
+        }
+        return "Library"
     }
 
     /// The order picked in the view menu.
@@ -225,24 +384,46 @@ final class LibraryModel: ObservableObject {
 
     // MARK: answering it
 
+    private var started = false
+
+    func ensureLoaded() {
+        // If LaunchHead finished between Router.init (~60ms) and LibraryView.onAppear (~110ms), adopt it synchronously
+        // so GridView paints crisp photos on its very first layout pass with zero empty frame.
+        if remembersOrder && grid.tiles.isEmpty {
+            let k = LaunchHead.key(libScope: query.libScope, order: query.order, hideDups: hideDups, hideShots: hideShots)
+            if let ready = LaunchHead.takeReady(matching: k) {
+                grid = GridData(tiles: ready, grain: 7, id: grid.id + 1, reset: grid.reset)
+                matching = ready.count
+                total = ready.count
+                loading = false
+                LaunchPerf.mark("ensureLoaded.syncHit (\(ready.count))", onlyOnce: true)
+            }
+        }
+        if !started { reload(reset: false) }
+    }
+
     func catalogChanged() { reload(reset: false) }
 
     func reload(reset: Bool) {
+        started = true
         gen += 1
         let g = gen
         loading = true
         next = nil                                 // the old list's place: no page is fetched from it while this loads
         Task {
             let rev = SyncEngine.shared.revision
+            let q = query
             if vocabRevision != rev {
-                vocab = await Catalog.shared.vocab()
-                trips = await Catalog.shared.trips()
-                hasBest = await Catalog.shared.hasBest()
-                vocabRevision = rev
+                if q.order == .best { hasBest = await Catalog.shared.hasBest() }
+                if !q.text.isEmpty {
+                    vocab = await Catalog.shared.vocab()
+                    trips = await Catalog.shared.trips()
+                    hasBest = await Catalog.shared.hasBest()
+                    vocabRevision = rev
+                }
             }
             guard g == gen else { return }
-            let q = query
-            var plan = Reader.plan(q, vocab)
+            var plan = Reader.plan(q, vocab, memberId: GateModel.shared.me?.id)
             var tiles: [Tile] = []
             var note: String?
             var isRanked = false
@@ -254,6 +435,12 @@ final class LibraryModel: ObservableObject {
             if order == .best && !hasBest { order = scope != nil || q.stack != nil ? .old : .new }
             let old = order == .old
             let collapse = hideDups && q.stack == nil       // a stack's own photos are never behind one another
+            var grain = 7
+            let flat = order == .best && !q.isEmpty      // not in time order: no months or days to head
+            if scope != nil { grain = 10 }
+            else if let a = q.from, let b = q.to, b - a <= 1 { grain = 10 }
+            var needsTotal = false
+            var didHead = false
             if q.similar != nil || !plan.text.isEmpty {
                 do {
                     let page = try await Remote.search(q, cursor: 0, dedupe: collapse)
@@ -284,8 +471,56 @@ final class LibraryModel: ObservableObject {
                     total = matching
                 }
             } else {
-                tiles = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots)
                 let mine = LocalPhotos.shared.tiles(for: q, hideShots: hideShots)        // on this iPhone, not yet on the server
+                // Stage 1 (instant first paint): reuse `LaunchHead` if running from t=0ms, else pull only
+                // the first 120 rows off the `photos_when` index and batch-decode the top 36 thumbnails.
+                // Skip Stage 1 on in-place refreshes (`!reset && !grid.tiles.isEmpty`) so an already-populated
+                // 82k-tile grid never briefly shrinks to 120 tiles when `LocalPhotos` or `SyncEngine` refreshes.
+                let bigEnoughForHead = q.sharer == nil || (GateModel.shared.members.first(where: { $0.id == q.sharer })?.count ?? 0) > 500
+                let wantsHead = (grid.tiles.isEmpty || reset) && !scale.isCards && order != .best && bigEnoughForHead
+                if wantsHead {
+                    let k = LaunchHead.key(libScope: q.libScope, order: q.order, hideDups: hideDups, hideShots: hideShots)
+                    var head: [Tile]
+                    if q.isEmpty && q.sharer == nil, let pre = await LaunchHead.awaitReady(matching: k) {
+                        head = pre
+                    } else if !reset && !grid.tiles.isEmpty {
+                        head = []
+                        didHead = true
+                    } else {
+                        LaunchPerf.mark("reload.head.sql.start", onlyOnce: true)
+                        head = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots, limit: 120)
+                        LaunchPerf.mark("reload.head.sql.done (\(head.count))", onlyOnce: true)
+                        if !head.isEmpty {
+                            await ImageStore.shared.prewarm(Array(head.prefix(36).map(\.sha)))
+                        }
+                    }
+                    head = mergeByTime(head, mine, oldFirst: old)
+                    if head.count > 120 { head = Array(head.prefix(120)) }
+                    if !collapse { for i in head.indices where head[i].stack != 0 { head[i].stack = 0; head[i].stackLive = false } }
+                    guard g == gen else { return }
+                    if !head.isEmpty {
+                        self.plan = plan
+                        ranked = false
+                        self.order = order
+                        let said = order == usual
+                        orderNote = said ? nil : order == .old ? "oldest first" : "newest first"
+                        notice = nil
+                        self.pending = mine.count
+                        grid = GridData(tiles: head, grain: grain, id: grid.id + 1, reset: grid.reset + (reset ? 1 : 0))
+                        LaunchPerf.mark("reload.head.published (\(head.count))", onlyOnce: true)
+                        matching = head.count
+                        total = head.count
+                        describe(q, plan, scope)
+                        loading = false
+                        didHead = true
+                    }
+                } else if !reset && !grid.tiles.isEmpty && grid.tiles.count <= 120 {
+                    didHead = true
+                }
+                // Stage 2: fetch the full list seamlessly behind the already-painted first screen.
+                LaunchPerf.mark("reload.full.sql.start", onlyOnce: true)
+                tiles = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots)
+                LaunchPerf.mark("reload.full.sql.done (\(tiles.count))", onlyOnce: true)
                 tiles = mergeByTime(tiles, mine, oldFirst: old)
                 // Best first is per view: in the whole library it is the best of each month, the months in order as
                 // ever; in anything asked for (a person, a trip, a year, a stack) it is the best of all of it.
@@ -293,7 +528,8 @@ final class LibraryModel: ObservableObject {
                 pending = mine.count
                 next = nil
                 matching = tiles.count
-                total = await Catalog.shared.count(plan) + LocalPhotos.shared.tiles(for: q).count
+                total = matching
+                needsTotal = collapse || hideShots
             }
             guard g == gen else { return }
             // The count on a tile says "there are more behind this one": not so when stacks are spread out.
@@ -305,19 +541,43 @@ final class LibraryModel: ObservableObject {
             orderNote = said ? nil : order == .best ? (q.isEmpty ? "best first in each month" : "best first") : order == .old ? "oldest first" : "newest first"
             notice = note
             self.pending = pending
-            var grain = 7
-            let flat = order == .best && !q.isEmpty      // not in time order: no months or days to head
             if isRanked || flat { grain = 0 }
-            else if scope != nil { grain = 10 }
-            else if let a = q.from, let b = q.to, b - a <= 1 { grain = 10 }
-            grid = GridData(tiles: tiles, grain: grain, id: grid.id + 1, reset: grid.reset + (reset ? 1 : 0))
-            if !isRanked && !flat {
-                years = LibraryModel.periods(tiles, 4)
-                months = LibraryModel.periods(tiles, 7)
-            }
-            remonth(reset: false)
+            grid = GridData(tiles: tiles, grain: grain, id: grid.id + 1, reset: grid.reset + (reset && !didHead ? 1 : 0))
             describe(q, plan, scope)
             loading = false
+            // Compute period cards, unhidden totals, and search vocab off the main actor so animations stay at 120fps.
+            let snapTiles = tiles
+            let wantPeriods = !isRanked && !flat
+            if wantPeriods || needsTotal || vocabRevision != rev {
+                let localTotal = needsTotal ? LocalPhotos.shared.tiles(for: q).count : 0
+                let planSnap = plan
+                let needVocab = vocabRevision != rev
+                async let computedPeriods: ([Period], [Period])? = wantPeriods
+                    ? Task.detached(priority: .userInitiated) { (LibraryModel.periods(snapTiles, 4), LibraryModel.periods(snapTiles, 7)) }.value
+                    : nil
+                async let rawTotal: Int? = needsTotal ? Catalog.shared.count(planSnap) : nil
+                async let loadedVocab: (Vocab, [Trip], Bool)? = needVocab
+                    ? (await Catalog.shared.vocab(), await Catalog.shared.trips(), await Catalog.shared.hasBest()) : nil
+                let (p, ct, vt) = await (computedPeriods, rawTotal, loadedVocab)
+                guard g == gen else { return }
+                if let (v, tr, hb) = vt {
+                    vocab = v
+                    trips = tr
+                    hasBest = hb
+                    vocabRevision = rev
+                }
+                if let (ys, ms) = p {
+                    years = ys
+                    months = ms
+                    remonth(reset: false)
+                }
+                if let ct {
+                    total = ct + localTotal
+                    describe(q, plan, scope)
+                }
+            } else {
+                remonth(reset: false)
+            }
         }
     }
 
@@ -384,7 +644,7 @@ final class LibraryModel: ObservableObject {
     /// The photos grouped by year (`grain` 4) or month (7), in the list's order. The card's photo is a
     /// favourite if there is one, a landscape one if not; among those the best one, or the one nearest
     /// the middle of the stretch when the server has not said which photos are best.
-    static func periods(_ tiles: [Tile], _ grain: Int) -> [Period] {
+    nonisolated static func periods(_ tiles: [Tile], _ grain: Int) -> [Period] {
         var out: [Period] = []
         var i = 0
         while i < tiles.count {
@@ -392,7 +652,10 @@ final class LibraryModel: ObservableObject {
             var j = i
             var cities: [Substring: Int] = [:]
             while j < tiles.count, tiles[j].when.prefix(grain) == key {
-                if let c = tiles[j].city?.split(separator: ",").first { cities[c, default: 0] += 1 }
+                if let city = tiles[j].city {
+                    let c = city.firstIndex(of: ",").map { city[..<$0] } ?? city[...]
+                    cities[c, default: 0] += 1
+                }
                 j += 1
             }
             if key.count == grain {                          // undated photos have no year or month
@@ -454,7 +717,7 @@ final class LibraryModel: ObservableObject {
                                  : bits.joined(separator: " · ")
             parts = [n] + (q.fav && !bits.isEmpty ? ["favourites"] : []) + (q.videos && !bits.isEmpty ? ["videos"] : [])
         } else {
-            title = "Library"
+            title = libraryTitle(for: q)
             parts = hidden > 0 ? ["\(LibraryModel.about(matching)) of \(LibraryModel.about(total)) photos", "\(LibraryModel.about(hidden)) hidden"]
                                : ["\(LibraryModel.about(matching)) photos"]
         }
@@ -478,6 +741,11 @@ final class Router: ObservableObject {
     let library = LibraryModel(remembersOrder: true)
     let albums = AlbumsModel()
     let search = LibraryModel()
+
+    init() {
+        LaunchPerf.mark("router.init")
+        library.ensureLoaded()      // overlap first-screen SQLite head + thumbnail prewarm with initial view mount
+    }
 
     func find(_ q: Query) {
         search.go(q)

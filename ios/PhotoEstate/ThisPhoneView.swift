@@ -6,6 +6,7 @@ struct ThisPhoneView: View {
     @ObservedObject var library: LibraryModel       // for what the Library is showing: said here, not above the photos
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var downloads = Downloader.shared
+    @ObservedObject private var gate = GateModel.shared
     @Environment(\.dismiss) private var dismiss
     @State private var usage = ImageStore.Usage()
     @State private var confirmClear = false
@@ -39,6 +40,15 @@ struct ThisPhoneView: View {
                 }
 
                 Section {
+                    if gate.members.count > 1, let me = gate.me {
+                        Picker("Opens to", selection: Binding(
+                            get: { me.defaultScope },
+                            set: { v in Task { await gate.setDefaultScope(v) } }
+                        )) {
+                            Text("Mine").tag("mine")
+                            Text("Everyone").tag("everyone")
+                        }
+                    }
                     ForEach(library.facts, id: \.label) { LabeledContent($0.label, value: $0.value) }
                 } header: { Text("Library") } footer: {
                     if library.facts.contains(where: { $0.label.hasPrefix("Hidden") }) {

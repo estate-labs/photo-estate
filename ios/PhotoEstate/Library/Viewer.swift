@@ -27,8 +27,10 @@ struct ViewerScreen: View {
     @State private var note: String?          // why a favourite (or a video's file) could not be had
     @State private var playback = Playback()  // the video that is up, for its controls; not observed here, only by them
     @State private var priv: PrivateLine?     // whether the photo is private to this member, or theirs to withdraw (Private.swift)
+    @State private var privBusy = false
     @State private var stories: [Story] = []  // stories told about this photo (StoriesSheet & InfoView share it)
     @State private var showingStories = false
+    @ObservedObject private var gate = GateModel.shared
 
     private var isFav: Bool { favs[tile.sha] ?? tile.fav }
 
@@ -103,16 +105,23 @@ struct ViewerScreen: View {
             Spacer()
             VStack(spacing: 3) {
                 Text(Dates.long(tile.when)).font(.title(17))
-                Text([Dates.clock(tile.when), tile.city?.split(separator: ",").first.map(String.init) ?? "", tile.isLocal ? "Not yet on the server" : "", sync.online ? "" : "Offline"]
+                Text([Dates.clock(tile.when), tile.city?.split(separator: ",").first.map(String.init) ?? "", sharerCaption, tile.isLocal ? "Not yet on the server" : "", sync.online ? "" : "Offline"]
                         .filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.caption).opacity(0.75)
                 if let note { Text(note).font(.caption.weight(.medium)).foregroundStyle(Color.sunLit) }
-                if priv?.isPrivate == true {
-                    Label("Private to you", systemImage: "lock.fill")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(.black.opacity(0.35), in: Capsule())
-                        .padding(.top, 3)
+                if let p = priv, p.isPrivate || p.sharer {
+                    Button { togglePrivate() } label: {
+                        Label(p.isPrivate ? "Private to you · Release" : "Shared · Make private",
+                              systemImage: p.isPrivate ? "lock.fill" : "person.2")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(p.isPrivate ? Color.sunLit : Color.white)
+                            .padding(.horizontal, 9).padding(.vertical, 3.5)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(privBusy)
+                    .padding(.top, 3)
+                    .accessibilityLabel(p.isPrivate ? "Private to you. Release to family" : "Shared with family. Make private")
                 }
                 if !stories.isEmpty {
                     Button { Haptics.tick(); showingStories = true } label: {
@@ -250,6 +259,36 @@ struct ViewerScreen: View {
                 if tile.sha == sha {
                     note = (error as? APIError)?.notAllowed == true ? "Favourites can’t be changed from this account"
                          : error is URLError ? "Favourites need your server, which isn’t reachable" : "Couldn’t save the favourite"
+                }
+            }
+        }
+    }
+
+    private var sharerCaption: String {
+        guard gate.members.count > 1, let ids = photo?.sharers, !ids.isEmpty else { return "" }
+        let names = ids.compactMap { id in gate.members.first(where: { $0.id == id })?.name }
+        guard !names.isEmpty else { return "" }
+        return "Shared by " + names.joined(separator: " & ")
+    }
+
+    private func togglePrivate() {
+        guard let p = priv, !privBusy else { return }
+        let sha = tile.sha, makePrivate = !p.isPrivate
+        privBusy = true
+        note = nil
+        Haptics.tap()
+        Task {
+            defer { privBusy = false }
+            do {
+                let updated = try await PrivateLine.change(sha, makePrivate)
+                if tile.sha == sha {
+                    priv = updated
+                    note = makePrivate ? "Private to you now" : "Shared with family again"
+                }
+                Task { await SyncEngine.shared.sync(); await gate.refresh() }
+            } catch {
+                if tile.sha == sha {
+                    note = (error as? APIError)?.description ?? "Your server isn’t reachable"
                 }
             }
         }

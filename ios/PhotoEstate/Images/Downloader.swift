@@ -101,28 +101,51 @@ final class Downloader: ObservableObject {
 
         status = "Downloading…"
         store.retryNetwork()
-        var ok = await fetch(thumbsTodo, lanes: 6, each: { await store.thumbData($0) != nil }, done: { self.thumbsHave += $0 })
-        if ok { ok = await fetch(fullTodo, lanes: 3, each: { await store.fetch(.preview, $0, touch: false) != nil }, done: { self.fullHave += $0 }) }
+        let tRes = await fetch(thumbsTodo, lanes: 6, each: { await store.fetchStatus(.thumb, $0) }, done: { self.thumbsHave += $0 })
+        var reached = tRes.reached
+        var skipped = tRes.skipped
+        if reached {
+            let fRes = await fetch(fullTodo, lanes: 3, each: { await store.fetchStatus(.preview, $0) }, done: { self.fullHave += $0 })
+            reached = fRes.reached
+            skipped += fRes.skipped
+        }
         if Task.isCancelled { return }
-        status = ok ? "Everything is on this iPhone." : "Can't reach the server: will carry on later."
+        if !reached {
+            status = "Can't reach the server: will carry on later."
+        } else if skipped > 0 {
+            status = "\(skipped.formatted()) \(skipped == 1 ? "item" : "items") unavailable on the server."
+        } else {
+            status = "Everything is on this iPhone."
+        }
     }
 
-    /// Fetch each item, `lanes` at a time. Gives up (false) after a run of failures: the server is away.
-    private func fetch(_ items: [String], lanes: Int, each: @escaping (String) async -> Bool, done: @escaping (Int) -> Void) async -> Bool {
-        var next = 0, failures = 0, pending = 0
-        return await withTaskGroup(of: Bool.self) { group in
+    /// Fetch each item, `lanes` at a time. Gives up (reached: false) only after a run of offline/network failures;
+    /// items the server answered non-200 for (.unavailable) are skipped without flagging the server unreachable.
+    private func fetch(_ items: [String], lanes: Int, each: @escaping (String) async -> ImageStore.FetchOutcome,
+                       done: @escaping (Int) -> Void) async -> (reached: Bool, skipped: Int) {
+        var next = 0, failures = 0, skipped = 0, pending = 0
+        return await withTaskGroup(of: ImageStore.FetchOutcome.self) { group in
             func add() { if next < items.count { let s = items[next]; next += 1; group.addTask { await each(s) } } }
             for _ in 0..<lanes { add() }
-            for await ok in group {
-                if Task.isCancelled { group.cancelAll(); return false }
-                if ok { failures = 0; pending += 1 } else { failures += 1 }
+            for await outcome in group {
+                if Task.isCancelled { group.cancelAll(); return (false, skipped) }
+                switch outcome {
+                case .ok:
+                    failures = 0
+                    pending += 1
+                case .unavailable:
+                    failures = 0
+                    skipped += 1
+                case .offline:
+                    failures += 1
+                }
                 if pending >= 25 || next >= items.count { done(pending); pending = 0 }
-                if failures >= 12 { group.cancelAll(); done(pending); return false }
-                if !ok { try? await Task.sleep(for: .milliseconds(400)) }
+                if failures >= 12 { group.cancelAll(); done(pending); return (false, skipped) }
+                if outcome == .offline { try? await Task.sleep(for: .milliseconds(400)) }
                 add()
             }
             done(pending)
-            return true
+            return (true, skipped)
         }
     }
 }

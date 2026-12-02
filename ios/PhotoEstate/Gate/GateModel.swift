@@ -9,12 +9,13 @@ import Vision
 final class GateModel: ObservableObject {
     static let shared = GateModel()
 
-    struct Me: Equatable {
+    struct Me: Equatable, Codable {
         var id: Int?
         var name: String
         var role: String
         var policy: UploadPolicy
         var joined: Date?
+        var defaultScope: String = "everyone"
 
         var policyText: String {
             switch policy {
@@ -23,6 +24,13 @@ final class GateModel: ObservableObject {
             case .review_flagged: "Looks over what may be private; the rest is shared"
             }
         }
+    }
+
+    struct MemberSummary: Identifiable, Equatable, Codable {
+        var id: Int
+        var name: String
+        var role: String
+        var count: Int
     }
 
     /// An item of the member's inbox on the mini (member_inbox.py).
@@ -61,7 +69,15 @@ final class GateModel: ObservableObject {
     }
 
     @Published private(set) var state = GateStore.read()
-    @Published private(set) var me: Me?
+    @Published private(set) var me: Me? = GateModel.loadCachedMe() {
+        didSet {
+            if let me, let data = try? JSONEncoder().encode(me) {
+                UserDefaults.standard.set(data, forKey: "gate.me")
+            }
+        }
+    }
+    @Published private(set) var members: [MemberSummary] = GateModel.loadCachedMembers()
+    @Published private(set) var privateCount = UserDefaults.standard.integer(forKey: "gate.privateCount")
     @Published private(set) var items: [Item] = []
     @Published private(set) var chunks: [Chunk] = []
     @Published private(set) var working: String?
@@ -81,6 +97,7 @@ final class GateModel: ObservableObject {
         refreshing = true
         defer { refreshing = false }
         await readMe()
+        await readInfo()
         reload()
         if gated { await tellServer(read: true) }
         if let j = try? await API.get("api/inbox") {
@@ -100,14 +117,52 @@ final class GateModel: ObservableObject {
         do {
             let j = try await API.get("api/me")
             let policy = UploadPolicy(rawValue: j["upload_policy"] as? String ?? "") ?? .review
-            let m = Me(id: (j["id"] as? NSNumber)?.intValue, name: j["name"] as? String ?? "?", role: j["role"] as? String ?? "member",
-                       policy: policy, joined: (j["joined_at"] as? String).flatMap(Self.iso))
+            let role = j["role"] as? String ?? "member"
+            let defScope = j["default_scope"] as? String ?? (role == "sysadmin" ? "everyone" : "mine")
+            let m = Me(id: (j["id"] as? NSNumber)?.intValue, name: j["name"] as? String ?? "?", role: role,
+                       policy: policy, joined: (j["joined_at"] as? String).flatMap(Self.iso), defaultScope: defScope)
             me = m
             GateStore.update { Gate.me(member: m.id, name: m.name, policy: m.policy, joined: m.joined, &$0) }
         } catch let e as APIError where e.code == 404 {
             // A server from before members: everything is shared, as it always was.
             GateStore.update { Gate.me(member: nil, name: "", policy: .everything, joined: nil, &$0) }
         } catch {}
+    }
+
+    private func readInfo() async {
+        guard let j = try? await API.get("api/info") else { return }
+        privateCount = (j["private_count"] as? NSNumber)?.intValue ?? 0
+        UserDefaults.standard.set(privateCount, forKey: "gate.privateCount")
+        members = (j["members"] as? [[String: Any]] ?? []).compactMap { r in
+            guard let id = (r["id"] as? NSNumber)?.intValue else { return nil }
+            return MemberSummary(id: id, name: r["name"] as? String ?? "?", role: r["role"] as? String ?? "member",
+                                 count: (r["n"] as? NSNumber)?.intValue ?? (r["count"] as? NSNumber)?.intValue ?? 0)
+        }
+        if let data = try? JSONEncoder().encode(members) {
+            UserDefaults.standard.set(data, forKey: "gate.members")
+        }
+    }
+
+    private static func loadCachedMe() -> Me? {
+        guard let data = UserDefaults.standard.data(forKey: "gate.me"),
+              let m = try? JSONDecoder().decode(Me.self, from: data) else { return nil }
+        return m
+    }
+
+    private static func loadCachedMembers() -> [MemberSummary] {
+        guard let data = UserDefaults.standard.data(forKey: "gate.members"),
+              let list = try? JSONDecoder().decode([MemberSummary].self, from: data) else { return [] }
+        return list
+    }
+
+    func setDefaultScope(_ scope: String) async {
+        guard scope == "mine" || scope == "everyone" else { return }
+        if var m = me { m.defaultScope = scope; me = m }
+        if let j = try? await API.post("api/me", ["default_scope": scope]),
+           let s = j["default_scope"] as? String, var m = me {
+            m.defaultScope = s
+            me = m
+        }
     }
 
     // MARK: batches
@@ -136,6 +191,7 @@ final class GateModel: ObservableObject {
             Gate.gather(present, flagged: flagged, title: name, &s)
         }
         reload()
+        LocalPhotos.shared.refresh()
         if !state.approved.isEmpty { ForegroundUploader.shared.send(state.approved) }
     }
 
@@ -159,6 +215,7 @@ final class GateModel: ObservableObject {
             Gate.apply(batch.id, hashes: hashes, &s)
         }
         reload()
+        LocalPhotos.shared.refresh()
         await tellServer()
         if let left = state.batches.first(where: { $0.id == batch.id }) {   // marked, and no hash of theirs (Gate.apply)
             let n = left.assets.count
@@ -171,6 +228,7 @@ final class GateModel: ObservableObject {
     func shareAfterAll(_ asset: String) async {
         GateStore.update { Gate.shareAfterAll(asset, &$0) }
         reload()
+        LocalPhotos.shared.refresh()
         await tellServer()
         ForegroundUploader.shared.send(state.approved)
     }
@@ -248,6 +306,7 @@ final class GateModel: ObservableObject {
     func skip(_ c: Chunk) {
         GateStore.update { if !$0.skipped.contains(c.id) { $0.skipped.append(c.id) } }
         reload()
+        LocalPhotos.shared.refresh()
         chunks.removeAll { $0.id == c.id }
     }
 

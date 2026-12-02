@@ -91,7 +91,8 @@ final class LocalPhotos: NSObject, ObservableObject, PHPhotoLibraryChangeObserve
             knownRevision = rev
         }
         guard let known else { return }
-        let found = await Task.detached(priority: .utility) { LocalPhotos.unmatched(known) }.value
+        let gate = GateStore.read()
+        let found = await Task.detached(priority: .utility) { LocalPhotos.unmatched(known, gate: gate) }.value
         assets = Dictionary(found.map { ($0.localIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
         screenshots = Set(found.filter { $0.mediaSubtypes.contains(.photoScreenshot) }.map { LocalPhotos.prefix + $0.localIdentifier })
         let tiles = found.map(LocalPhotos.tile)
@@ -213,7 +214,9 @@ final class LocalPhotos: NSObject, ObservableObject, PHPhotoLibraryChangeObserve
     }
 
     /// The photos (and videos, once the catalog has any) in the library that the catalog has no row for, newest first.
-    nonisolated private static func unmatched(_ known: Known) -> [PHAsset] {
+    /// Excludes any photo the phone gate keeps back, holds in a review batch, has queued as a candidate, or whose
+    /// year chunk was skipped (PhoneGate.tla: KeptBackNotShownAsPending).
+    nonisolated private static func unmatched(_ known: Known, gate: GateState) -> [PHAsset] {
         let opts = PHFetchOptions()
         opts.predicate = known.videos
             ? NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
@@ -227,6 +230,8 @@ final class LocalPhotos: NSObject, ObservableObject, PHPhotoLibraryChangeObserve
         var out: [PHAsset] = []
         all.enumerateObjects { a, _, _ in
             guard let d = a.creationDate else { return }
+            let chunk = Gate.chunk(of: d, joined: gate.joined)
+            if Gate.localExcluded(a.localIdentifier, gate, year: chunk) { return }
             let s = Int(d.timeIntervalSince1970.rounded(.down))
             if known.utc.contains(s) || known.utc.contains(s - 1) || known.utc.contains(s + 1) { return }
             if known.wall.contains(wall.string(from: d)) { return }
@@ -260,9 +265,12 @@ final class LocalPhotos: NSObject, ObservableObject, PHPhotoLibraryChangeObserve
     // MARK: what the rest of the app asks
 
     /// The pending tiles a question allows: only for browsing by time, favourites and dates (people,
-    /// places and the rest are known only once the server has the photo).
+    /// places and the rest are known only once the server has the photo), and never in Everyone,
+    /// Private, or another contributor's view (only in Mine or single-owner mode).
     func tiles(for q: Query, hideShots: Bool = false) -> [Tile] {
-        guard show, allowed, q.text.isEmpty, q.similar == nil, q.event == nil, q.stack == nil, !q.picks.values.contains(where: { !$0.isEmpty }) else { return [] }
+        guard show, allowed, q.text.isEmpty, q.similar == nil, q.event == nil, q.stack == nil,
+              q.sharer == nil, q.libScope == nil || q.libScope == .mine,
+              !q.picks.values.contains(where: { !$0.isEmpty }) else { return [] }
         return pending.filter { t in
             if q.fav && !t.fav { return false }
             if q.videos && !t.video { return false }

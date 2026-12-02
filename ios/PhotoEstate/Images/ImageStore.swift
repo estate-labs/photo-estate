@@ -47,6 +47,7 @@ final class ImageStore {
     }()
 
     private init() {
+        LaunchPerf.mark("imagestore.init.start")
         let path = Catalog.folder.appendingPathComponent("thumbs.db").path
         let schema = "CREATE TABLE IF NOT EXISTS thumbs (sha TEXT PRIMARY KEY, data BLOB NOT NULL);"
         do {
@@ -59,22 +60,37 @@ final class ImageStore {
             try? FileManager.default.createDirectory(at: fullDir.appendingPathComponent(k.rawValue), withIntermediateDirectories: true)
         }
         memory.totalCostLimit = 160 << 20
+        LaunchPerf.mark("imagestore.init.done")
     }
 
     // MARK: network
+
+    enum FetchOutcome { case ok, unavailable, offline }
+
+    private var serverUnavailable: Set<String> = []
 
     private var reachable: Bool {
         lock.lock(); defer { lock.unlock() }
         return Date() >= quietUntil
     }
 
+    private func isUnavailable(_ kind: ImageKind, _ sha: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return serverUnavailable.contains("\(kind.rawValue)/\(sha)")
+    }
+
     private func download(_ kind: ImageKind, _ sha: String) async -> Data? {
         guard reachable else { return nil }
-        let url = Server.baseURL.appendingPathComponent("\(kind.rawValue)/\(sha)")
+        let key = "\(kind.rawValue)/\(sha)"
+        let url = Server.baseURL.appendingPathComponent(key)
         do {
             let (data, resp) = try await session.data(from: url)
             Task { @MainActor in SyncEngine.shared.markOnline(true) }
-            guard (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
+                lock.lock(); serverUnavailable.insert(key); lock.unlock()
+                return nil
+            }
+            lock.lock(); serverUnavailable.remove(key); lock.unlock()
             return data
         } catch {
             if (error as? URLError)?.code != .cancelled {
@@ -87,7 +103,23 @@ final class ImageStore {
 
     /// Try the network again now (the app came to the front, or the user asked).
     func retryNetwork() {
-        lock.lock(); quietUntil = .distantPast; lock.unlock()
+        lock.lock()
+        quietUntil = .distantPast
+        serverUnavailable.removeAll()
+        lock.unlock()
+    }
+
+    /// Fetch for the background Downloader, distinguishing a server-side 404/500 (.unavailable) from an
+    /// unreachable server (.offline) so undecodable items never masquerade as offline.
+    func fetchStatus(_ kind: ImageKind, _ sha: String) async -> FetchOutcome {
+        let got: Bool
+        if kind == .thumb {
+            got = await thumbData(sha) != nil
+        } else {
+            got = await fetch(kind, sha, touch: false) != nil
+        }
+        if got { return .ok }
+        return isUnavailable(kind, sha) ? .unavailable : .offline
     }
 
     private static func decode(_ data: Data) async -> UIImage? {
@@ -102,6 +134,32 @@ final class ImageStore {
 
     /// A thumbnail that is already decoded, without waiting. The grid asks this first.
     func ready(_ sha: String) -> UIImage? { memory.object(forKey: sha as NSString) }
+
+    /// Batch-read and decode the first screenful of thumbnails from `thumbs.db` in parallel so
+    /// the grid paints every visible tile synchronously from `ready(_:)` on frame 1 (zero grey flash).
+    func prewarm(_ shas: [String]) async {
+        LaunchPerf.mark("prewarm.start (\(shas.count))", onlyOnce: true)
+        let missing = shas.filter { LocalPhotos.id($0) == nil && ready($0) == nil }
+        guard !missing.isEmpty else { return }
+        let marks = Array(repeating: "?", count: missing.count).joined(separator: ",")
+        let blobs: [(String, Data)] = (try? await thumbs.read { db in
+            try db.query("SELECT sha, data FROM thumbs WHERE sha IN (\(marks))", missing) { ($0.text(0), $0.data(1)) }
+                .compactMap { sha, d in d.map { (sha, $0) } }
+        }) ?? []
+        LaunchPerf.mark("prewarm.sql.done (\(blobs.count) blobs)", onlyOnce: true)
+        guard !blobs.isEmpty else { return }
+        await withTaskGroup(of: (String, UIImage?).self) { group in
+            for (sha, data) in blobs {
+                group.addTask(priority: .userInitiated) {
+                    (sha, UIImage(data: data)?.preparingForDisplay())
+                }
+            }
+            for await (sha, img) in group {
+                if let img { remember(sha, img) }
+            }
+        }
+        LaunchPerf.mark("prewarm.decode.done", onlyOnce: true)
+    }
 
     func thumb(_ sha: String) async -> UIImage? {
         if let i = ready(sha) { return i }

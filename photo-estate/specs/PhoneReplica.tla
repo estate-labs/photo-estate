@@ -163,14 +163,16 @@ Touch(R) ==
 --------------------------------------------------------------------------
 (* What changes the member's view: each one swap (Live.relook, Live.install, Live.update), with no request reading *)
 
-\* PhotoApp.relook (Ben's POST /api/private: Y private to him, or let go; or Ada's own filter), then on_hidden_change:
-\* the thread of hidden_changed, whose feed_update reads after the relook
+\* PhotoApp.relook (Ben's POST /api/private: Y private to him, or let go; or Ada's own filter; or Ada toggling
+\* private on her own visible photo Y, which changes View.feed_row(Y)'s `private` field in meta[Y]), then
+\* on_hidden_change: the thread of hidden_changed, whose feed_update reads after the relook
 Relook(s) ==
   /\ n < Budget /\ fu[s].st = "idle"
-  /\ vis' = [vis EXCEPT ![Y] = ~vis[Y]]
+  /\ \/ vis' = [vis EXCEPT ![Y] = ~vis[Y]] /\ UNCHANGED meta
+     \/ meta' = [meta EXCEPT ![Y] = 1 - meta[Y]] /\ UNCHANGED vis
   /\ chg' = chg + 1 /\ n' = n + 1 /\ told' = FALSE
   /\ fu' = [fu EXCEPT ![s].st = "read"]
-  /\ UNCHANGED <<fav, meta, incat, feed, rl, fs, phone, sentHidden, undone>>
+  /\ UNCHANGED <<fav, incat, feed, rl, fs, phone, sentHidden, undone>>
 
 \* PhotoApp.reload_catalog: Live.install (W's row changed: a place found, a face named; or W gone from the catalog, or
 \* back), then feed_update in the same thread: its loop runs again only after that

@@ -37,6 +37,7 @@
 		BD0F944362B18CD972431F62 /* PhoneGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41CEBE9BF6873D48176DA509 /* PhoneGate.swift */; };
 		C2C6BB4833851DD603965909 /* UploadExtension.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = 4D60A82DDFE17E182160CBAB /* UploadExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C3ADF9A061DD35D657A893C3 /* Grid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 865653000E3BF15481C90F6C /* Grid.swift */; };
+		C563327AF47F076BE2A9ACFD /* LaunchPerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A0217BC76E6C8B1EC493A6C /* LaunchPerf.swift */; };
 		C767DF4E23F7FE4C51F17991 /* PhotoEstateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24FD21ED368938DA62FCF458 /* PhotoEstateApp.swift */; };
 		C76FDC4A74EA418770F9FC96 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0C64D9093A3BBAAA110CAA66 /* Assets.xcassets */; };
 		CABB699FEF48F48D7B72E8A1 /* LibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CC1686A083A42F8A7A48D56 /* LibraryModel.swift */; };
@@ -84,6 +85,7 @@
 		21728C81D6B57F7D6EEF0A0C /* ThisPhoneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThisPhoneView.swift; sourceTree = "<group>"; };
 		2383C462B3C446A1E06644F7 /* WebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebView.swift; sourceTree = "<group>"; };
 		24FD21ED368938DA62FCF458 /* PhotoEstateApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoEstateApp.swift; sourceTree = "<group>"; };
+		2A0217BC76E6C8B1EC493A6C /* LaunchPerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchPerf.swift; sourceTree = "<group>"; };
 		33422229B1955EA696D16874 /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		41CEBE9BF6873D48176DA509 /* PhoneGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneGate.swift; sourceTree = "<group>"; };
 		43179D06F85E6D49C954B2F5 /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
@@ -149,6 +151,7 @@
 				A4503FC9D5C8552FE236265A /* Design.swift */,
 				FDFDD9520B743A0331D2FCF8 /* ForegroundUploader.swift */,
 				D138D459277DE48E8CDA729B /* Info.plist */,
+				2A0217BC76E6C8B1EC493A6C /* LaunchPerf.swift */,
 				8218B37C6A0A15C579ABC4AE /* PhotoEstate.entitlements */,
 				24FD21ED368938DA62FCF458 /* PhotoEstateApp.swift */,
 				21728C81D6B57F7D6EEF0A0C /* ThisPhoneView.swift */,
@@ -355,6 +358,7 @@
 				C3ADF9A061DD35D657A893C3 /* Grid.swift in Sources */,
 				64CBB718E0FE9E8F498EE98D /* ImageStore.swift in Sources */,
 				E39CA7883373CB190B787CDF /* InboxView.swift in Sources */,
+				C563327AF47F076BE2A9ACFD /* LaunchPerf.swift in Sources */,
 				CABB699FEF48F48D7B72E8A1 /* LibraryModel.swift in Sources */,
 				25D4464A43C536BDB69EFF31 /* LibraryView.swift in Sources */,
 				3A4612C0B97ADFF30F846267 /* LocalPhotos.swift in Sources */,

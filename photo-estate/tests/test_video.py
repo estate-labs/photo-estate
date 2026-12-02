@@ -165,6 +165,15 @@ def test_poster_is_a_second_in_or_the_first_frame_of_a_short_video(clips):
     assert small is not None and max(small.size) == 16
 
 
+def test_poster_falls_back_when_seek_fails(clips, monkeypatch):
+    """Old .3gp containers fail av_seek_frame (PermissionError): poster() still decodes the first frame."""
+    def boom(*_args, **_kwargs):
+        raise PermissionError("Operation not permitted")
+    monkeypatch.setattr(video, "_at", boom)
+    p = video.poster(str(clips.nine))
+    assert p is not None and p.mode == "RGB" and p.size == (64, 48) and near(middle(p), colour(0))
+
+
 def test_probe(clips):
     p = video.probe(str(clips.nine))
     assert p["duration"] == pytest.approx(9.0, abs=0.15)

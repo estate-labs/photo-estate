@@ -17,7 +17,9 @@ final class SyncEngine: ObservableObject {
     enum State: Equatable { case idle, syncing, failed(String) }
 
     @Published private(set) var state = State.idle
-    @Published private(set) var photos = 0            // in the phone's catalog
+    @Published private(set) var photos = UserDefaults.standard.integer(forKey: "sync.photos") {
+        didSet { UserDefaults.standard.set(photos, forKey: "sync.photos") }
+    }            // in the phone's catalog
     @Published private(set) var serverTotal = 0       // in the server's, as last heard
     @Published private(set) var lastSynced: Date?
     /// Did the last request to the server get an answer. Kept current while the app is open: any request
@@ -40,7 +42,7 @@ final class SyncEngine: ObservableObject {
 
     private init() {
         if let t = UserDefaults.standard.object(forKey: "lastSynced") as? Date { lastSynced = t }
-        Task { photos = await Catalog.shared.count() }
+        if photos == 0 { Task { photos = await Catalog.shared.count() } }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }

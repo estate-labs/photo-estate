@@ -328,7 +328,7 @@ function render() {
     group = g;
     return head + `<div class="t${kept(it) ? " keep" : ""}${it.applied ? " gone" : ""}" id="t${it.sha}" data-sha="${it.sha}" style="--ar:${it.ar || 1.5}"${IS_HELD ? ` title="${esc(whyHeld(it, HELD.prompts))}"` : ""}><img loading="lazy" src="/thumb/${it.sha}" alt="">${it.hidden ? `<span class="hid">Hidden</span>` : ""}<span class="b">${IS_HELD ? "Release" : "Keep"}</span></div>`;
   }).join("");
-  $("#grid").innerHTML = html || (IS_HELD && filter === "all" ? `<div class="blank" style="flex:1 1 100%">${MARK}<h3>Nothing to look over</h3><p>Every photo held for you has been looked over. What you kept is still private to you: Search for <i>is:held</i> lists it.</p><a class="btn" href="/?q=is:held">Your held photos</a></div>`
+  $("#grid").innerHTML = html || (IS_HELD && filter === "all" ? `<div class="blank" style="flex:1 1 100%">${MARK}<h3>Nothing to look over</h3><p>Every photo held for you has been looked over. What you kept stays private to you under <b>Mine → Private</b>.</p><a class="btn" href="/?scope=private">Your private photos</a></div>`
     : IS_HELD ? `<div class="blank" style="flex:1 1 100%">${MARK}<h3>None marked</h3><p>Photos you mark to release are listed here.</p></div>`
     : `<div class="blank" style="flex:1">${MARK}<h3>None kept</h3><p>Photos you mark to keep are listed here.</p></div>`);
   if (!shown.some(it => it.sha === cur)) cur = shown[0]?.sha ?? null;
