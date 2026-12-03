@@ -377,6 +377,9 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
                                  " WHERE f.t IS NOT NULL GROUP BY f.sha256, p.name"):
         if sha in meta:
             face_t[(sha, name)] = float(t)
+    # OCR text (ocr.py: tags.model='ppocr-v5'): kept off meta so /api/sync stays compact, attached on demand to /api/photos/<sha> and MCP get_photos.
+    ocr = {sha: cap for sha, cap in optional("SELECT sha256, caption FROM tags WHERE model='ppocr-v5' AND caption IS NOT NULL AND caption != ''")
+           if sha in meta}
     old_names = prev["face_names"] if prev else {}
     for sha in (face_names.keys() | old_names.keys()) if prev else face_names:
         if sha in fresh or face_names.get(sha) != old_names.get(sha):
@@ -549,7 +552,7 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
         fav_sharers=fav_sharers, sharers=sharers, shot=shot, ars=ars, oldest=oldest, newest=newest, single=single, multi=multi,
         people_ix=people_ix, who=who, where=where, cities=cities, common_place=common_place, word_re=word_re,
         video=video, clips=clips, live=live, stills=stills, F=F, frame_of=frame_of, frame_t=frame_t, face_t=face_t,
-        best=best, rank=rank, secs=secs, score=score, raw=raw, model=model, demo=demo)
+        ocr=ocr, best=best, rank=rank, secs=secs, score=score, raw=raw, model=model, demo=demo)
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -601,6 +604,7 @@ class Catalog:
     frame_of: NDArray[np.int64]          # the place in the catalog of the video each row of F is from
     frame_t: NDArray[np.float32]         # seconds into its video
     face_t: dict[tuple[str, str], float] # (video sha, person name) -> earliest second where their face was detected
+    ocr: dict[str, str]                  # sha -> extracted OCR text (ocr.py, non-empty only)
     best: NDArray[np.intp] | None        # every photo, best first; None with no scorers
     rank: NDArray[np.int64] | None       # each photo's place in `best` (0 is the best); None with no scorers
     secs: NDArray[np.float64]            # when it was taken, in seconds (nan: undated), as stacks.py groups by

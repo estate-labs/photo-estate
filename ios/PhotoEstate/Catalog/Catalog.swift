@@ -44,6 +44,7 @@ struct Photo: Identifiable, Equatable {
     var at: Double?           // a video a typed search found: where in it the words match best, in seconds
     var sharers: [Int] = []   // visible contributor member ids
     var priv: String?         // "held" | "withdrawn" | "new" when private to this member
+    var ocr: String?          // text recognized inside the photo (server-only, not in local replica)
 
     var id: String { sha }
     var when: String { local ?? taken ?? "" }
@@ -69,6 +70,7 @@ struct Photo: Identifiable, Equatable {
         video = s("kind") == "video"; dur = d("dur"); live = s("live"); at = d("at"); stackLive = s("stack_live")
         sharers = (j["sharers"] as? [NSNumber])?.map(\.intValue) ?? (j["sharers"] as? [Int]) ?? []
         priv = s("private")
+        ocr = s("ocr")
     }
 
     static let columns = """

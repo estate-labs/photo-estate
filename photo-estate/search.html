@@ -478,6 +478,7 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
 .exp b { display: block; font: 500 15px var(--mono); color: #fff; }
 .exp small { display: block; margin-top: 3px; font-size: 9px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--vmuted); }
 .v-info .file { margin: 22px 2px 0; font-size: 12px; line-height: 1.5; color: #6f6c66; overflow-wrap: anywhere; }
+.v-info .ocr-text { padding: 12px 14px; border-radius: 18px; background: var(--vwell); color: #d8d5ce; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; max-height: 220px; overflow: auto; }
 /* the photo's stories, and telling one (app/story-flow.js; estate.css has their look, here in the dark room) */
 .v-info .story { background: var(--vwell); color: #f4f2ee; }
 .v-info .story .told, .v-info .story .asked, .v-info .story .said.pending, .v-info .tell .clock, .v-info .story .clock { color: var(--vmuted); }
@@ -2635,7 +2636,7 @@ function vChrome() {                                 // what and when, as a capt
   $("#vNote").textContent = note;
   WHY.look(r.sha);                                   // (the same photo again asks nothing)
   whyDraw(); privDraw();
-  if (infoOn()) STORIES.look(r.sha);                 // its stories, once its details show (the same photo again asks nothing)
+  if (infoOn()) { STORIES.look(r.sha); ocrLook(r); }   // stories & OCR text, once details show (the same photo again asks nothing)
 }
 // Why the photo showing is left out of what this member sees, when it is (app/lens-flow.js): a photo their filters
 // hide shows in a hiding set's review, in "show hidden" (hidden=1), and wherever else it is opened. Each photo that
@@ -2933,6 +2934,7 @@ function drawInfo(r) {                               // what is known about it, 
   if (r.people?.length) h += `<h4>With</h4><div class="tags">${r.people.map(p => `<button class="tag" data-k="person" data-v="${esc(p)}">${esc(p)}</button>`).join("")}</div>`;
   if (r.albums?.length) h += `<h4>In</h4><div class="tags">${r.albums.map(p => `<button class="tag" data-k="album" data-v="${esc(p)}">${esc(p)}</button>`).join("")}</div>`;
   h += `<div id="vStories"></div>`;                  // its stories, and telling one (storiesDraw)
+  h += `<div id="vOcr"></div>`;                      // OCR text inside the photo, when read (ocrDraw)
   const n = x => +(+x).toFixed(1);
   const cells = [
     (r.focal35 || r.focal) && [`${n(r.focal35 || r.focal)} mm`, "Focal"],
@@ -2951,7 +2953,20 @@ function drawInfo(r) {                               // what is known about it, 
   h += `<div class="file num">${esc([name, r.w && r.h ? `${r.w} × ${r.h}` : ""].filter(Boolean).join("  ·  "))}</div>`;
   untell();                                          // a teller open on the photo before goes with it
   const el = $("#vInfo"); el.innerHTML = h; el.scrollTop = 0;
-  privDraw(); storiesDraw();
+  privDraw(); storiesDraw(); ocrDraw(r); if (infoOn()) ocrLook(r);
+}
+function ocrDraw(r) {
+  const el = $("#vOcr"); if (!el) return;
+  el.innerHTML = r?.ocr ? `<h4>Text in this photo</h4><div class="ocr-text">${esc(r.ocr)}</div>` : "";
+}
+async function ocrLook(r) {
+  if (!r || r.ocr !== undefined || r._ocrAsked) return;
+  r._ocrAsked = true;
+  try {
+    const d = await api(`/api/photos/${r.sha}`);
+    r.ocr = d?.ocr || "";
+    if (viewing() && shown()?.sha === r.sha) ocrDraw(r);
+  } catch (e) { r._ocrAsked = false; }
 }
 // The stories told about the photo showing (app/story-flow.js; stories.py), in its details: who told each and when,
 // the words or the transcript, the recording to play; and one quiet row to tell a story, typed or spoken, which opens
