@@ -53,9 +53,9 @@ import threading
 import time
 from datetime import datetime, timezone
 from collections import deque
-from contextlib import closing
+from contextlib import closing, nullcontext
 from itertools import islice
-from multiprocessing import Pool
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Literal
 
@@ -293,7 +293,11 @@ class Models:
 def _bounded(pool, jobs, ahead: int, fn=_decode):
     """Decoded items, in order, with at most `ahead` decoded or decoding at once. Pool.imap queues
     every job up front and the decoders outrun the models, so its finished images pile up in memory
-    until macOS kills the process."""
+    until macOS kills the process. When `pool` is None (workers <= 1), decodes inline."""
+    if pool is None:
+        for job in jobs:
+            yield fn(job)
+        return
     it, pending = iter(jobs), deque()
     for job in islice(it, ahead):
         pending.append(pool.apply_async(fn, (job,)))
@@ -358,12 +362,14 @@ def cmd_run(a) -> None:
         con.commit()
         scans, rows = [], []
 
-    with Pool(a.workers) as pool:
+    # Use `spawn` (never `fork`) when running multi-worker decoders: ONNX Runtime / CUDA and PyAV/FFmpeg
+    # start internal threads in this process, so forking on Linux can deadlock child workers.
+    with (get_context("spawn").Pool(a.workers) if a.workers > 1 else nullcontext()) as pool:
         for sha, size, raw, err in (_bounded(pool, jobs, ahead=4 * a.workers) if jobs else ()):
             n += 1
-            if err:
+            if err or size is None or raw is None:
                 errors += 1
-                scans.append((sha, MODEL, 0, err, now()))
+                scans.append((sha, MODEL, 0, err or "decode failed", now()))
                 continue
             im = Image.frombytes("RGB", size, raw)
             boxes, scores, kps = models.detect(im)
