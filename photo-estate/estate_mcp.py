@@ -137,8 +137,9 @@ published for everyone. A photo private to its sharer is never shown to anyone e
 did not exist (no id, count, place, person, story or question comes from it). Do not try to reach one.
 
 Finding. search_photos ranks photos against a description with an image-text model (SigLIP 2) and can
-narrow by person, place, album, camera and date. You never see a photo: you get ids, scores, dates,
-places and the names of people in it. A score is a cosine between the description and the photo: a
+narrow by person, place, album, camera, date and words appearing inside the photo (`text`: OCR of receipts,
+signs, documents and screenshots). You never see a photo: you get ids, scores, dates,
+places, OCR text and the names of people in it. A score is a cosine between the description and the photo: a
 photo of the thing described scores about 0.085-0.16, an unrelated one under about 0.07, and in a big
 library scores fall smoothly with no gap, so read the `summary` each search returns (how many match,
 the score at several ranks, the years they come from, how many have a named person) before choosing a
@@ -212,6 +213,7 @@ FILTERS = {
              "description": "Only photos, or only videos. A video is found by what its frames show; its row has kind 'video' and seconds."},
     "hidden_only": {"type": "boolean", "description": "Only photos a change set has hidden. Without it, hidden photos are never found."},
     "distinct": {"type": "boolean", "description": "true leaves out near-identical shots of a photo already found: of each such group, only its top photo."},
+    "text": {"type": "string", "description": "Words appearing inside the photo (receipts, signs, documents, screenshots; OCR)."},
 }
 SEARCH = {
     "query": {"type": "string", "description": "What the photo shows, in plain words. Without it, photos come newest first with no score."},
@@ -239,14 +241,14 @@ class Tools:
              "The library in numbers: how many photos, over which years, the named people, and the most common places, albums and cameras. Start here.",
              schema({}), self.overview),
             ("search_photos", False,
-             "Find photos by what they show and/or by person, place, album, camera and date. Returns a summary of every match and a page of them, best first.",
+             "Find photos by what they show, by text inside them (OCR), and/or by person, place, album, camera and date. Returns a summary of every match and a page of them, best first.",
              schema({**SEARCH, **PAGE}), self.search),
             ("similar_photos", False,
              "Photos that look like a given photo, most alike first, with the same filters as search_photos. Scores here are photo-to-photo: near-identical shots score above 0.97, the same scene about 0.8-0.9.",
              schema({"id": {"type": "string", "description": "The photo to compare with."}, "min_score": SEARCH["min_score"],
                      **FILTERS, **PAGE}, ["id"]), self.similar),
             ("get_photos", False,
-             "Everything known about particular photos: date, place, people named in it, how many faces were found and how many of those are named, albums, event, camera, where the file came from, and whether it is hidden.",
+             "Everything known about particular photos: date, place, people named in it, how many faces were found and how many of those are named, OCR text inside the photo, albums, event, camera, where the file came from, and whether it is hidden.",
              schema({"ids": {"type": "array", "items": {"type": "string"}, "description": "Up to 200 photo ids."}}, ["ids"]), self.photos),
             ("list_change_sets", False,
              "Every change set, newest first, with how many photos it has, how many it hides now, and how many the person kept.",

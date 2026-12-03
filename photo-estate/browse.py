@@ -37,10 +37,11 @@ from pathlib import Path
 
 import numpy as np
 
+import ocr
 from catalog import COMMON_WORDS, Catalog, Live, View, chunks, is_screenshot
 from http_util import int_param
 
-filter_re = re.compile(r'\b(place|camera|album|person|people|year|date|event|trip|is):("([^"]*)"|(\S+))', re.I)
+filter_re = re.compile(r'\b(place|camera|album|person|people|year|date|event|trip|is|text):("([^"]*)"|(\S+))', re.I)
 sha_re = re.compile(r"^[0-9a-f]{64}$")
 photo_re = re.compile(r"^/api/photos/([0-9a-f]{64})$")
 
@@ -99,9 +100,9 @@ def read_words(c: Catalog, text: str, known=None):
 
 
 def parse(view: View, q: str):
-    """Split 'beach place:oregon year:2010' into the free text and a mask for the typed filters."""
+    """Split 'beach place:oregon year:2010 text:costco' into free text, typed filter mask, and OCR text filters."""
     c = view.cat
-    mask, applied, scope = np.ones(c.N, bool), [], None
+    mask, applied, scope, text_filters = np.ones(c.N, bool), [], None, []
     for m in filter_re.finditer(q):
         key, val = m.group(1).lower(), (m.group(3) if m.group(3) is not None else m.group(4))
         v = val.lower().strip()
@@ -124,11 +125,13 @@ def parse(view: View, q: str):
             mask &= c.video if v.startswith("video") else ~c.video
         elif key == "is" and v in ("private", "held", "withdrawn"):   # the member's own private photos (private.py)
             mask &= view.private_mask(None if v == "private" else v)
+        elif key == "text" and v:
+            text_filters.append(val.strip())
         else:
             continue
         applied.append(f"{key}:{val}")
     text = re.sub(r"\s+", " ", filter_re.sub(" ", q)).strip()
-    return text, mask, applied, scope
+    return text, mask, applied, scope, text_filters
 
 
 def scope_for(v: View, kind: str, ident: int):
@@ -158,7 +161,8 @@ def view_masks(v: View, qs: dict, masks: dict, text: str, similar: bool) -> bool
         masks["dup"] = ~v.dup
     if text or similar:
         return False
-    if (qs.get("shots") or ["1"])[0] == "0":
+    # Explicit `text:` OCR searches bypass "Hide screenshots" so receipts & screenshots always appear.
+    if "text" not in masks and (qs.get("shots") or ["1"])[0] == "0":
         masks["shots"] = ~v.cat.shot
     return True
 
@@ -266,9 +270,15 @@ class Browse:
             scope = scope_for(v, "event", int(ev))
         elif len(qs.get("trip") or []) == 1 and qs["trip"][0].lstrip("-").isdigit():
             scope = scope_for(v, "trip", int(qs["trip"][0]))
-        text, typed, applied, typed_scope = parse(v, (qs.get("q") or [""])[0].strip())
+        text, typed, applied, typed_scope, text_filters = parse(v, (qs.get("q") or [""])[0].strip())
         if applied:
             masks["typed"] = typed
+        for tf in qs.get("text") or []:
+            if tf.strip():
+                text_filters.append(tf.strip())
+                applied.append(f"text:{tf.strip()}")
+        if text_filters:
+            masks["text"] = np.logical_and.reduce([self._text_mask(c, tf) for tf in text_filters])
         names, places, rest = read_words(c, text, self.known(v))
         if (names or places) and (qs.get("names") or ["1"])[0] != "0":
             if names:
@@ -277,6 +287,43 @@ class Browse:
                 masks["places"] = np.logical_or.reduce([self.place_mask(c, p) for p in places])
             text = rest
         return masks, text, applied, scope or typed_scope, names, places
+
+    def _text_mask(self, c: Catalog, query: str) -> np.ndarray:
+        """Photos whose OCR text (`c.ocr`) matches `query`. Uses FTS5 `search` as a fast prefilter when populated,
+        then confirms the tokens appear in `c.ocr` so EXIF camera/place/filename terms never pollute OCR matches."""
+        m = np.zeros(c.N, bool)
+        if not c.ocr:
+            return m
+        fq = ocr.fts_query(query)
+        toks = [t.lower() for t in re.findall(r"[\w]+", query) if t]
+        if not fq or not toks:
+            return m
+
+        def matches(txt: str) -> bool:
+            words = [w.lower() for w in re.findall(r"[\w]+", txt)]
+            if not words:
+                return False
+            wset = set(words)
+            return all(t in wset for t in toks[:-1]) and any(w.startswith(toks[-1]) for w in words)
+
+        fts_ready = False
+        con = sqlite3.connect(self.db, timeout=30)
+        try:
+            fts_ready = con.execute("SELECT 1 FROM search LIMIT 1").fetchone() is not None
+            if fts_ready:
+                for sha, in con.execute("SELECT sha256 FROM search WHERE search MATCH ?", (fq,)):
+                    txt = c.ocr.get(sha)
+                    if txt and matches(txt) and (i := c.index.get(sha)) is not None:
+                        m[i] = True
+        except sqlite3.OperationalError:
+            fts_ready = False
+        finally:
+            con.close()
+        if not fts_ready:
+            for sha, txt in c.ocr.items():
+                if matches(txt) and (i := c.index.get(sha)) is not None:
+                    m[i] = True
+        return m
 
     # -- the query log --------------------------------------------------------------------------
 
@@ -311,6 +358,8 @@ class Browse:
             row = dict(v.row(sha), **({"stack": int(v.stack_n[i]), "stack_of": c.shas[v.stack_of[i]]} if v.stack_n[i] > 1 else {}))
             if v.stack_n[i] > 1 and (clip := row.get("live") or v.stack_live.get(int(v.stack_of[i]))):
                 row["stack_live"] = clip
+            if sha in c.ocr:
+                row["ocr"] = c.ocr[sha]
             return js(row)
         if path == "/api/log":  # the page reports photos opened or shared from a result list
             if one("ev") in ("open", "share") and sha_re.match(one("sha")):
@@ -376,7 +425,14 @@ class Browse:
             sims = np.where(mask, c.sims(vec), -np.inf)
             if path == "/api/similar":
                 sims[c.index[sha]] = -np.inf
-            else:  # only what matches the words: near the best match, and above the floor
+            else:  # only what matches the words: near the best match, and above the floor (blending OCR text hits)
+                if text and c.ocr:
+                    ocr_hits = self._text_mask(c, text) & mask
+                    if ocr_hits.any():
+                        finite = sims[np.isfinite(sims)]
+                        top = float(finite.max()) if len(finite) else self.match_floor
+                        boost = max(self.match_floor + 0.05, top - 0.02)
+                        sims = np.where(ocr_hits, np.maximum(sims, boost), sims)
                 sims[sims < max(self.match_floor, sims.max() - self.match_window)] = -np.inf
                 if sort == "best":    # the closest matches only (see BEST_WINDOW), the best of them first
                     sims[sims < sims.max() - self.best_window] = -np.inf
@@ -444,6 +500,8 @@ class Browse:
             mask &= c.video if args["kind"] == "video" else ~c.video
         if args.get("distinct"):         # the top photo of each stack of near-identical shots, not the others
             mask &= ~view.dup
+        if args.get("text"):
+            mask &= self._text_mask(c, str(args["text"]))
         by_best = args.get("order") == "best"
         if by_best and c.rank is None:
             raise ValueError("this library has no quality scores, so nothing can be ordered best first")
@@ -490,7 +548,8 @@ class Browse:
                "kind": m.get("kind"), "seconds": m.get("dur"), "live_photo": bool(m.get("live")) or None,
                "quality": round(float(c.score[i]), 3) if c.score is not None else None,
                "shots_alike": int(v.stack_n[i]) if v.stack_n[i] > 1 else None,
-               "private": v.mine[sha]["why"] if sha in v.mine else None}
+               "private": v.mine[sha]["why"] if sha in v.mine else None,
+               "ocr": c.ocr.get(sha)}
         return {k: v for k, v in row.items() if v not in (None, [], "")}
 
     def faces(self, ids: list[str]) -> dict[str, tuple[int, int]]:

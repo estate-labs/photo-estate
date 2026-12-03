@@ -87,6 +87,7 @@ echo "== $(date +%T) catalog ready"
 event catalog_ready
 if [[ -z ${SKIP_MODELS:-} ]]; then
   run faces.py run --store "$STORE" --after-rowid "$since" ${CACHE:+--cache "$CACHE"}
+  run ocr.py run --store "$STORE" --after-rowid "$since" ${CACHE:+--cache "$CACHE"}
   mkdir -p "$(dirname "$MARK")" && echo "$top_now" > "$MARK"   # everything up to here is catalogued
 fi
 if [[ -n ${RESTART:-} ]]; then

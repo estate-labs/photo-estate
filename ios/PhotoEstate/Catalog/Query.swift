@@ -206,7 +206,7 @@ enum Reader {
     private static let whoMark: Character = "\u{E000}", whereMark: Character = "\u{E001}"
 
     private static let filterRE = try! NSRegularExpression(
-        pattern: "\\b(place|camera|album|person|people|year|date|event|trip|is):(\"([^\"]*)\"|(\\S+))", options: [.caseInsensitive])
+        pattern: "\\b(place|camera|album|person|people|year|date|event|trip|is|text):(\"([^\"]*)\"|(\\S+))", options: [.caseInsensitive])
     private static let tokenRE = try! NSRegularExpression(pattern: "[\u{E000}\u{E001}]|,|[^\\s,\u{E000}\u{E001}]+")
     private static let checker = UITextChecker()
 
@@ -313,9 +313,9 @@ enum Reader {
             p.scopeTrip = trips[0]
         }
 
-        // typed filters: place:oregon year:2010 is:fav
+        // typed filters: place:oregon year:2010 is:fav text:receipt
         let ns = q.text as NSString
-        var typed: [String] = [], typedArgs: [Any?] = []
+        var typed: [String] = [], typedArgs: [Any?] = [], serverText: [String] = []
         for m in filterRE.matches(in: q.text, range: NSRange(location: 0, length: ns.length)) {
             let key = ns.substring(with: m.range(at: 1)).lowercased()
             let val = ns.substring(with: m.range(at: 3).location != NSNotFound ? m.range(at: 3) : m.range(at: 4))
@@ -338,6 +338,7 @@ enum Reader {
             case "is" where ["fav", "favorite", "favourite"].contains(v): typed.append("p.fav=1")
             case "is" where ["video", "videos"].contains(v): typed.append("p.kind='video'")
             case "is" where ["photo", "photos"].contains(v): typed.append("p.kind IS NOT 'video'")
+            case "text" where !v.isEmpty: serverText.append(val)   // OCR lives on the server: keep p.text non-empty so search routes there without reading names inside text:
             default: continue
             }
             p.applied.append("\(key):\(val)")
@@ -357,7 +358,7 @@ enum Reader {
             }
             text = rest
         }
-        p.text = text
+        p.text = ([text] + serverText).filter { !$0.isEmpty }.joined(separator: " ")
         return p
     }
 
