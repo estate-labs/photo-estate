@@ -30,7 +30,10 @@ import json
 import re
 import sqlite3
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 
 from core import events, schema
@@ -142,7 +145,15 @@ class Engine:
             raise RuntimeError("onnxruntime has no CUDAExecutionProvider (install onnxruntime-gpu)")
         if use_cuda and hasattr(ort, "preload_dlls"):
             ort.preload_dlls()
-        params = {"EngineConfig.onnxruntime.use_cuda": use_cuda}
+        params: dict[str, object] = {
+            "EngineConfig.onnxruntime.use_cuda": use_cuda,
+            "Global.use_cls": False,         # _load_rgb already applies ImageOps.exif_transpose upright
+            "Global.log_level": "error",     # silence per-image "The text detection result is empty" warnings
+            "Det.limit_side_len": 960,
+        }
+        if use_cuda:
+            # Avoid cuDNN exhaustive conv benchmarking on every varying image/crop aspect ratio
+            params["EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search"] = "HEURISTIC"
         try:
             self.ocr = RapidOCR(params=params)
         except TypeError:
@@ -153,20 +164,60 @@ class Engine:
         return self.ocr(img_rgb)
 
 
-def _load_rgb(path: Path):
-    import numpy as np
-    from PIL import Image, ImageOps
+_PIL_READY = False
+
+
+def _ensure_pil() -> None:
+    global _PIL_READY
+    if _PIL_READY:
+        return
+    from PIL import Image
     try:
         import pillow_heif
         pillow_heif.register_heif_opener()
     except ImportError:
         pass
     Image.MAX_IMAGE_PIXELS = None
+    _PIL_READY = True
+
+
+def _load_rgb(path: Path):
+    import numpy as np
+    from PIL import Image, ImageOps
+    _ensure_pil()
     with Image.open(path) as im:
         im = ImageOps.exif_transpose(im).convert("RGB")
         if max(im.size) > SIDE:
             im.thumbnail((SIDE, SIDE))
         return np.asarray(im), im.size
+
+
+def _decode_one(job: tuple[str, Path]):
+    """Decode one image for the bounded prefetch pool -> (sha, arr, size, err)."""
+    sha, src = job
+    try:
+        arr, size = _load_rgb(src)
+        return sha, arr, size, None
+    except Exception as e:
+        return sha, None, None, f"{type(e).__name__}: {e}"[:300]
+
+
+def _prefetch(jobs: list[tuple[str, Path]], workers: int):
+    """Yield decoded (sha, arr, size, err) in order using a bounded background thread pool so
+    HEIC/JPEG decoding overlaps with GPU inference without piling decoded arrays in RAM."""
+    if workers <= 1:
+        for job in jobs:
+            yield _decode_one(job)
+        return
+    _ensure_pil()
+    ahead = max(4, 2 * workers)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        it = iter(jobs)
+        pending = deque(ex.submit(_decode_one, job) for job in islice(it, ahead))
+        while pending:
+            yield pending.popleft().result()
+            for job in islice(it, 1):
+                pending.append(ex.submit(_decode_one, job))
 
 
 def select_todo(con: sqlite3.Connection, after_rowid: int | None = None,
@@ -229,8 +280,10 @@ def cmd_run(a) -> None:
         con.close()
         return
 
+    workers = max(1, int(getattr(a, "workers", 4)))
     engine = Engine(device=a.device)
-    print(f"ocr engine on {engine.device}", flush=True)
+    print(f"ocr engine on {engine.device} ({workers} decode workers)", flush=True)
+    jobs = [(sha, preview_or_store(sha, ext, store, cache)) for sha, ext in todo]
     t0 = last = time.time()
     n = with_text = errors = 0
     batch_rows: list[tuple] = []
@@ -249,12 +302,12 @@ def cmd_run(a) -> None:
             estate.reindex(con, batch_shas)
         batch_rows, batch_shas = [], []
 
-    for sha, ext in todo:
+    for sha, arr, size, dec_err in _prefetch(jobs, workers):
         n += 1
-        src = preview_or_store(sha, ext, store, cache)
         ts = time.time()
         try:
-            arr, size = _load_rgb(src)
+            if dec_err or arr is None or size is None:
+                raise RuntimeError(dec_err or "decode failed")
             raw = engine.run(arr)
             lines, avg_conf, area = extract_lines(raw, size, min_conf=a.min_conf)
             caption = "\n".join(lines)
@@ -268,7 +321,7 @@ def cmd_run(a) -> None:
             data = json.dumps({"error": f"{type(e).__name__}: {e}"[:300]}, ensure_ascii=False)
             batch_rows.append((sha, MODEL, "", "[]", data, round(time.time() - ts, 3), now()))
             batch_shas.append(sha)
-        if len(batch_rows) >= 64:
+        if len(batch_rows) >= 128:
             flush()
         if time.time() - last >= 60:
             rate = n / max(time.time() - t0, 1e-6)
@@ -303,6 +356,7 @@ def main() -> None:
     s.add_argument("--screenshots", action="store_true", help="only scan screenshots and held private items (Stage 1)")
     s.add_argument("--min-conf", type=float, default=MIN_CONF, help=f"minimum line confidence (default {MIN_CONF})")
     s.add_argument("--device", choices=DEVICES, default="auto")
+    s.add_argument("--workers", type=int, default=4, help="background image decode threads (default 4)")
     s.add_argument("--limit", type=int, default=0)
     s.set_defaults(fn=cmd_run)
     sub.add_parser("stats", help="show OCR coverage").set_defaults(fn=cmd_stats)
