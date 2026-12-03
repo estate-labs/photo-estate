@@ -283,6 +283,7 @@ struct TellView: View {
 struct StoryRow: View {
     let story: Story
     var showQuestion = true
+    var photoSha: String? = nil
     var onUpdated: ((Story) -> Void)? = nil
     @ObservedObject private var player = StoryPlayer.shared
     @State private var editing = false
@@ -324,9 +325,13 @@ struct StoryRow: View {
             if story.recording != nil || (story.canEditTranscript && onUpdated != nil && !editing) {
                 HStack(spacing: 16) {
                     if let url = story.recording {
-                        Button { player.toggle(story.id, url) } label: {
-                            Label(player.playing == story.id ? "Pause" : player.loading == story.id ? "Loading…" : "Play the recording",
-                                  systemImage: player.playing == story.id ? "pause.circle.fill" : "play.circle.fill")
+                        let ch = photoSha.flatMap { StoryText.chapterFor(story.chapters, sha: $0) }
+                        let seek = ch?.startSec ?? 0
+                        Button { player.toggle(story.id, url, at: seek) } label: {
+                            let label = player.playing == story.id ? "Pause"
+                                : player.loading == story.id ? "Loading…"
+                                : (ch != nil && seek > 0 ? "Play from \(StoryText.clock(seek))" : "Play the recording")
+                            Label(label, systemImage: player.playing == story.id ? "pause.circle.fill" : "play.circle.fill")
                                 .font(.callout.weight(.semibold))
                         }
                         .buttonStyle(.plain).foregroundStyle(Color.sun)
@@ -387,8 +392,8 @@ final class StoryPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var loading: Int?
     private var player: AVAudioPlayer?
 
-    func toggle(_ id: Int, _ url: String) {
-        if playing == id { stop(); return }
+    func toggle(_ id: Int, _ url: String, at seconds: Double = 0) {
+        if playing == id && seconds == 0 { stop(); return }
         stop()
         loading = id
         Task {
@@ -398,6 +403,7 @@ final class StoryPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             try? AVAudioSession.sharedInstance().setActive(true)
             player = try? AVAudioPlayer(data: data)
             player?.delegate = self
+            if seconds > 0 { player?.currentTime = seconds }
             if player?.play() == true { playing = id }
         }
     }

@@ -472,7 +472,7 @@
    "table",
    "stories",
    "stories",
-   "CREATE TABLE stories(      -- what a member said about photos, attributed and dated, never edited\n  id INTEGER PRIMARY KEY,\n  member_id INT,                         -- who told it\n  question_id INT,                       -- the question it answers, or NULL\n  text TEXT,                             -- what they typed (NULL for a recording alone)\n  recording TEXT, recording_ext TEXT,    -- the sha256 of the audio: a file in the store with no assets row\n  told_at TEXT,\n  transcript TEXT,                       -- the recording, written out (transcribe.py): set once\n  transcribed_at TEXT, transcript_error TEXT, seconds REAL)"
+   "CREATE TABLE stories(      -- what a member said about photos, attributed and dated, never edited\n  id INTEGER PRIMARY KEY,\n  member_id INT,                         -- who told it\n  question_id INT,                       -- the question it answers, or NULL\n  text TEXT,                             -- what they typed (NULL for a recording alone)\n  recording TEXT, recording_ext TEXT,    -- the sha256 of the audio: a file in the store with no assets row\n  told_at TEXT,\n  transcript TEXT,                       -- the recording, written out (transcribe.py): set once\n  transcribed_at TEXT, transcript_error TEXT, seconds REAL, album_id INT, guest_name TEXT)"
   ],
   [
    "table",

@@ -8,16 +8,48 @@ import Foundation
 /// (AVAudioRecorder's AAC in an .m4a). An answer goes to `POST /api/questions/<id>/answer`, a story told from the
 /// viewer to `POST /api/stories` (typed: `{photos: [sha], text}`; spoken: `?photos=<sha>`).
 
-/// A story as `GET /api/photos/<sha>/stories` lists one.
+/// One photo chapter timecode inside a multi-photo / album narration (`story_chapters`).
+struct StoryChapter: Equatable, Codable {
+    var sha: String
+    var startSec: Double
+    var endSec: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case sha
+        case startSec = "start_sec"
+        case endSec = "end_sec"
+    }
+
+    init(sha: String, startSec: Double, endSec: Double? = nil) {
+        self.sha = sha
+        self.startSec = startSec
+        self.endSec = endSec
+    }
+
+    init?(_ j: Any?) {
+        guard let d = j as? [String: Any],
+              let sha = (d["sha"] as? String) ?? (d["sha256"] as? String),
+              let start = (d["start_sec"] as? NSNumber)?.doubleValue else { return nil }
+        self.sha = sha
+        self.startSec = start
+        self.endSec = (d["end_sec"] as? NSNumber)?.doubleValue
+    }
+}
+
+/// A story as `GET /api/photos/<sha>/stories` or `/api/albums/<id>/stories` lists one.
 struct Story: Identifiable, Equatable {
     var id: Int
     var teller: String
+    var guestName: String?          // Kitchen Table Mode: who spoke ("Grandma Ruth")
+    var albumId: Int?
     var mine: Bool
     var toldAt: Date?
     var text: String?
     var question: String?
     var photos: [String]
+    var chapters: [StoryChapter] = []
     var recording: String?          // its address on the server, to play
+    var duration: Double?
     var transcript: String?
     var transcriptEditedAt: Date?
     var transcriptState: String?    // nil (typed), waiting, done, failed
@@ -26,12 +58,17 @@ struct Story: Identifiable, Equatable {
         guard let d = j as? [String: Any], let id = (d["id"] as? NSNumber)?.intValue else { return nil }
         self.id = id
         teller = (d["told_by"] as? [String: Any])?["name"] as? String ?? "Someone"
+        guestName = (d["guest_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        albumId = (d["album_id"] as? NSNumber)?.intValue
         mine = d["mine"] as? Bool ?? false
         toldAt = (d["told_at"] as? String).flatMap(StoryText.date)
         text = d["text"] as? String
         question = (d["question"] as? [String: Any])?["text"] as? String
         photos = d["photos"] as? [String] ?? []
-        recording = (d["recording"] as? [String: Any])?["url"] as? String
+        chapters = (d["chapters"] as? [Any] ?? []).compactMap(StoryChapter.init)
+        let rec = d["recording"] as? [String: Any]
+        recording = rec?["url"] as? String
+        duration = (rec?["seconds"] as? NSNumber)?.doubleValue
         transcript = d["transcript"] as? String
         transcriptEditedAt = (d["transcript_edited_at"] as? String).flatMap(StoryText.date)
         transcriptState = d["transcript_state"] as? String
@@ -39,6 +76,7 @@ struct Story: Identifiable, Equatable {
 
     var waiting: Bool { recording != nil && transcriptState == "waiting" }
     var canEditTranscript: Bool { mine && recording != nil && transcriptState == "done" }
+    var hasChapters: Bool { recording != nil && !chapters.isEmpty }
 }
 
 /// A question as `GET /api/questions` lists it, and the inbox item it is dealt in.
@@ -111,10 +149,32 @@ enum StoryText {
         }
     }
 
-    /// "Ben · Nov 23, 2026 · spoken" (or "… · edited" when the teller corrected the transcript)
+    /// "Ben" or "Grandma Ruth (recorded by Ben)"
+    static func speaker(_ s: Story) -> String {
+        if let g = s.guestName, !g.isEmpty { return "\(g) (recorded by \(s.teller))" }
+        return s.teller
+    }
+
+    /// "Ben · Nov 23, 2026 · spoken" (or "Grandma Ruth (recorded by Ada) · Nov 23, 2026 · spoken")
     static func toldBy(_ s: Story) -> String {
-        [s.teller, s.toldAt.map(day) ?? "", s.recording != nil ? "spoken" : "", s.transcriptEditedAt != nil ? "edited" : ""]
+        [speaker(s), s.toldAt.map(day) ?? "", s.recording != nil ? "spoken" : "", s.transcriptEditedAt != nil ? "edited" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Active chapter index at playback time `seconds`, or nil if empty.
+    static func chapterAt(_ chapters: [StoryChapter], seconds: Double) -> Int? {
+        guard !chapters.isEmpty else { return nil }
+        let t = max(0, seconds)
+        var idx = 0
+        for (i, ch) in chapters.enumerated() {
+            if ch.startSec <= t + 0.05 { idx = i } else { break }
+        }
+        return idx
+    }
+
+    /// First chapter matching `sha` (for "Play from 0:38" in the viewer).
+    static func chapterFor(_ chapters: [StoryChapter], sha: String) -> StoryChapter? {
+        chapters.first { $0.sha == sha }
     }
 
     static func day(_ d: Date) -> String {
@@ -189,5 +249,83 @@ enum StorySend {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try? JSONSerialization.data(withJSONObject: ["transcript": transcript])
         return r
+    }
+
+    /// `POST /api/stories` for a spoken album narration with `X-Story-Chapters`, `album_id`, and optional `guest_name`.
+    static func albumRecordingRequest(base: URL, data: Data, seconds: Double, albumId: Int?, guestName: String?,
+                                      chapters: [StoryChapter], photos: [String]) -> URLRequest {
+        var c = URLComponents(url: base.appendingPathComponent("api/stories"), resolvingAgainstBaseURL: false)!
+        var items = [URLQueryItem(name: "seconds", value: String(format: "%.1f", max(0, seconds)))]
+        if let albumId { items.append(URLQueryItem(name: "album_id", value: String(albumId))) }
+        if let g = guestName?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
+            items.append(URLQueryItem(name: "guest_name", value: g))
+        }
+        if !photos.isEmpty { items.append(URLQueryItem(name: "photos", value: photos.joined(separator: ","))) }
+        c.queryItems = items
+        var r = URLRequest(url: c.url!)
+        r.httpMethod = "POST"
+        r.setValue(Self.audioType, forHTTPHeaderField: "Content-Type")
+        if !chapters.isEmpty, let json = try? JSONEncoder().encode(chapters), let str = String(data: json, encoding: .utf8) {
+            r.setValue(str, forHTTPHeaderField: "X-Story-Chapters")
+        }
+        r.httpBody = data
+        return r
+    }
+
+    /// `POST /api/questions` for human-initiated "Ask for stories".
+    static func askRequest(base: URL, photos: [String], text: String, to: Int?, groupKey: String?) -> URLRequest {
+        var r = URLRequest(url: base.appendingPathComponent("api/questions"))
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = ["photos": photos, "text": text]
+        if let to { body["to"] = to }
+        if let g = groupKey, !g.isEmpty { body["group_key"] = g }
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        return r
+    }
+}
+
+/// Pure chapter timestamp tracker for Album Story Studio (mirrors `app/story-studio-flow.js`).
+struct ChapterRecorder {
+    private(set) var list: [StoryChapter] = []
+
+    private static func round1(_ n: Double) -> Double { (max(0, n) * 10).rounded() / 10 }
+
+    mutating func start(_ sha: String) {
+        list = sha.isEmpty ? [] : [StoryChapter(sha: sha, startSec: 0, endSec: nil)]
+    }
+
+    mutating func visit(_ sha: String, at elapsedSec: Double) {
+        guard !sha.isEmpty else { return }
+        let t = Self.round1(elapsedSec)
+        guard let cur = list.last else { list.append(StoryChapter(sha: sha, startSec: t, endSec: nil)); return }
+        if cur.sha == sha { return }
+        let clamped = max(cur.startSec, t)
+        list[list.count - 1].endSec = clamped
+        list.append(StoryChapter(sha: sha, startSec: clamped, endSec: nil))
+    }
+
+    func finish(totalSec: Double) -> (chapters: [StoryChapter], photos: [String]) {
+        guard !list.isEmpty else { return ([], []) }
+        let end = Self.round1(totalSec)
+        var raw = list
+        raw[raw.count - 1].endSec = max(raw[raw.count - 1].startSec, end)
+        var kept: [StoryChapter] = []
+        for c in raw {
+            let dur = (c.endSec ?? c.startSec) - c.startSec
+            if dur < 0.25 && raw.count > 1 { continue }
+            if let last = kept.last, last.sha == c.sha {
+                kept[kept.count - 1].endSec = c.endSec
+            } else {
+                if !kept.isEmpty { kept[kept.count - 1].endSec = c.startSec }
+                kept.append(c)
+            }
+        }
+        var out = kept.isEmpty ? [raw[0]] : kept
+        out[0].startSec = 0
+        out[out.count - 1].endSec = max(out[out.count - 1].startSec, end)
+        var seen = Set<String>()
+        let photos = out.map(\.sha).filter { seen.insert($0).inserted }
+        return (out, photos)
     }
 }

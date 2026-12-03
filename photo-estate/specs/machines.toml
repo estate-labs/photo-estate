@@ -117,7 +117,7 @@ checked = "model"
 model = "InboxItem.tla"
 # (the kinds review and series_update, with the album they are about, are ChangeSet.tla's)
 code = { "member_inbox.py" = ["put", "close", "retitle", "dismiss", "sysadmins", "lens_changed"], "members.py" = ["request", "change", "_waiting", "bind", "decide_binding"], "lenses.py" = ["_begin", "_ref", "propose", "decide", "publish", "publish_album", "subscribe", "unsubscribe"], "stories.py" = ["ask", "_for", "deal", "_deal", "_settle", "dismiss", "put_away", "answer", "tell"], "private.py" = ["_hold", "_open_held", "close_held"], "changes.py" = ["Changes.tell"] }
-stamp = "376ba0688f9451c2"
+stamp = "e53ef3196087a8fd"
 
 [[machine]]
 name = "a question, and whom it was dealt to"
@@ -130,7 +130,7 @@ model = "Question.tla"
 # (member_inbox.dismiss writes the questions of an item it puts away through stories.put_away; the moves of
 # questions.status are also core.states:QUESTION_MOVES, checked at each write by stories._move)
 code = { "stories.py" = ["ask", "_for", "deal", "_deal", "_move", "_open", "waiting", "keep_item", "_asked", "_settle", "dismiss", "put_away", "answer", "tell"], "member_inbox.py" = ["dismiss"], "listeners.py" = ["stories", "run"], "tasks.py" = ["Tasks.submit"] }
-stamp = "7ac0c7163812f817"
+stamp = "ec2342430a0759c5"
 
 [[machine]]
 name = "the catalog reload"

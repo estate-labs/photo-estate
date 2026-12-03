@@ -41,14 +41,18 @@ import { esc } from "./dom.js";
 import { duration } from "./format.js";
 
 /** @typedef {"idle" | "asking" | "refused" | "recording" | "recorded" | "sending" | "sent" | "failed"} TellState */
+/** @typedef {{ sha: string, start_sec: number, end_sec?: number | null }} StoryChapter */
 /**
  * @typedef {object} Story   a story as GET /api/photos/<sha>/stories lists one
  * @property {number} id
  * @property {{ id: number, name: string }} told_by
+ * @property {string | null} [guest_name]
+ * @property {number | null} [album_id]
  * @property {string} told_at
  * @property {string | null} text
  * @property {{ id: number, text: string } | null} question
  * @property {string[]} photos
+ * @property {StoryChapter[]} [chapters]
  * @property {{ url: string, type: string, seconds?: number | null } | null} recording   seconds: its length, as the teller's page measured it
  * @property {string | null} transcript
  * @property {"waiting" | "done" | "failed" | null} transcript_state
@@ -266,10 +270,14 @@ const day = (/** @type {string} */ when) => {
 };
 
 /**
- * Who told it, and when: "Ben · Nov 23, 2026".
- * @param {Pick<Story, "told_by" | "told_at">} s
+ * Who told it, and when: "Ben · Nov 23, 2026" or "Grandma Ruth (recorded by Ada) · Nov 23, 2026".
+ * @param {Pick<Story, "told_by" | "told_at" | "guest_name">} s
  */
-export const toldBy = s => [s.told_by?.name || "Someone", day(s.told_at)].filter(Boolean).join(" · ");
+export const toldBy = s => {
+  const rec = s.told_by?.name || "Someone";
+  const who = s.guest_name ? `${s.guest_name} (recorded by ${rec})` : rec;
+  return [who, day(s.told_at)].filter(Boolean).join(" · ");
+};
 
 /**
  * What a spoken story's transcript is now, in words: the transcript itself, or where it is. null for a typed one.
@@ -302,15 +310,24 @@ export const spoken = (path, clip) => `${path}${path.includes("?") ? "&" : "?"}s
  * One story, as both pages show it: who and when, the question it answers, the words (typed, or the transcript
  * of the recording, or where that is), and the recording to play.
  * @param {Story} s
- * @param {{ question?: boolean }} [options]   question: say which question it answers (not under the question itself)
+ * @param {{ question?: boolean, photo?: string | null }} [options]   question: say which question it answers; photo: highlight chapter jump
  * @returns {string}
  */
-export function storyHtml(s, { question = true } = {}) {
+export function storyHtml(s, { question = true, photo = null } = {}) {
   const tr = transcriptSays(s);
+  const chs = Array.isArray(s.chapters) ? s.chapters : [];
+  const match = photo ? chs.find(c => c.sha === photo) : null;
+  const actions = s.recording && chs.length
+    ? `<div class="story-ch-bar">`
+      + `<button type="button" class="btn pri sm" data-story-play="${s.id}">▶ Listen with photos (${chs.length})</button>`
+      + (match ? `<button type="button" class="btn sm" data-story-seek="${s.id}" data-sec="${match.start_sec}">Play from ${duration(match.start_sec) || "0:00"}</button>` : "")
+      + `</div>`
+    : "";
   return `<div class="story" data-story="${s.id}"><p class="told">${esc(toldBy(s))}${s.recording ? " · spoken" : ""}</p>`
     + (question && s.question ? `<p class="asked">Answering “${esc(s.question.text)}”</p>` : "")
     + (s.text ? `<p class="said">${esc(s.text)}</p>` : "")
     + (tr ? `<p class="said${tr.final ? "" : " pending"}"${s.transcript_error ? ` title="${esc(s.transcript_error)}"` : ""}>${esc(tr.text)}</p>` : "")
+    + actions
     + (s.recording ? `<div class="clip"><audio controls preload="none" src="${esc(s.recording.url)}" aria-label="The recording"></audio>`
       // a browser's MP4 says nothing of its length until it is played: the length the teller's page measured, beside it
       + (s.recording.seconds ? `<span class="clock num">${duration(s.recording.seconds)}</span>` : "") + `</div>` : "")
