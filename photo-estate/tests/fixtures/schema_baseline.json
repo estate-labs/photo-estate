@@ -310,7 +310,7 @@
    "table",
    "faces",
    "faces",
-   "CREATE TABLE faces(\n  id INTEGER PRIMARY KEY, sha256 TEXT, idx INT, model TEXT,\n  x REAL, y REAL, w REAL, h REAL,   -- the box, as fractions of the upright image\n  score REAL,                       -- detector confidence, 0-1\n  px INT,                           -- the box's longer side in pixels, at the size it was read\n  vec BLOB,                         -- float16 x 512, L2-normalised\n  person_id INT,                    -- persons.id; 0 = a face you chose not to name; NULL = unknown\n  source TEXT,                      -- who says so: 'you', 'google' or 'auto'\n  labeled_at TEXT)"
+   "CREATE TABLE faces(\n  id INTEGER PRIMARY KEY, sha256 TEXT, idx INT, model TEXT,\n  x REAL, y REAL, w REAL, h REAL,   -- the box, as fractions of the upright image\n  score REAL,                       -- detector confidence, 0-1\n  px INT,                           -- the box's longer side in pixels, at the size it was read\n  vec BLOB,                         -- float16 x 512, L2-normalised\n  person_id INT,                    -- persons.id; 0 = a face you chose not to name; NULL = unknown\n  source TEXT,                      -- who says so: 'you', 'google' or 'auto'\n  labeled_at TEXT, t REAL)"
   ],
   [
    "table",
