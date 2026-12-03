@@ -364,6 +364,9 @@ struct InfoView: View {
     @Binding var priv: PrivateLine?  // private to this member, or theirs to withdraw
     @Binding var stories: [Story]
     var go: (Query) -> Void
+    @State private var loadedOCR: String?
+
+    private var ocrText: String? { photo.ocr ?? loadedOCR }
 
     var body: some View {
         ScrollView {
@@ -408,6 +411,18 @@ struct InfoView: View {
                 if !photo.people.isEmpty { chips("With", photo.people, .person) }
                 if !photo.albums.isEmpty { chips("In", photo.albums, .album) }
                 if LocalPhotos.id(photo.sha) == nil { StoriesSection(sha: photo.sha, stories: $stories) }
+                if let text = ocrText, !text.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("TEXT IN PHOTO").font(.caption2.weight(.semibold)).kerning(1.2).foregroundStyle(.secondary)
+                        Text(text)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(Color.well, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                }
                 if photo.camera != nil || !exposure.isEmpty { camera }
                 Text([photo.filename, photo.w.flatMap { w in photo.h.map { "\(w) × \($0)" } } ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.caption).foregroundStyle(.tertiary).textSelection(.enabled)
@@ -418,6 +433,13 @@ struct InfoView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
+        .task(id: photo.sha) {
+            guard photo.ocr == nil, LocalPhotos.id(photo.sha) == nil else { return }
+            if let j = try? await API.get("api/photos/\(photo.sha)"),
+               let s = j["ocr"] as? String, !s.isEmpty {
+                loadedOCR = s
+            }
+        }
         .environment(\.colorScheme, .dark)
         .tint(.sunLit)
     }
