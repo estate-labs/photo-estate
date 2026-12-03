@@ -391,6 +391,11 @@ class Browse:
             for r in results:
                 if r.get("kind") == "video" and (at := c.moment(str(r["sha"]), vec)) is not None:
                     r["at"] = at
+        want_people: list[str] = list(dict.fromkeys([*(qs.get("person") or []), *names]))
+        if want_people and path != "/api/similar" and any(r.get("kind") == "video" for r in results):
+            for r in results:
+                if r.get("kind") == "video" and "at" not in r and (at := c.person_moment(str(r["sha"]), want_people)) is not None:
+                    r["at"] = at
         self.record(headers, "similar" if path == "/api/similar" else "search", qs, sha=one("sha") or None, text=text,
                     filters=applied, people=names, places=places, cursor=start, matching=int(len(order)),
                     ms=round((time.time() - t) * 1000),

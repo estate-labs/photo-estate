@@ -4,7 +4,7 @@
 # dependencies = [
 #   "onnxruntime>=1.17; sys_platform != 'linux' or platform_machine != 'x86_64'",
 #   "onnxruntime-gpu[cuda,cudnn]>=1.21; sys_platform == 'linux' and platform_machine == 'x86_64'",
-#   "numpy", "pillow>=10.0", "pillow-heif>=0.18",
+#   "numpy", "pillow>=10.0", "pillow-heif>=0.18", "av>=14.0",
 # ]
 # ///
 """
@@ -61,6 +61,7 @@ from typing import Literal
 
 import journal
 import pages   # the pages, with the shared stylesheet put in
+import video
 from core import config, events, schema
 from core.media import FACES_SKIP_EXT as SKIP_EXT   # RAW and GIF (core/media.py says why)
 from core.states import ClusterState
@@ -82,6 +83,7 @@ WINDOW = 2         # years either side of the photo whose named faces are compar
 SUGGEST = 0.30     # at or above this, the face is put to you as "is this ...?"
 AUTO = 0.50        # at or above this, and AUTO_MARGIN clear of the next person, it's named without asking
 AUTO_MARGIN = 0.12
+VIDEO_DEDUPE = 0.55   # per-video ArcFace cosine threshold: collapse repeated crops of the same person across frames
 ARC_TEMPLATE = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]]
 # The numbers of a People's groups of unnamed faces (unknown's `cluster`) start at its own multiple of 1000, from a
 # random place in each process, so a label names a group of the People that showed it or none (specs/People.tla).
@@ -92,7 +94,7 @@ def connect(db: str) -> sqlite3.Connection:
     con = sqlite3.connect(db, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, "faces", "members")   # members: the journal
+    schema.ensure(con, "faces", "members", "video")   # members: journal; video: live_pairs & video_frames
     return con
 
 
@@ -129,6 +131,39 @@ def _decode(job: tuple[str, str]):
             return sha, im.size, im.tobytes(), None
     except Exception as e:
         return sha, None, None, f"{type(e).__name__}: {e}"[:300]
+
+
+def _decode_video(job: tuple[str, str, list[float] | None]):
+    """Worker: decode upright keyframes of one video at SIDE, reusing video_frames timestamps when given."""
+    sha, path, at = job
+    try:
+        got = video.frames(path, at=at if at else None, side=SIDE)
+        if not got:
+            p = video.poster(path, side=SIDE)
+            if p is not None:
+                got = [(0.0, p)]
+        if not got:
+            return sha, [], "no decodable video frames"
+        return sha, [(t, im.size, im.tobytes()) for t, im in got], None
+    except Exception as e:
+        return sha, [], f"{type(e).__name__}: {e}"[:300]
+
+
+def dedupe_video_faces(candidates: list[tuple], alike: float = VIDEO_DEDUPE) -> list[tuple]:
+    """Keep one best-scoring, sharpest face crop per distinct person across a video's keyframes.
+    Each candidate is (t, x, y, w, h, score, px, vec, crop_im), where vec is an L2-normalised float32 vector.
+    Returns the kept candidates in chronological (t, x) order."""
+    if len(candidates) <= 1:
+        return list(candidates)
+    # Prefer high-confidence, well-sized faces (capping px at 200 so a huge blurry close-up doesn't beat a sharp mid-shot)
+    ranked = sorted(candidates, key=lambda c: float(c[5]) * min(int(c[6]), 200), reverse=True)
+    kept: list[tuple] = []
+    for cand in ranked:
+        vec = cand[7]
+        if any(float(vec @ k[7]) >= alike for k in kept):
+            continue
+        kept.append(cand)
+    return sorted(kept, key=lambda c: (float(c[0]), float(c[1])))
 
 
 # ── the models ──────────────────────────────────────────────────────────────────────────────────
@@ -255,18 +290,31 @@ class Models:
         return v / np.linalg.norm(v, axis=1, keepdims=True)
 
 
-def _bounded(pool, jobs, ahead: int):
-    """Decoded images, in order, with at most `ahead` decoded or decoding at once. Pool.imap queues
+def _bounded(pool, jobs, ahead: int, fn=_decode):
+    """Decoded items, in order, with at most `ahead` decoded or decoding at once. Pool.imap queues
     every job up front and the decoders outrun the models, so its finished images pile up in memory
     until macOS kills the process."""
     it, pending = iter(jobs), deque()
     for job in islice(it, ahead):
-        pending.append(pool.apply_async(_decode, (job,)))
+        pending.append(pool.apply_async(fn, (job,)))
     while pending:
         result = pending.popleft().get()
         for job in islice(it, 1):
-            pending.append(pool.apply_async(_decode, (job,)))
+            pending.append(pool.apply_async(fn, (job,)))
         yield result
+
+
+def _video_frame_times(con, shas: list[str]) -> dict[str, list[float]]:
+    """Distinct keyframe timestamps already chosen by embed.py in video_frames, per video sha."""
+    out: dict[str, list[float]] = {}
+    for i in range(0, len(shas), 500):
+        part = shas[i:i + 500]
+        for sha, t in con.execute(
+            f"SELECT DISTINCT sha256, t FROM video_frames WHERE sha256 IN ({','.join('?' * len(part))}) ORDER BY sha256, t",
+            part,
+        ):
+            out.setdefault(sha, []).append(float(t))
+    return out
 
 
 def cmd_run(a) -> None:
@@ -280,30 +328,38 @@ def cmd_run(a) -> None:
         " (SELECT 1 FROM face_scans s WHERE s.sha256=a.sha256 AND s.model=?) ORDER BY a.sha256",
         (a.after_rowid or 0, MODEL)).fetchall()
     todo = [(s, e) for s, e in todo if e not in SKIP_EXT][: a.limit or None]
+    videos = [] if getattr(a, "no_videos", False) else con.execute(
+        "SELECT a.sha256, a.ext FROM assets a WHERE a.kind='video' AND a.rowid > ? AND NOT EXISTS"
+        " (SELECT 1 FROM face_scans s WHERE s.sha256=a.sha256 AND s.model=?) AND NOT EXISTS"
+        " (SELECT 1 FROM live_pairs l WHERE l.clip=a.sha256) ORDER BY a.sha256",
+        (a.after_rowid or 0, MODEL)).fetchall()[: a.limit or None]
+    total = len(todo) + len(videos)
     if a.after_rowid is None:
         done, found = con.execute("SELECT count(*), coalesce(sum(n), 0) FROM face_scans WHERE model=?", (MODEL,)).fetchone()
-        print(f"{done} images already scanned ({found} faces), {len(todo)} to do", flush=True)
+        print(f"{done} assets already scanned ({found} faces), {len(todo)} images"
+              + (f", {len(videos)} videos" if videos else "") + " to do", flush=True)
     else:
-        print(f"{len(todo)} new images to scan", flush=True)
-    events.emit_progress("faces", 0, len(todo))
-    if not todo:
+        print(f"{len(todo)} new images" + (f", {len(videos)} new videos" if videos else "") + " to scan", flush=True)
+    events.emit_progress("faces", 0, total)
+    if not total:
         return
     models = Models(a.threads, device=a.device)
     print(f"face models on {models.device}", flush=True)
-    jobs = [(s, str(store / s[:2] / s[2:4] / f"{s}{e}")) for s, e in todo]
+    path_of = lambda s, e: str(store / s[:2] / s[2:4] / f"{s}{e}")
+    jobs = [(s, path_of(s, e)) for s, e in todo]
     t0 = last = time.time()
     n = nfaces = errors = 0
     scans, rows = [], []
 
     def flush():
         nonlocal scans, rows
-        con.executemany("INSERT INTO faces(sha256, idx, model, x, y, w, h, score, px, vec) VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        con.executemany("INSERT INTO faces(sha256, idx, model, x, y, w, h, score, px, vec, t) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
         con.executemany("INSERT OR REPLACE INTO face_scans VALUES (?,?,?,?,?)", scans)
         con.commit()
         scans, rows = [], []
 
     with Pool(a.workers) as pool:
-        for sha, size, raw, err in _bounded(pool, jobs, ahead=4 * a.workers):
+        for sha, size, raw, err in (_bounded(pool, jobs, ahead=4 * a.workers) if jobs else ()):
             n += 1
             if err:
                 errors += 1
@@ -318,7 +374,7 @@ def cmd_run(a) -> None:
                     x1, y1, x2, y2 = (float(c) for c in boxes[i])
                     x, y, w, h = x1 / size[0], y1 / size[1], (x2 - x1) / size[0], (y2 - y1) / size[1]
                     rows.append((sha, idx, MODEL, round(x, 5), round(y, 5), round(w, 5), round(h, 5),
-                                 round(float(scores[i]), 4), int(max(x2 - x1, y2 - y1)), v.astype(np.float16).tobytes()))
+                                 round(float(scores[i]), 4), int(max(x2 - x1, y2 - y1)), v.astype(np.float16).tobytes(), None))
                     dest = crop_path(cache, sha, idx)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     face_crop(im, x, y, w, h).save(dest, "JPEG", quality=82)
@@ -330,11 +386,57 @@ def cmd_run(a) -> None:
                 rate = n / (time.time() - t0)
                 print(f"{datetime.now():%H:%M:%S} {n}/{len(jobs)} {rate:.1f} img/s, {nfaces} faces,"
                       f" {errors} undecodable, ~{(len(jobs) - n) / rate / 3600:.1f} h left", flush=True)
-                events.emit_progress("faces", n, len(jobs))
+                events.emit_progress("faces", n, total)
                 last = time.time()
         flush()
-    dt = time.time() - t0
-    print(f"done: {n} images in {dt / 3600:.2f} h ({n / dt:.1f} img/s), {nfaces} faces, {errors} undecodable", flush=True)
+        if jobs:
+            dt = time.time() - t0
+            print(f"done: {n} images in {dt / 3600:.2f} h ({n / dt:.1f} img/s), {nfaces} faces, {errors} undecodable", flush=True)
+
+        if videos:
+            vtimes = _video_frame_times(con, [s for s, _ in videos])
+            vjobs = [(s, path_of(s, e), vtimes.get(s)) for s, e in videos]
+            t1 = last = time.time()
+            nv = vfaces = verrors = 0
+            for sha, decoded, err in _bounded(pool, vjobs, ahead=max(2, 2 * a.workers), fn=_decode_video):
+                nv += 1
+                if err:
+                    verrors += 1
+                    scans.append((sha, MODEL, 0, err, now()))
+                else:
+                    cands = []
+                    for ft, fsize, fraw in decoded:
+                        im = Image.frombytes("RGB", fsize, fraw)
+                        boxes, scores, kps = models.detect(im)
+                        big = [i for i in range(len(boxes)) if max(boxes[i, 2] - boxes[i, 0], boxes[i, 3] - boxes[i, 1]) >= MIN_PX]
+                        if not big:
+                            continue
+                        vecs = models.embed([models.aligned(im, kps[i]) for i in big])
+                        for i, v in zip(big, vecs):
+                            x1, y1, x2, y2 = (float(c) for c in boxes[i])
+                            x, y, w, h = x1 / fsize[0], y1 / fsize[1], (x2 - x1) / fsize[0], (y2 - y1) / fsize[1]
+                            px = int(max(x2 - x1, y2 - y1))
+                            cands.append((ft, x, y, w, h, float(scores[i]), px, v, face_crop(im, x, y, w, h)))
+                    kept = dedupe_video_faces(cands)
+                    for idx, (ft, x, y, w, h, sc, px, v, crop_im) in enumerate(kept):
+                        rows.append((sha, idx, MODEL, round(x, 5), round(y, 5), round(w, 5), round(h, 5),
+                                     round(sc, 4), px, v.astype(np.float16).tobytes(), round(float(ft), 2)))
+                        dest = crop_path(cache, sha, idx)
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        crop_im.save(dest, "JPEG", quality=82)
+                    vfaces += len(kept)
+                    scans.append((sha, MODEL, len(kept), None, now()))
+                if len(scans) >= 16:
+                    flush()
+                if time.time() - last >= 60:
+                    rate = nv / (time.time() - t1)
+                    print(f"{datetime.now():%H:%M:%S} {nv}/{len(vjobs)} videos ({rate:.2f}/s), {vfaces} faces,"
+                          f" {verrors} undecodable", flush=True)
+                    events.emit_progress("faces", n + nv, total)
+                    last = time.time()
+            flush()
+            dtv = max(time.time() - t1, 1e-6)
+            print(f"done: {nv} videos in {dtv / 60:.1f} m ({nv / dtv:.2f} vid/s), {vfaces} faces, {verrors} undecodable", flush=True)
 
 
 # ── who is who ──────────────────────────────────────────────────────────────────────────────────
@@ -1246,6 +1348,7 @@ def main() -> None:
     s.add_argument("--device", choices=DEVICES, default="auto",
                    help="where the models run: auto (an NVIDIA GPU when there is one, else the CPU), cuda or cpu")
     s.add_argument("--limit", type=int, default=0)
+    s.add_argument("--no-videos", action="store_true", help="scan still images only")
     s.set_defaults(fn=cmd_run)
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
     s = sub.add_parser("serve", help="the naming page")

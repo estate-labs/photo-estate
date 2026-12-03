@@ -439,6 +439,8 @@ ADDED = {
     # questions_per_week: this member's own allowance of questions (stories.py: NULL, the estate's ALLOWANCE)
     # default_scope: the Library scope this member opens on ("mine" | "everyone"; NULL: "everyone" for sysadmin, "mine" for members)
     "members": {"members": (("questions_per_week", "INT"), ("default_scope", "TEXT"))},
+    # t: seconds into a video where this face was detected (NULL for still images)
+    "faces": {"faces": (("t", "REAL"),)},
     # seconds: how long a recording is, as the teller's page measured it (a browser's MP4 says nothing of its length
     # until played); album_id: change_sets.id when told about an album; guest_name: who spoke in Kitchen Table Mode
     "stories": {"stories": (("seconds", "REAL"), ("album_id", "INT"), ("guest_name", "TEXT"))},

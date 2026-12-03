@@ -369,9 +369,14 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
             own(sha).pop(k, None)
     # Faces named on the People page (faces.py) count as people in the photo, alongside Google's tags.
     face_names = {}
+    face_t: dict[tuple[str, str], float] = {}
     for sha, name in optional("SELECT DISTINCT f.sha256, p.name FROM faces f JOIN persons p ON p.id=f.person_id"):
         if sha in meta:
             face_names.setdefault(sha, []).append(name)
+    for sha, name, t in optional("SELECT f.sha256, p.name, min(f.t) FROM faces f JOIN persons p ON p.id=f.person_id"
+                                 " WHERE f.t IS NOT NULL GROUP BY f.sha256, p.name"):
+        if sha in meta:
+            face_t[(sha, name)] = float(t)
     old_names = prev["face_names"] if prev else {}
     for sha in (face_names.keys() | old_names.keys()) if prev else face_names:
         if sha in fresh or face_names.get(sha) != old_names.get(sha):
@@ -543,8 +548,8 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
         year=year, ym=ym, m0=m0, nmonths=nmonths, cols=cols, event_of=event_of, trip_of=trip_of, said_fav=said_fav,
         fav_sharers=fav_sharers, sharers=sharers, shot=shot, ars=ars, oldest=oldest, newest=newest, single=single, multi=multi,
         people_ix=people_ix, who=who, where=where, cities=cities, common_place=common_place, word_re=word_re,
-        video=video, clips=clips, live=live, stills=stills, F=F, frame_of=frame_of, frame_t=frame_t, best=best,
-        rank=rank, secs=secs, score=score, raw=raw, model=model, demo=demo)
+        video=video, clips=clips, live=live, stills=stills, F=F, frame_of=frame_of, frame_t=frame_t, face_t=face_t,
+        best=best, rank=rank, secs=secs, score=score, raw=raw, model=model, demo=demo)
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -595,6 +600,7 @@ class Catalog:
     F: NDArray[np.float32]               # the videos' frame vectors, one row per frame kept (embed.py video_rows)
     frame_of: NDArray[np.int64]          # the place in the catalog of the video each row of F is from
     frame_t: NDArray[np.float32]         # seconds into its video
+    face_t: dict[tuple[str, str], float] # (video sha, person name) -> earliest second where their face was detected
     best: NDArray[np.intp] | None        # every photo, best first; None with no scorers
     rank: NDArray[np.int64] | None       # each photo's place in `best` (0 is the best); None with no scorers
     secs: NDArray[np.float64]            # when it was taken, in seconds (nan: undated), as stacks.py groups by
@@ -655,6 +661,11 @@ class Catalog:
         """Seconds into a video where it best matches `vec`: where to start playing it for a search."""
         rows = np.flatnonzero(self.frame_of == self.index[sha]) if sha in self.index else []
         return round(float(self.frame_t[rows[np.argmax(self.F[rows] @ vec)]]), 1) if len(rows) else None
+
+    def person_moment(self, sha: str, people: list[str]) -> float | None:
+        """Earliest second into a video where any of `people` was detected by faces.py."""
+        ts = [self.face_t[(sha, p)] for p in people if (sha, p) in self.face_t]
+        return round(min(ts), 1) if ts else None
 
     def scope_of(self, kind: str, ident: int):
         got = (self.events if kind == "event" else self.trips).get(ident)
