@@ -135,6 +135,21 @@ struct ViewerScreen: View {
                     .padding(.top, 3)
                     .accessibilityLabel("Open \(stories.count == 1 ? "1 story" : "\(stories.count) stories")")
                 }
+                if tile.video && tile.at > 0.5 {
+                    Button {
+                        Haptics.tick()
+                        playback.scrub(to: Double(tile.at), done: true)
+                    } label: {
+                        Label("Starts at \(Tile.clock(tile.at))", systemImage: "forward.end.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.sunLit)
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 3)
+                    .accessibilityLabel("Jump to \(Tile.clock(tile.at))")
+                }
                 if tile.live && !tile.video {
                     Label("LIVE", systemImage: "livephoto")
                         .font(.caption2.weight(.semibold)).kerning(1)
@@ -860,11 +875,24 @@ final class PhotoPage: UIViewController, UIScrollViewDelegate {
         failed = false
         problem.isHidden = true
         let sha = tile.sha, video = tile.video, at = Double(tile.at)
+        var didSeek = false
         movie.onReady = { [weak self] in
             guard let self else { return }
             self.patience?.cancel()
             self.spinner.stopAnimating()
-            self.playback.update(sha, length: self.movie.length, ready: true)
+            let len = self.movie.length
+            self.playback.update(sha, length: len, ready: true)
+            if video && at > 0.5 && !didSeek {
+                didSeek = true
+                let target = len > 0 ? min(at, max(0, len - 0.5)) : at
+                let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
+                self.movie.player?.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.up else { return }
+                        self.movie.player?.play()
+                    }
+                }
+            }
         }
         movie.onFailed = { [weak self] in self?.cannotPlay() }
         movie.onSize = { [weak self] in self?.fit($0) }
@@ -892,8 +920,12 @@ final class PhotoPage: UIViewController, UIScrollViewDelegate {
             self.movie.load(item)
             guard video else { return }
             self.playback.attach(sha, self.movie, length: Double(self.tile.dur))
-            if at > 0.5 { self.movie.player?.seek(to: CMTime(seconds: at, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in } }
-            self.movie.player?.play()
+            if at > 0.5 {
+                // Show the target timestamp on the playhead immediately; wait for `.readyToPlay` to seek cleanly.
+                self.playback.update(sha, time: at)
+            } else {
+                self.movie.player?.play()
+            }
             // Asked of a server that isn't there, AVPlayer can wait a long time before it gives up: say so sooner.
             self.patience?.cancel()
             self.patience = Task { [weak self] in

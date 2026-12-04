@@ -545,6 +545,35 @@ final class LibraryModel: ObservableObject {
             grid = GridData(tiles: tiles, grain: grain, id: grid.id + 1, reset: grid.reset + (reset && !didHead ? 1 : 0))
             describe(q, plan, scope)
             loading = false
+            // For local person searches that include videos, enrich video tiles with the exact timestamp where
+            // the person appears (`/api/moments`) so tapping a video jumps right to that moment.
+            if !isRanked, tiles.contains(where: \.video) {
+                let typedPeople = plan.applied.compactMap { f -> String? in
+                    let low = f.lowercased()
+                    if low.hasPrefix("person:") { return String(f.dropFirst(7)) }
+                    if low.hasPrefix("people:") { return String(f.dropFirst(7)) }
+                    return nil
+                }
+                let wantPeople = Array(Set(q.picked(.person) + plan.names + typedPeople)).filter { !$0.isEmpty }
+                if !wantPeople.isEmpty {
+                    let wantGen = g
+                    Task { @MainActor in
+                        let moments = await Remote.moments(people: wantPeople)
+                        guard wantGen == self.gen, !moments.isEmpty else { return }
+                        var updated = self.grid.tiles
+                        var changed = false
+                        for i in updated.indices where updated[i].video && updated[i].at <= 0 {
+                            if let t = moments[updated[i].sha], t > 0 {
+                                updated[i].at = t
+                                changed = true
+                            }
+                        }
+                        if changed {
+                            self.grid = GridData(tiles: updated, grain: self.grid.grain, id: self.grid.id + 1, reset: self.grid.reset)
+                        }
+                    }
+                }
+            }
             // Compute period cards, unhidden totals, and search vocab off the main actor so animations stay at 120fps.
             let snapTiles = tiles
             let wantPeriods = !isRanked && !flat

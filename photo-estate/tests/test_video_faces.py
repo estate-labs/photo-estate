@@ -166,3 +166,22 @@ def test_faces_cmd_run_scans_videos_skips_live_clips_and_sets_person_moment(tmp_
     assert len(data["results"]) == 1
     assert data["results"][0]["sha"] == sha_vid
     assert data["results"][0]["at"] == round(float(ft), 1)
+
+    # Typed person: substring filter (`q=person:ali`) also resolves to Alice and jumps to `at`
+    resp_typed = b.handle("GET", "/api/search", {"q": ["person:ali"]}, b"", {}, member=None)
+    assert resp_typed is not None and resp_typed[0] == 200
+    data_typed = json.loads(resp_typed[1])
+    assert [r["sha"] for r in data_typed["results"]] == [sha_vid]
+    assert data_typed["results"][0]["at"] == round(float(ft), 1)
+
+    # /api/moments returns video timestamps for local iOS person searches (both exact and substring)
+    resp_m = b.handle("GET", "/api/moments", {"person": ["ali"]}, b"", {}, member=None)
+    assert resp_m is not None and resp_m[0] == 200
+    assert json.loads(resp_m[1])["moments"] == {sha_vid: round(float(ft), 1)}
+
+    # /api/photos/<sha> includes chronological video moments and optional ?person= `at`
+    resp_p = b.handle("GET", f"/api/photos/{sha_vid}", {"person": ["ali"]}, b"", {}, member=None)
+    assert resp_p is not None and resp_p[0] == 200
+    pdata = json.loads(resp_p[1])
+    assert pdata["at"] == round(float(ft), 1)
+    assert pdata["moments"] == [{"person": "Alice", "t": round(float(ft), 1)}]
