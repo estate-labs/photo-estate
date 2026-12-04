@@ -822,14 +822,16 @@ private final class TileView: UIImageView {
         stack.isHidden = tile.stack < 2
         if !stack.isHidden { stack.text = String(tile.stack) }
         length.isHidden = !tile.video
-        if tile.video { length.text = Tile.clock(tile.dur) }
+        if tile.video {
+            length.text = tile.at > 0.5 ? "\(Tile.clock(tile.at)) / \(Tile.clock(tile.dur))" : Tile.clock(tile.dur)
+        }
         if tile.sha != sha { letGo(); clip = nil }
         marked = (tile.live || tile.stackLive) && !tile.video && !tile.isLocal
         stacked = tile.stack > 1
         live.isHidden = !marked
         hold.isEnabled = marked
         setNeedsLayout()
-        accessibilityLabel = [tile.video ? "video, \(Tile.clock(tile.dur))" : nil, marked ? "Live Photo" : nil,
+        accessibilityLabel = [tile.video ? (tile.at > 0.5 ? "video, starts at \(Tile.clock(tile.at)) of \(Tile.clock(tile.dur))" : "video, \(Tile.clock(tile.dur))") : nil, marked ? "Live Photo" : nil,
                               Dates.long(tile.when), tile.city?.split(separator: ",").first.map(String.init), tile.fav ? "favourite" : nil,
                               stack.isHidden ? nil : "stack of \(tile.stack)", tile.isLocal ? "not yet on the server" : nil]
             .compactMap { $0 }.joined(separator: ", ")

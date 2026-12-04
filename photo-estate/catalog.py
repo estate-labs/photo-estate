@@ -666,10 +666,50 @@ class Catalog:
         rows = np.flatnonzero(self.frame_of == self.index[sha]) if sha in self.index else []
         return round(float(self.frame_t[rows[np.argmax(self.F[rows] @ vec)]]), 1) if len(rows) else None
 
+    def resolve_people(self, queries: list[str]) -> list[str]:
+        """Resolve exact or case-insensitive substring person queries (e.g. 'ben' from person:ben) to canonical names."""
+        out: list[str] = []
+        seen: set[str] = set()
+        for q in queries:
+            q = q.strip()
+            if not q:
+                continue
+            if q in self.people_ix:
+                if q not in seen:
+                    seen.add(q)
+                    out.append(q)
+                continue
+            low = q.lower()
+            for name in self.people_ix:
+                if low in name.lower() and name not in seen:
+                    seen.add(name)
+                    out.append(name)
+        return out
+
     def person_moment(self, sha: str, people: list[str]) -> float | None:
         """Earliest second into a video where any of `people` was detected by faces.py."""
-        ts = [self.face_t[(sha, p)] for p in people if (sha, p) in self.face_t]
+        resolved = self.resolve_people(people)
+        ts = [self.face_t[(sha, p)] for p in resolved if (sha, p) in self.face_t]
         return round(min(ts), 1) if ts else None
+
+    def person_moments(self, people: list[str]) -> dict[str, float]:
+        """{video_sha: earliest_second} for every video where any of `people` was detected by faces.py."""
+        wanted = set(self.resolve_people(people))
+        if not wanted or not self.face_t:
+            return {}
+        best: dict[str, float] = {}
+        for (sha, name), t in self.face_t.items():
+            if name in wanted and (sha not in best or t < best[sha]):
+                best[sha] = t
+        return {sha: round(t, 1) for sha, t in best.items()}
+
+    def video_moments(self, sha: str) -> list[dict]:
+        """Chronological [{person, t}] list of named faces detected in a video."""
+        if not self.face_t:
+            return []
+        found = [(t, name) for (s, name), t in self.face_t.items() if s == sha]
+        found.sort()
+        return [{"person": name, "t": round(t, 1)} for t, name in found]
 
     def scope_of(self, kind: str, ident: int):
         got = (self.events if kind == "event" else self.trips).get(ident)

@@ -350,6 +350,11 @@ class Browse:
         one = lambda k, d="": (qs.get(k) or [d])[0]
         if path in ("/api/search", "/api/similar"):
             return self.search(v, path, qs, headers)
+        if path == "/api/moments":
+            people = qs.get("person") or []
+            moments = {sha: t for sha, t in c.person_moments(people).items()
+                       if (idx := c.index.get(sha)) is not None and v.shared[idx]}
+            return js({"moments": moments})
         if (pm := photo_re.match(path)) is not None:
             sha = pm[1]
             i = c.index.get(sha)
@@ -360,6 +365,11 @@ class Browse:
                 row["stack_live"] = clip
             if sha in c.ocr:
                 row["ocr"] = c.ocr[sha]
+            if row.get("kind") == "video":
+                if (vm := c.video_moments(sha)):
+                    row["moments"] = vm
+                if (qp := qs.get("person")) and (at := c.person_moment(sha, qp)) is not None:
+                    row["at"] = at
             return js(row)
         if path == "/api/log":  # the page reports photos opened or shared from a result list
             if one("ev") in ("open", "share") and sha_re.match(one("sha")):
@@ -447,7 +457,8 @@ class Browse:
             for r in results:
                 if r.get("kind") == "video" and (at := c.moment(str(r["sha"]), vec)) is not None:
                     r["at"] = at
-        want_people: list[str] = list(dict.fromkeys([*(qs.get("person") or []), *names]))
+        typed_people = [f.split(":", 1)[1] for f in applied if f.lower().startswith(("person:", "people:"))]
+        want_people: list[str] = list(dict.fromkeys([*(qs.get("person") or []), *names, *typed_people]))
         if want_people and path != "/api/similar" and any(r.get("kind") == "video" for r in results):
             for r in results:
                 if r.get("kind") == "video" and "at" not in r and (at := c.person_moment(str(r["sha"]), want_people)) is not None:

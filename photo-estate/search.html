@@ -1046,7 +1046,7 @@ const isVideo = r => r?.kind === "video";
 // What a tile says of its photo besides the picture: a video, how long it is (just that it is one, when
 // that is not known); a Live Photo, that it is one.
 const liveClip = (r, stacks) => !r || r.ghost || isVideo(r) ? null : r.live || (stacks && r.stack_live) || null;   // the clip a tile plays when held: its own, or its stack's
-const badge = (r, stacks) => isVideo(r) ? `<span class="dur" aria-label="Video${r.dur ? ", " + duration(r.dur) : ""}">${I.play}${r.dur ? duration(r.dur) : ""}</span>`
+const badge = (r, stacks) => isVideo(r) ? `<span class="dur" aria-label="Video${r.at > 0.5 ? ", starts at " + duration(r.at) : ""}${r.dur ? ", " + duration(r.dur) : ""}">${I.play}${r.at > 0.5 ? duration(r.at) + (r.dur ? " / " + duration(r.dur) : "") : (r.dur ? duration(r.dur) : "")}</span>`
   : liveClip(r, stacks) ? `<span class="lv" aria-label="Live Photo: press and hold to play it">${I.live}LIVE</span>` : "";
 const caption = r => { const d = dParts(when(r)); return [d && fMed.format(d), firstPart(r.city || "")].filter(Boolean).join("  ·  "); };
 const barH = () => $(TAB === "library" ? "#lbar" : TAB === "albums" ? "#abar" : "#sbar").offsetHeight;
@@ -2629,7 +2629,7 @@ function vChrome() {                                 // what and when, as a capt
   const r = shown(), d = dParts(when(r)), note = o.note || (cur.failed ? "The full-size image didn’t load" : "");
   $("#vPrev").disabled = VW.neighbour(-1) == null; $("#vNext").disabled = VW.neighbour(1) == null;
   const byOther = (r.sharers || []).map(memberName).filter(n => n && n !== ME?.name);
-  const subParts = [d && when(r).length > 10 && fTime.format(d), firstPart(r.city || ""), byOther.length ? `Shared by ${byOther.join(", ")}` : ""].filter(Boolean);
+  const subParts = [d && when(r).length > 10 && fTime.format(d), firstPart(r.city || ""), isVideo(r) && r.at > 0.5 ? `Starts at ${duration(r.at)}` : "", byOther.length ? `Shared by ${byOther.join(", ")}` : ""].filter(Boolean);
   $("#vTitle").innerHTML = `<b>${d ? fLong.format(d) : "Undated"}</b><span class="num">${esc(subParts.join("  ·  ")) || "&nbsp;"}</span>`;
   $("#vFavBtn").classList.toggle("on", !!r.fav); $("#vFavBtn").setAttribute("aria-pressed", !!r.fav);
   $("#vInfoBtn").classList.toggle("on", infoOn());
@@ -2825,6 +2825,9 @@ vid.addEventListener("loadedmetadata", () => {
   const r = shown();
   if (!VIDEO.is("video") || !isVideo(r) || VIDEO.sha !== r.sha) return;
   if (!vid.videoWidth || !vid.videoHeight) { if (VIDEO.failed(vid)) vCant(); return; }   // its sound and no picture: a picture this browser cannot decode
+  if (r.at > 0.5 && Math.abs((vid.currentTime || 0) - r.at) > 1.0) {
+    try { vid.currentTime = Math.min(r.at, Math.max(0, (vid.duration || r.at) - 0.5)); } catch (e) {}
+  }
   const ar = vid.videoWidth / vid.videoHeight;       // the shape the file has, if the catalog's was a guess: the viewer follows the file
   if (Math.abs(ar - (r.ar || 1.5)) > .02) { r.ar = ar; arrange(); }
 });

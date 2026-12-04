@@ -549,4 +549,17 @@ enum Remote {
                     text: j["text"] as? String ?? "", names: j["people"] as? [String] ?? [], places: j["places"] as? [String] ?? [],
                     filters: j["filters"] as? [String] ?? [])
     }
+
+    /// Video timestamps (seconds) where any of `people` first appear, from the server's in-memory face index.
+    static func moments(people: [String]) async -> [String: Float] {
+        guard !people.isEmpty else { return [:] }
+        var url = URLComponents(url: Server.baseURL.appendingPathComponent("api/moments"), resolvingAgainstBaseURL: false)!
+        url.queryItems = people.map { URLQueryItem(name: "person", value: $0) }
+        guard let u = url.url,
+              let (data, resp) = try? await session.data(from: u),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let m = j["moments"] as? [String: NSNumber] else { return [:] }
+        return m.mapValues(\.floatValue)
+    }
 }
