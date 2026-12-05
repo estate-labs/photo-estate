@@ -77,7 +77,10 @@ final class ForegroundUploader: ObservableObject {
         var i = 0
         while i < assets.count, !Task.isCancelled {
             let asset = assets.object(at: i)
-            if Gate.held(asset.localIdentifier, GateStore.read()) { kept += 1; i += 1; continue }   // kept back, or to look over
+            let st = GateStore.read()
+            if Gate.held(asset.localIdentifier, st) || (st.policy == .manual && !st.approved.contains(asset.localIdentifier)) {
+                kept += 1; i += 1; continue
+            }   // kept back, to look over, or switched to manual mid-flight
             var done = true, back = false
             for r in PHAssetResource.assetResources(for: asset) where UploadRequest.wanted(r) {
                 switch await upload(asset, r, batch) {
@@ -163,6 +166,12 @@ final class ForegroundUploader: ObservableObject {
         if hasAuth, let id = item.itemIdentifier,
            let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
             GateStore.update { Gate.pick([id], &$0) }
+            // Obey PhoneGate.tla: lift any tombstone on the server before uploading an explicitly picked photo.
+            if !GateStore.read().unsentLift.isEmpty { await GateModel.shared.tellServer() }
+            let st = GateStore.read()
+            if Gate.held(id, st) || st.lifting[id] != nil {
+                return .failed("Couldn't reach server to lift opt-out.")
+            }
             var anySent = false, anyKept: String? = nil
             for r in PHAssetResource.assetResources(for: asset) where UploadRequest.wanted(r) {
                 switch await upload(asset, r, batch) {
@@ -183,7 +192,14 @@ final class ForegroundUploader: ObservableObject {
             }
             defer { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
             let sha = try FileHash.sha256(picked.url)
-            if Gate.refused(sha, GateStore.read()) { return .kept(sha) }
+            if Gate.refused(sha, GateStore.read()) {
+                // Explicit user pick via PhotosPicker lifts any prior tombstone on the server first.
+                GateStore.update { Gate.liftHash(sha, &$0) }
+                await GateModel.shared.tellServer()
+                if Gate.refused(sha, GateStore.read()) || GateStore.read().unsentLift.contains(sha.lowercased()) {
+                    return .failed("Couldn't reach server to lift opt-out.")
+                }
+            }
             let fields = UploadRequest.Fields(
                 created: Self.exifDate(picked.url),
                 filename: picked.url.lastPathComponent,

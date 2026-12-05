@@ -311,9 +311,11 @@ ShareAfterAll(p) ==
   /\ UNCHANGED <<extVars, appVars, srvVars, byPol, recent, leak, unasked>>
   /\ Say
 
-\* GateModel.pick, Gate.pick: the member explicitly picks photo p on this iPhone to share (e.g. PhotosPicker
-\* under `manual`, or choosing a photo directly). For a photo already kept back, Gate.pick delegates to
-\* Gate.shareAfterAll (modeled by ShareAfterAll above).
+\* GateModel.pick, Gate.pick, ForegroundUploader.sendPicked, ForegroundUploader.runPicked, ForegroundUploader.uploadPicked:
+\* the member explicitly picks photo p on this iPhone to share (e.g. PhotosPicker under `manual`, or choosing a photo
+\* directly). For a photo already kept back, Gate.pick delegates to Gate.shareAfterAll (or Gate.liftHash when
+\* PhotosPicker has no PhotoKit auth) and uploadPicked awaits GateModel.tellServer() before uploading, obeying
+\* ShareAfterAll -> Tell -> Upload above.
 Pick(p) ==
   /\ policy # "none" /\ p \notin kept /\ p \notin lifting /\ p \notin approved
   /\ cand' = cand \ {p}

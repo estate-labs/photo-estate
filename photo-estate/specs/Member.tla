@@ -1,11 +1,13 @@
 ------------------------------- MODULE Member -------------------------------
 (* Who is let in: the rows of `members` (role sysadmin | member, status pending | active | revoked, never deleted;
    joined_at, when first let in; a name, standing for every other field) and their member_logins, written by
-   members.py (request, change; add, first_start, demo and agent only make rows), and a member's own agent on a
+   members.py (request, change, set_preference; add, first_start, demo and agent only make rows), and a member's own agent on a
    device, a row of `agent_bindings` (status pending | approved | revoked, node: the device), written by members.bind
    and members.decide_binding. Just as much a part of it is where these are read to let a request through:
      - photo_app.PhotoApp.who: the member a login is, from `roster`, a copy of members.by_login kept in memory and
-       read again by load_members after members.request (ask_in) and members.change (change_member) return, in the
+       read again by load_members after members.request (ask_in), members.change (change_member) and
+       members.set_preference (PhotoApp.update_me: active member updating only default_scope/upload_policy under _begin)
+       return, in the
        request's own thread; route() lets it through (PhotoApp.refusal) by http_util's Auth.allows (MEMBER:
        active; SYSADMIN: an active sysadmin) on that copy. Nothing else reads it again: a copy lives until the next
        load. members.change does not look at its actor: who may change members is the gate's alone;

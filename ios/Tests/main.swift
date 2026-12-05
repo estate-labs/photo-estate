@@ -600,5 +600,30 @@ test("Phase C StoryModel: ChapterRecorder, chapters, guest attribution, and albu
     check(ask.url?.path == "/api/questions" && ask.httpMethod == "POST", "POST /api/questions")
 }
 
+// MARK: PhoneGate Wave 2 regressions (liftHash, sent clears lifting, offline pendingPolicy round-trip)
+do {
+    var s = GateState()
+    s.policy = .manual
+    s.optedOut["p1"] = ["abc123"]
+    s.serverTombstones.insert("abc123")
+    s.unsentAdd = ["abc123"]
+    check(Gate.refused("ABC123", s), "refused before liftHash")
+    Gate.liftHash("ABC123", &s)
+    check(!Gate.refused("abc123", s), "not refused after liftHash")
+    check(s.unsentLift == ["abc123"] && s.unsentAdd.isEmpty && s.optedOut["p1"] == nil, "liftHash queued lift and cleared optOut")
+
+    s.lifting["p2"] = ["def456"]
+    s.approved = ["p2"]
+    Gate.sent("p2", &s)
+    check(s.lifting["p2"] == nil && !s.approved.contains("p2") && s.shared.contains("p2"), "sent clears lifting and approved")
+
+    var off = GateState()
+    off.policy = .manual
+    off.pendingPolicy = .manual
+    let encoded = try! JSONEncoder().encode(off)
+    let decoded = try! JSONDecoder().decode(GateState.self, from: encoded)
+    check(decoded.pendingPolicy == .manual && decoded.policy == .manual, "pendingPolicy persists across reload")
+}
+
 print(failures == 0 ? "ok: \(checks) checks passed" : "\(failures) of \(checks) checks failed")
 exit(failures == 0 ? 0 : 1)
