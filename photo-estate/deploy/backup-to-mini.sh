@@ -23,7 +23,7 @@ DB=${DB:-$HOME/estate/estate.db}
 REMOTE=${REMOTE-johns-mac-mini}            # empty string = local test mode
 REMOTE_DRIVE=${REMOTE_DRIVE:-/Volumes/estate}
 REMOTE_INBOX=${REMOTE_INBOX:-estate-backup-inbox}
-REMOTE_DRAIN=${REMOTE_DRAIN:-~/.local/bin/drain-estate-inbox.sh}
+REMOTE_DRAIN=${REMOTE_DRAIN:-'$HOME/.local/bin/drain-estate-inbox.sh'}
 REMOTE_RSYNC=${REMOTE_RSYNC:-/opt/homebrew/bin/rsync}
 LOCAL_MANIFEST=${LOCAL_MANIFEST:-$HOME/.local/state/estate-backup-manifest.txt}
 PENDING_FILE=${PENDING_FILE:-$HOME/.local/state/estate-inbox-pending}
