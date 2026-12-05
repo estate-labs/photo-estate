@@ -11,6 +11,7 @@ import csv, json, sys, tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest  # noqa: F401
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "aesthetics"))
 import train_taste as tt  # noqa: E402

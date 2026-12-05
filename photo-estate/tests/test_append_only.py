@@ -36,7 +36,25 @@ FLAGS = hasattr(os, "chflags")
 
 
 def run(*args, ok=True) -> subprocess.CompletedProcess:
-    r = subprocess.run([sys.executable, str(ROOT / "estate.py"), *map(str, args)], cwd=ROOT, capture_output=True, text=True)
+    import contextlib
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    old_argv = sys.argv
+    sys.argv = [str(ROOT / "estate.py"), *map(str, args)]
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                estate.main()
+                rc = 0
+            except SystemExit as e:
+                if isinstance(e.code, str):
+                    err_buf.write(e.code + "\n")
+                rc = int(e.code) if isinstance(e.code, int) else (1 if e.code else 0)
+            except Exception as e:
+                err_buf.write(f"{type(e).__name__}: {e}\n")
+                rc = 1
+    finally:
+        sys.argv = old_argv
+    r = subprocess.CompletedProcess(sys.argv, rc, out_buf.getvalue(), err_buf.getvalue())
     assert (r.returncode == 0) == ok, r.stdout + r.stderr
     return r
 

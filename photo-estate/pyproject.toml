@@ -71,7 +71,10 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.15",
     "pyright>=1.1.400",
-    "playwright",          # tests/test_pages_browser.py (slow tier); skipped when it has no Chromium to run
+]
+browser = [
+    { include-group = "dev" },
+    "playwright",          # tests/test_*_browser.py (slow tier); kept out of dev so CI doesn't download 51 MiB unused
 ]
 
 [tool.uv]
@@ -79,8 +82,7 @@ package = false            # a folder of scripts, not an installable package
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# pytester runs pytest inside a test: tests/test_harness.py uses it to check the runner itself.
-addopts = ["-ra", "--strict-markers", "-p", "pytester"]
+addopts = ["-ra", "--strict-markers"]
 markers = [
     "legacy: a self-running script in tests/, run whole as a subprocess (see tests/conftest.py)",
     "slow: needs the ML stack or takes minutes; left out of CI with -m \"not slow\"",

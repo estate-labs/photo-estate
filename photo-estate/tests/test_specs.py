@@ -122,9 +122,18 @@ def start(items) -> None:
             tmp.mkdir(parents=True)
             cmd = [java, f"-Djava.io.tmpdir={tmp}", "-cp", str(jar), "tlc2.TLC", "-workers", str(w),
                    "-metadir", str(base / cfg.name / "states"), "-config", cfg.name, module]
-            proc = subprocess.Popen(cmd, cwd=SPECS, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            with _procs_lock:
-                _procs.append(proc)
+            # Serialize Popen across worker threads (and retry once on transient Linux EFAULT from concurrent posix_spawn).
+            proc = None
+            for attempt in range(2):
+                try:
+                    with _procs_lock:
+                        proc = subprocess.Popen(cmd, cwd=SPECS, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                        _procs.append(proc)
+                    break
+                except OSError as exc:
+                    if exc.errno != 14 or attempt == 1:
+                        raise
+            assert proc is not None
             try:
                 out, err = proc.communicate(timeout=900)
             except subprocess.TimeoutExpired:

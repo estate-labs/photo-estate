@@ -38,18 +38,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent      # photo-estate/
 DEMO = ROOT / "demo"
 
-# Every self-running script, with the markers that say what it needs. Times are on an M-series Mac
-# with warm uv caches. The fast tier needs only the dev group (numpy, pillow, pillow-heif) and uv.
-FAST: tuple[str, ...] = ()
+# Remaining slow self-running server/model scripts (all fast tests are native pytest modules).
 LEGACY: dict[str, tuple[str, ...]] = {
-    "test_aesthetics_judge.py": FAST,                  # ~13 s, numpy; local HTTP server in a thread
-    "test_aesthetics_taste.py": FAST,                  # <1 s, numpy
-    "test_intake.py": FAST,                            # ~10 s, the setup server, no models
-    "test_poc.py": FAST,                               # ~6 s, `uv run --script estate.py` (exif checks skip without exiftool)
-    "test_scores.py": FAST,                            # <1 s, numpy
-    "test_stacks.py": FAST,                            # <1 s, numpy
-    "test_sync.py": FAST,                              # ~1 s
-    "test_upload.py": FAST,                            # ~12 s, `uv run --script estate.py`
     "test_changes.py": ("slow", "server"),             # ~3 s once embed.py's environment exists
     "test_favorite.py": ("slow", "server"),
     "test_layout.py": ("slow", "server"),
@@ -57,7 +47,7 @@ LEGACY: dict[str, tuple[str, ...]] = {
     "test_mcp.py": ("slow", "server"),                 # ~5 s with the model, ~2 min without (a search waits it out)
     "test_albums.py": ("slow", "server", "model"),     # text search ("latte art") needs the model
     "test_connections.py": ("slow", "server", "model"),
-    "test_compare.py": ("slow", "server", "model"),   # /compare: the app's own model loaded twice  # uploads are embedded as they arrive
+    "test_compare.py": ("slow", "server", "model"),   # /compare: the app's own model loaded twice
 }
 TIMEOUT = {"fast": 300, "slow": 1800}                  # seconds, per script
 
