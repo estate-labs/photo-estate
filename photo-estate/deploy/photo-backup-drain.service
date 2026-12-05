@@ -1,0 +1,13 @@
+[Unit]
+Description=Photo Estate: auto-drain spooled Mac mini backup inbox once /Volumes/estate mounts
+After=network-online.target
+RequiresMountsFor=/mnt/data
+ConditionPathExists=%h/.local/state/estate-inbox-pending
+
+[Service]
+Type=oneshot
+ExecStart=%h/src/photo-estate/photo-estate/deploy/backup-to-mini.sh --drain-only
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=append:%h/.local/state/photo-backup.log
+StandardError=append:%h/.local/state/photo-backup.log

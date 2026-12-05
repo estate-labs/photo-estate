@@ -31,6 +31,7 @@ def _env(tmp_path: Path, *, drive: Path, min_free_gb: int = 0) -> dict[str, str]
         "REMOTE_INBOX": str(tmp_path / "inbox"),
         "REMOTE_DRAIN": str(DRAIN),
         "LOCAL_MANIFEST": str(tmp_path / "state" / "manifest.txt"),
+        "PENDING_FILE": str(tmp_path / "state" / "inbox-pending"),
         "BACKUP_LOCK": str(tmp_path / "backup.lock"),
         "DRAIN_LOCK": str(tmp_path / "drain.lock"),
         "CHECK_MOUNT": "0",
@@ -89,11 +90,22 @@ def test_mounted_sync_then_unplugged_incremental_spool_then_mount_drain(tmp_path
     r2b = subprocess.run(["bash", str(BACKUP)], env=_env(tmp_path, drive=unplugged), capture_output=True, text=True, check=True)
     assert "SPOOLED 4 incremental file(s)" in r2b.stdout
     assert sorted(p.name for p in (inbox / "catalog-backups").iterdir()) == ["estate-04.db", "estate-05.db"]
+    pending = tmp_path / "state" / "inbox-pending"
+    assert pending.exists()
 
-    # 3. Drive is plugged back in: LaunchAgent runs drain-estate-inbox.sh
-    drain_env = {**os.environ, "DRIVE": str(drive), "INBOX": str(inbox), "DRAIN_LOCK": str(tmp_path / "drain.lock"), "CHECK_MOUNT": "0"}
-    r3 = subprocess.run(["bash", str(DRAIN)], env=drain_env, capture_output=True, text=True, check=True)
-    assert "manifest updated:" in r3.stdout
+    # 2c. --drain-only while still unplugged exits cleanly and keeps pending marker
+    r2c = subprocess.run(
+        ["bash", str(BACKUP), "--drain-only"], env=_env(tmp_path, drive=unplugged), capture_output=True, text=True, check=True
+    )
+    assert "waiting" in r2c.stdout
+    assert pending.exists()
+
+    # 3. Drive is plugged back in: --drain-only (5-min SSH timer) drains inbox and clears pending marker
+    r3 = subprocess.run(
+        ["bash", str(BACKUP), "--drain-only"], env=_env(tmp_path, drive=drive), capture_output=True, text=True, check=True
+    )
+    assert "inbox drained" in r3.stdout
+    assert not pending.exists()
 
     # Everything spooled moved onto the external drive, and inbox has zero files left (only .manifest)
     assert (drive / "store" / "cc" / "dd" / ("b" * 64 + ".heic")).read_bytes() == b"photo-2"
