@@ -66,8 +66,11 @@ def _specs(session: pytest.Session):
 
 def pytest_collection_finish(session: pytest.Session) -> None:
     # The TLA+ models take minutes and each has a core to itself: they are started now, to be checked while
-    # the tests before test_specs.py run (its docstring).
-    if (specs := _specs(session)) and not session.config.option.collectonly:
+    # the tests before test_specs.py run (its docstring). Under pytest-xdist every worker collects the full
+    # suite independently, so pre-starting here would run every model N times in parallel; workers run only
+    # the configs xdist assigns to them, on demand in the `tlc` fixture.
+    if ((specs := _specs(session)) and not session.config.option.collectonly
+            and not hasattr(session.config, "workerinput")):
         specs.start(session.items)
 
 
