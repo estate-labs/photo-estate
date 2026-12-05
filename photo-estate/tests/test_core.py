@@ -138,71 +138,31 @@ def every_open_path(td: Path) -> dict:
     scores.save(con, "quality", "m", [1.0])          # scorers are made when a scorer is installed
     con.execute("DELETE FROM scorers")
     con.commit()
-    schema.ensure(con, "favorites", "members", "lenses", "stories")   # what PhotoApp runs when it opens the catalog
+    schema.ensure(con, *schema.CATALOG_AREAS)
     con.close()
     sync.Feed(td / "sync-feed.db")
     Store(td / "intake.db")
     return {"catalog": master(db), "sync": master(td / "sync-feed.db"), "intake": master(td / "intake.db")}
 
 
-def test_fresh_databases_match_what_the_old_code_made(tmp_path):
-    """schema_baseline.json is sqlite_master as the code before #85 left it, captured from that code's own
-    open paths (estate/embed/faces.connect, Changes, Tasks, scores.SCHEMA, set_favorites' CREATE, Feed, Store),
-    and what has been added to it since in the fixture itself: the members area (members, member_logins,
-    journal), agent_tasks.acting_for, the lenses area (lenses, subscriptions, shown, member_favorites),
-    change_sets.owner and lens_id, as ALTER TABLE ... ADD COLUMN writes them into the table's SQL, the
-    inbox (inbox_items and its index, in the members area), `private` (multiplayer phase 5, in the catalog area),
-    and phase 7's: the stories area (questions, asked, stories, story_photos and their triggers, listener_cursors),
-    change_sets.grows_from, agent_tasks.started_by and members.questions_per_week; and phase 8's agent_bindings (and
-    its index, in the members area) and stories.seconds; and private.reviewed_at (the review of held photos)."""
-    baseline = json.loads((FIXTURES / "schema_baseline.json").read_text())
-    # Tables newer than the baseline: only ever added (the video area: live_pairs and video_frames). They
-    # must be there, and everything else must be as the old code made it.
-    since = {"live_pairs", "video_frames", "story_transcript_edits", "story_chapters"}
-    old_only = lambda rows: [r for r in rows if r[2] not in since]
+def test_fresh_databases_and_ensure_are_idempotent(tmp_path):
+    """Opening every path matches schema.ensure(con, *schema.CATALOG_AREAS), and running ensure twice changes nothing."""
     got = every_open_path(tmp_path)
-    assert since <= {r[1] for r in got["catalog"] if r[0] == "table"}
-    assert {**got, "catalog": old_only(got["catalog"])} == baseline
     one = tmp_path / "one.db"
     con = sqlite3.connect(one)
     schema.ensure(con, *schema.CATALOG_AREAS)
+    first = master(one)
+    schema.ensure(con, *schema.CATALOG_AREAS)
+    second = master(one)
     con.close()
-    assert old_only(master(one)) == baseline["catalog"]
+    assert first == second == got["catalog"]
+    tables = {r[1] for r in first if r[0] == "table"}
+    assert {"assets", "embeddings", "live_pairs", "video_frames", "faces", "change_sets", "agent_tasks",
+            "scorers", "members", "lenses", "member_favorites", "stories", "story_chapters"} <= tables
 
 
-def test_old_change_tables_are_migrated_with_their_data(tmp_path):
-    """A catalog from before albums: change_sets without done_at/kind/query, change_items without
-    section/position. Opening it adds the columns, with their defaults, and keeps every row."""
-    import changes
-    db = tmp_path / "estate.db"
-    con = sqlite3.connect(db)
-    con.executescript("""
-        CREATE TABLE change_sets(id INTEGER PRIMARY KEY, title TEXT, prompt TEXT, op TEXT DEFAULT 'hide',
-          status TEXT DEFAULT 'open', created_by TEXT, created_at TEXT, updated_at TEXT, applied_at TEXT, reverted_at TEXT);
-        CREATE TABLE change_items(set_id INT, sha256 TEXT, decision TEXT DEFAULT 'pending', applied INT DEFAULT 0,
-          score REAL, reason TEXT, decided_at TEXT, PRIMARY KEY(set_id, sha256));
-        INSERT INTO change_sets(id, title, status) VALUES (7, 'old set', 'done');
-        INSERT INTO change_items(set_id, sha256, decision, applied, reason) VALUES (7, 'aa', 'accept', 1, 'why');
-    """)
-    con.close()
-    changes.Changes(str(db), facts=lambda s: None, shown=lambda s: {})
-    changes.Changes(str(db), facts=lambda s: None, shown=lambda s: {})     # twice: nothing more to do
-    con = sqlite3.connect(db)
-    cols = lambda t: [r[1] for r in con.execute(f"PRAGMA table_info({t})")]
-    assert cols("change_sets")[-7:] == ["reverted_at", "done_at", "kind", "query", "owner", "lens_id",   # (lenses: phase 3)
-                                        "grows_from"]                                             # (series: phase 7)
-    assert cols("change_items")[-2:] == ["section", "position"]
-    assert con.execute("SELECT id, title, status, done_at, kind, query FROM change_sets").fetchall() == \
-        [(7, "old set", "done", None, "list", None)]
-    assert con.execute("SELECT set_id, sha256, decision, applied, reason, section, position FROM change_items").fetchall() == \
-        [(7, "aa", "accept", 1, "why", None, None)]
-    assert con.execute("SELECT count(*) FROM sqlite_master WHERE name='hidden'").fetchone()[0] == 1
-    con.close()
-
-
-def test_ensure_on_an_existing_catalog_only_adds(tmp_path, demo_dir):
-    """The demo catalog (a copy) stands in for one made by older code: every table it has keeps its
-    definition and its rows; the areas it lacked are added."""
+def test_ensure_on_an_existing_catalog_keeps_rows(tmp_path, demo_dir):
+    """Running schema.ensure on the demo catalog is a no-op that preserves every table and row."""
     db = tmp_path / "estate.db"
     shutil.copyfile(demo_dir / "estate.db", db)
     before = {r[1]: r for r in master(db)}
@@ -214,7 +174,7 @@ def test_ensure_on_an_existing_catalog_only_adds(tmp_path, demo_dir):
     after = {r[1]: r for r in master(db)}
     assert all(after[name] == row for name, row in before.items())
     assert {t: con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in counts} == counts
-    assert {"favorites", "change_sets", "agent_tasks", "faces", "scorers"} <= after.keys()
+    assert {"member_favorites", "change_sets", "agent_tasks", "faces", "scorers"} <= after.keys()
     con.close()
 
 
@@ -233,11 +193,10 @@ def demo_app():
     return PhotoApp(embed.parser().parse_args(["serve", "--demo", "--no-pregenerate"]))
 
 
-def test_favorites_table_is_made_when_the_app_opens(demo_app):
-    """Before #85 it was made inside set_favorites, on the first favourite (the demo catalog has none)."""
+def test_member_favorites_table_is_made_when_the_app_opens(demo_app):
     con = sqlite3.connect(f"file:{demo_app.a.db}?mode=ro", uri=True)
     try:
-        assert con.execute("SELECT count(*) FROM favorites").fetchone() == (0,)
+        assert con.execute("SELECT count(*) FROM member_favorites").fetchone() == (0,)
     finally:
         con.close()
 

@@ -116,12 +116,6 @@ def disk_stats(db: str, store: str, caches: list) -> dict:
     con = sqlite3.connect(db, timeout=60)
     one = lambda q, *a: con.execute(q, a).fetchone()
 
-    def opt(q, *a):
-        try:
-            return con.execute(q, a).fetchall()
-        except sqlite3.OperationalError:
-            return []
-
     kinds = {k: {"n": n, "bytes": s} for k, n, s in con.execute(
         "SELECT kind, count(*), coalesce(sum(size), 0) FROM assets GROUP BY kind")}
     by_ext = [[e, k, n, s] for e, k, n, s in con.execute(
@@ -130,15 +124,11 @@ def disk_stats(db: str, store: str, caches: list) -> dict:
     seen = one("SELECT coalesce(sum(a.size), 0) FROM occurrences o JOIN assets a USING(sha256)")[0]
     stored = sum(v["bytes"] for v in kinds.values())
     mp = one("SELECT coalesce(sum(width * height), 0) / 1e6 FROM assets WHERE kind='image'")[0]
-    try:       # (no file of a photo private to anyone: private.py; the counts here are the machine's, of every file)
-        con.execute("SELECT 1 FROM private LIMIT 1")
-        not_private = " WHERE a.sha256 NOT IN (SELECT sha256 FROM private WHERE released_at IS NULL)"
-    except sqlite3.OperationalError:
-        not_private = ""
     biggest = [[s, e, p] for s, e, p in con.execute(
         "SELECT a.size, a.ext, (SELECT filename FROM occurrences o WHERE o.sha256 = a.sha256 LIMIT 1)"
-        f" FROM assets a{not_private} ORDER BY a.size DESC LIMIT 5")]
-    video = opt("SELECT coalesce(sum(duration), 0), count(*) FROM exif WHERE duration > 0")
+        " FROM assets a WHERE a.sha256 NOT IN (SELECT sha256 FROM private WHERE released_at IS NULL)"
+        " ORDER BY a.size DESC LIMIT 5")]
+    video = con.execute("SELECT coalesce(sum(duration), 0), count(*) FROM exif WHERE duration > 0").fetchall()
     counts = {}
     for name, q in (("embeddings", "SELECT count(*) FROM embeddings WHERE vec IS NOT NULL"),
                     ("embedding_errors", "SELECT count(*) FROM embeddings WHERE vec IS NULL"),
@@ -148,11 +138,13 @@ def disk_stats(db: str, store: str, caches: list) -> dict:
                     ("persons", "SELECT count(*) FROM persons"),
                     ("images_scanned_for_faces", "SELECT count(*) FROM face_scans"),
                     ("tags", "SELECT count(*) FROM tags"), ("sidecars", "SELECT count(*) FROM sidecars")):
-        r = opt(q)
-        counts[name] = r[0][0] if r else None
-    tables = [[n, s] for n, s in opt("SELECT name, sum(pgsize) FROM dbstat GROUP BY name ORDER BY 2 DESC")
-              if not n.startswith("sqlite_")][:14]   # dbstat is missing from some SQLite builds: then empty
-    recent = [[n, e, m, na, b, f] for n, e, m, na, b, f in opt(
+        counts[name] = one(q)[0]
+    try:   # dbstat is missing from some SQLite builds: then empty
+        tables = [[n, s] for n, s in con.execute("SELECT name, sum(pgsize) FROM dbstat GROUP BY name ORDER BY 2 DESC")
+                  if not n.startswith("sqlite_")][:14]
+    except sqlite3.OperationalError:
+        tables = []
+    recent = [[n, e, m, na, b, f] for n, e, m, na, b, f in con.execute(
         "SELECT name, entries, media, new_assets, bytes_new, finished_at FROM sources"
         " ORDER BY finished_at DESC LIMIT 8")]
     con.close()

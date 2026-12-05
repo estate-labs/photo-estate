@@ -146,7 +146,7 @@ def everyone(con: sqlite3.Connection) -> list[dict]:
     logins: dict[int, list[dict]] = {}
     for login, mid, at in con.execute("SELECT login, member_id, added_at FROM member_logins ORDER BY added_at, login"):
         logins.setdefault(mid, []).append({"login": login, "added_at": at})
-    persons = dict(con.execute("SELECT id, name FROM persons")) if _has(con, "persons") else {}
+    persons = dict(con.execute("SELECT id, name FROM persons"))
     out = []
     for row in con.execute(f"SELECT {COLS} FROM members m ORDER BY CASE status WHEN 'pending' THEN 0"
                            " WHEN 'active' THEN 1 ELSE 2 END, id"):
@@ -157,11 +157,7 @@ def everyone(con: sqlite3.Connection) -> list[dict]:
 
 
 def persons(con: sqlite3.Connection) -> list[dict]:
-    return [{"id": i, "name": n} for i, n in con.execute("SELECT id, name FROM persons ORDER BY name")] if _has(con, "persons") else []
-
-
-def _has(con: sqlite3.Connection, table: str) -> bool:
-    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+    return [{"id": i, "name": n} for i, n in con.execute("SELECT id, name FROM persons ORDER BY name")]
 
 
 def _add(con, name: str, login: str | None, role: str, status: str, upload_policy: str, actor: int | None,
@@ -261,7 +257,7 @@ def change(con: sqlite3.Connection, mid: int, actor: int | None, **fields) -> Me
         if new["status"] != m.status and new["status"] not in MEMBER_MOVES[m.status]:
             raise ValueError(f"a member who is {m.status} is not made {new['status']}")
         if new["person_id"] is not None:
-            if not isinstance(new["person_id"], int) or isinstance(new["person_id"], bool) or not _has(con, "persons") \
+            if not isinstance(new["person_id"], int) or isinstance(new["person_id"], bool) \
                     or not con.execute("SELECT 1 FROM persons WHERE id=?", (new["person_id"],)).fetchone():
                 raise ValueError("no such person")
         diff = {k: [getattr(m, k), new[k]] for k in FIELDS if getattr(m, k) != new[k]}
@@ -275,7 +271,7 @@ def change(con: sqlite3.Connection, mid: int, actor: int | None, **fields) -> Me
         journal.append(con, actor, "member.changed", f"member:{mid}", diff)
         if m.status == "pending" and new["status"] != "pending":     # let in or turned away: the request is decided
             member_inbox.close(con, "member_request", f"member:{mid}")
-        if new["status"] == "revoked" and m.status != "revoked" and _has(con, "agent_bindings"):
+        if new["status"] == "revoked" and m.status != "revoked":
             # their own agents wait to be allowed again: nobody is asked when the member is let back in (issue #130)
             for bid, device in con.execute("SELECT id, device FROM agent_bindings WHERE member_id=? AND status='approved'",
                                            (mid,)).fetchall():
@@ -335,8 +331,6 @@ def _waiting(con, mid: int) -> None:
             f"SELECT m.id, m.name, (SELECT login FROM member_logins WHERE member_id=m.id ORDER BY added_at LIMIT 1)"
             f" FROM members m WHERE m.status='pending' AND {PEOPLE} AND m.id != ? ORDER BY m.id", (mid,)).fetchall():
         member_inbox.put(con, [mid], "member_request", f"member:{other}", f"{name} asks to be let in ({login})")
-    if not _has(con, "lenses"):
-        return
     first = (member_inbox.sysadmins(con) or [None])[0]               # whose a lens with no owner is
     for lid, owner, title in con.execute("SELECT id, owner, title FROM lenses WHERE proposed_at IS NOT NULL"
                                          " AND estate_default=0 ORDER BY id").fetchall():

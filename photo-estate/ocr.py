@@ -54,7 +54,7 @@ def connect(db: str) -> sqlite3.Connection:
     con = sqlite3.connect(db, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, "catalog")
+    schema.ensure(con, *schema.CATALOG_AREAS)
     return con
 
 
@@ -92,24 +92,15 @@ def _poly_area(pts) -> float:
 
 
 def extract_lines(result, img_size: tuple[int, int], min_conf: float = MIN_CONF) -> tuple[list[str], float, float]:
-    """Normalize RapidOCR v2 output (or list of (box, txt, score) tuples) into (lines, avg_conf, text_area_ratio)."""
-    items: list[tuple] = []
-    if result is None:
+    """Normalize RapidOCR v2 output into (lines, avg_conf, text_area_ratio)."""
+    if result is None or not (hasattr(result, "txts") and hasattr(result, "scores")):
         return [], 0.0, 0.0
-    if hasattr(result, "txts") and hasattr(result, "scores"):
-        txts = result.txts or ()
-        scores = result.scores or ()
-        boxes = getattr(result, "boxes", None)
-        if boxes is None:
-            boxes = [None] * len(txts)
-        items = list(zip(boxes, txts, scores))
-    elif isinstance(result, (list, tuple)):
-        # rapidocr_onnxruntime legacy returns (entries, elapse) where elapse may be a list of floats
-        seq = result[0] if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], list) else result
-        if isinstance(seq, list):
-            for entry in seq:
-                if isinstance(entry, (list, tuple)) and len(entry) >= 3:
-                    items.append((entry[0], entry[1], entry[2]))
+    txts = result.txts or ()
+    scores = result.scores or ()
+    boxes = getattr(result, "boxes", None)
+    if boxes is None:
+        boxes = [None] * len(txts)
+    items = list(zip(boxes, txts, scores))
 
     lines: list[str] = []
     confs: list[float] = []
@@ -154,10 +145,7 @@ class Engine:
         if use_cuda:
             # Avoid cuDNN exhaustive conv benchmarking on every varying image/crop aspect ratio
             params["EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search"] = "HEURISTIC"
-        try:
-            self.ocr = RapidOCR(params=params)
-        except TypeError:
-            self.ocr = RapidOCR()
+        self.ocr = RapidOCR(params=params)
         self.device = "cuda" if use_cuda else "cpu"
 
     def run(self, img_rgb):
@@ -233,30 +221,14 @@ def select_todo(con: sqlite3.Connection, after_rowid: int | None = None,
         return [(s, e) for s, e, *_ in rows][: limit or None]
 
     from catalog import is_screenshot
-    held = set()
-    try:
-        held = {s for s, in con.execute("SELECT DISTINCT sha256 FROM private WHERE released_at IS NULL")}
-    except sqlite3.OperationalError:
-        pass
-    phone_shots = set()
-    try:
-        phone_shots = {s for s, in con.execute("SELECT sha256 FROM xmp WHERE phone_screenshot=1")}
-    except sqlite3.OperationalError:
-        pass
-    cameras = {}
-    try:
-        cameras = {s: c for s, c in con.execute("SELECT sha256, camera FROM exif WHERE camera IS NOT NULL")}
-    except sqlite3.OperationalError:
-        pass
-    paths = {}
-    for s, p in con.execute("SELECT sha256, dir || '/' || filename FROM occurrences"):
-        paths.setdefault(s, p)
+    import private
+    held = {s for s, in con.execute("SELECT DISTINCT sha256 FROM private WHERE released_at IS NULL")}
+    facts = private._facts(con, [r[0] for r in rows])
 
     out: list[tuple[str, str]] = []
-    for sha, ext, w, h, _ in rows:
-        if sha in held or sha in phone_shots or is_screenshot(
-            {"ext": ext, "w": w, "h": h, "camera": cameras.get(sha), "path": paths.get(sha)}
-        ):
+    for sha, ext, *_ in rows:
+        f = facts.get(sha) or {}
+        if sha in held or f.get("marked") or is_screenshot(f):
             out.append((sha, ext))
             if limit and len(out) >= limit:
                 break

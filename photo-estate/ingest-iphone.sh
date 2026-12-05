@@ -39,7 +39,6 @@ run() { local s=$1; shift; echo "== $(date +%T) ${s%.py} $1"; uv run --quiet --s
 # (and a private `new` row if every earlier sharer still holds it), so private.py check and catalog_ready must still run.
 count() {
   sqlite3 "$DB" "SELECT (SELECT count(*) FROM assets) + (SELECT count(*) FROM xmp) + (SELECT count(*) FROM sharers)" 2>/dev/null \
-    || sqlite3 "$DB" "SELECT (SELECT count(*) FROM assets) + (SELECT count(*) FROM xmp)" 2>/dev/null \
     || echo 0
 }
 unchecked() { sqlite3 "$DB" "SELECT count(*) FROM private WHERE why='new' AND released_at IS NULL" 2>/dev/null || echo 0; }

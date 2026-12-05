@@ -19,7 +19,7 @@ from core import schema  # noqa: E402
 @pytest.fixture
 def con(tmp_path):
     con = sqlite3.connect(tmp_path / "estate.db")
-    schema.ensure(con, "members", "faces")
+    schema.ensure(con, *schema.CATALOG_AREAS)
     yield con
     con.close()
 
@@ -130,9 +130,9 @@ def test_demo_members(con):
     assert members.demo(con) == []
 
 
-def test_the_tables_are_in_the_catalog_areas():
+def test_the_tables_are_in_the_catalog_areas(con):
     assert "members" in schema.CATALOG_AREAS
-    assert ("acting_for", "INT") in schema.ADDED["tasks"]["agent_tasks"]
+    assert "acting_for" in {r[1] for r in con.execute("PRAGMA table_info(agent_tasks)")}
 
 
 if __name__ == "__main__":

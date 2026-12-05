@@ -135,7 +135,7 @@ try:
     token = token_file.read_text().split()[0]
     listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     assert len(http("/mcp", listing)["result"]["tools"]) == 17
-    for h in ({"X-Estate-Agent": token}, {"X-Estate-Task": str(tid)}, {"X-Estate-Agent": "not-a-token"},
+    for h in ({"X-Estate-Agent": token}, {"X-Estate-Agent": "not-a-token"},
               {"X-Estate-Agent": token, "X-Forwarded-For": "100.64.0.9"}):
         assert http("/mcp", listing, expect=403, headers=h)["error"]["code"] == -32001, h
 

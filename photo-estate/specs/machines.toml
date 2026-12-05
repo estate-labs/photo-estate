@@ -61,10 +61,9 @@ name = "a change set and its photos"
 tables = ["change_sets", "change_items", "hidden"]
 columns = ["change_sets.status", "change_items.decision"]
 enums = ["ChangeStatus", "ChangeOp", "AlbumKind", "Decision", "SetState"]
-writers = ["changes.py", "estate.py", "lenses.py"]
+writers = ["changes.py", "lenses.py"]
 checked = "model"
 model = "ChangeSet.tla"
-# (estate.py is migrate, by hand with the app stopped: it writes only lens_id and owner, which the model leaves out)
 code = { "changes.py" = ["Changes.write", "Changes.create", "Changes.add_items", "Changes.summary", "Changes.candidates", "Changes.tell", "Changes.unfollow"], "lenses.py" = ["_begin", "subscribe", "publish", "publish_album", "series_taken_back"], "listeners.py" = ["series"], "tasks.py" = ["Tasks.to_review"], "member_inbox.py" = ["put", "close", "dismiss"] }
 stamp = "023d9223d8502ff2"
 
@@ -85,7 +84,7 @@ writers = ["lenses.py"]
 checked = "model"
 model = "Lens.tla"
 code = { "lenses.py" = ["_begin", "_visible", "get", "owner_of", "subscribe", "unsubscribe"], "member_inbox.py" = ["close", "lens_changed"] }
-stamp = "879417a448024623"
+stamp = "ca4e46fc2e0b563f"
 
 [[machine]]
 name = "a member"
@@ -96,7 +95,7 @@ checked = "model"
 model = "Member.tla"
 # (and where a member is read to let a request through: the roster PhotoApp keeps, the gate, a run's token)
 code = { "members.py" = ["_begin", "_add", "add", "request", "change", "set_preference", "first_start", "demo", "agent", "lookup", "get", "by_login", "sysadmin"], "photo_app.py" = ["PhotoApp.load_members", "PhotoApp.who", "PhotoApp.refusal", "PhotoApp.change_member", "PhotoApp.ask_in", "PhotoApp.update_me"], "http_util.py" = ["Auth.allows"], "tasks.py" = ["Tasks.mint", "Tasks.run_of", "Tasks.lets", "Tasks.cancel_for", "Tasks.worker"], "estate_mcp.py" = ["Server.handle"] }
-stamp = "c46150b9f860bf23"
+stamp = "ce24b4ca4436ee3a"
 
 [[machine]]
 name = "a member's own agent on a device"
@@ -106,7 +105,7 @@ writers = ["members.py"]
 checked = "model"
 model = "Member.tla"
 code = { "members.py" = ["_begin", "bind", "bindings", "node_kind", "decide_binding"], "photo_app.py" = ["PhotoApp.mcp_route", "PhotoApp.device", "PhotoApp.agents_route"], "estate_mcp.py" = ["Server.handle"] }
-stamp = "589d5685d7c71879"
+stamp = "9bb4f3f37b69485f"
 
 [[machine]]
 name = "an inbox item"
@@ -117,7 +116,7 @@ checked = "model"
 model = "InboxItem.tla"
 # (the kinds review and series_update, with the album they are about, are ChangeSet.tla's)
 code = { "member_inbox.py" = ["put", "close", "retitle", "dismiss", "sysadmins", "lens_changed"], "members.py" = ["request", "change", "_waiting", "bind", "decide_binding"], "lenses.py" = ["_begin", "_ref", "propose", "decide", "publish", "publish_album", "subscribe", "unsubscribe"], "stories.py" = ["ask", "_for", "deal", "_deal", "_settle", "dismiss", "put_away", "answer", "tell"], "private.py" = ["_hold", "_open_held", "close_held"], "changes.py" = ["Changes.tell"] }
-stamp = "e53ef3196087a8fd"
+stamp = "27136f70c64b5afd"
 
 [[machine]]
 name = "a question, and whom it was dealt to"
@@ -163,7 +162,7 @@ model = "People.tla"
 # moves. faces.py run writes faces and face_scans from a process of its own, and only adds; estate.py purge deletes a
 # photo's rows with SQL the writers' search does not see (f-strings), by hand, with a restart after it)
 code = { "faces.py" = ["default_hidden", "face_rows", "People.__init__", "People.load", "People.decisions", "People.refresh", "People.replaced_by", "People.rescore", "People.seed", "People.cluster", "People.find_clusters", "People.recluster", "People.key", "People.rescored", "People.unknown", "People.commit", "People.label", "People.label_many", "People.decide", "People.edit_person", "People.handle"], "photo_app.py" = ["PhotoApp.load_people", "PhotoApp.load_people_once", "PhotoApp.mend", "PhotoApp.people_page", "PhotoApp.people_out", "PhotoApp.private_write", "PhotoApp.relook", "PhotoApp.hidden_changed", "PhotoApp.reload_catalog"], "lenses.py" = ["State.people_out"] }
-stamp = "fbc8af59003b2fe3"
+stamp = "06247341774d73f1"
 
 [[machine]]
 name = "the phone gate: a photo on a member's iPhone, and its opt-out"
@@ -176,7 +175,7 @@ model = "PhoneGate.tla"
 # Type.func, by tests/test_machines.py's swift_defs. estate.py writes tombstones only in purge (member 0, why purged, by
 # hand), which the model leaves out)
 code = { "../ios/Shared/PhoneGate.swift" = ["Gate.known", "Gate.held", "Gate.localExcluded", "Gate.route", "Gate.queued", "Gate.gather", "Gate.toggle", "Gate.markAll", "Gate.pick", "Gate.apply", "Gate.shareAfterAll", "Gate.refused", "Gate.keptBack", "Gate.liftHash", "Gate.sent", "Gate.me", "Gate.told", "ServerTurns.begin", "ServerTurns.round", "ServerTurns.end", "GateStore.update"], "../ios/PhotoEstate/Gate/GateModel.swift" = ["GateModel.refresh", "GateModel.readMe", "GateModel.setUploadPolicy", "GateModel.pick", "GateModel.gather", "GateModel.toggle", "GateModel.markAll", "GateModel.apply", "GateModel.shareAfterAll", "GateModel.tellServer", "GateModel.hashes"], "../ios/PhotoEstate/ForegroundUploader.swift" = ["ForegroundUploader.send", "ForegroundUploader.sendPicked", "ForegroundUploader.start", "ForegroundUploader.run", "ForegroundUploader.upload", "ForegroundUploader.runPicked", "ForegroundUploader.uploadPicked"], "../ios/UploadExtension/UploadExtension.swift" = ["UploadExtension.run", "UploadExtension.queue"], "private.py" = ["tombstones", "change_tombstones", "refused_upload"], "admin.py" = ["Admin.refused", "Admin.upload"] }
-stamp = "2286a8c42d0d08e3"
+stamp = "bcb77d2c898fd577"
 
 [[machine]]
 name = "a tombstone's reason"
@@ -197,4 +196,4 @@ model = "PhoneReplica.tla"
 # (sync.Feed, one per member, in its own file beside the catalog (sync-feed*.db, never the catalog: no table here), and
 # the replica on each phone — Python and Swift both fingerprinted by tests/test_machines.py.)
 code = { "sync.py" = ["Feed.update", "Feed.touch", "Feed._write", "Feed._agree", "Feed.page"], "photo_app.py" = ["PhotoApp.feed_of", "PhotoApp.feed_rows", "PhotoApp.feed_update", "PhotoApp.sync_route", "PhotoApp.set_favorites", "PhotoApp.favorite"], "catalog.py" = ["View.feed_row"], "../ios/PhotoEstate/Catalog/SyncEngine.swift" = ["SyncEngine.run"], "../ios/PhotoEstate/Catalog/Catalog.swift" = ["Catalog.cursor", "Catalog.applyPage", "Catalog.apply", "Catalog.dropOtherEpochs", "Catalog.keep"], "../ios/PhotoEstate/Catalog/API.swift" = ["Favourites.set", "Favourites.keep"] }
-stamp = "93495381e49df2b6"
+stamp = "34731fa5bd8e8898"

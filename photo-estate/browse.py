@@ -571,8 +571,6 @@ class Browse:
         try:
             return {sha: (n, named or 0) for c in chunks(ids) for sha, n, named in con.execute(
                 "SELECT sha256, count(*), sum(person_id > 0) FROM faces WHERE sha256 IN (%s) GROUP BY 1" % ",".join("?" * len(c)), c)}
-        except sqlite3.OperationalError:
-            return {}
         finally:
             con.close()
 

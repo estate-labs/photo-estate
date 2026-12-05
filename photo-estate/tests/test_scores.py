@@ -19,8 +19,10 @@ MODEL = "some/embedding-model"
 
 
 def test_save_and_load():
+    from core import schema
     with tempfile.TemporaryDirectory() as tmp:
         con = sqlite3.connect(Path(tmp) / "estate.db")
+        schema.ensure(con, *schema.CATALOG_AREAS)
         assert scores.load(con, MODEL) == {}, "a catalog that never had a scorer"
         scores.save(con, "quality", MODEL, [1, 2, 3], 4.5, {"photos": 9})
         scores.save(con, "taste", MODEL, np.array([0.5, 0, -0.5]))

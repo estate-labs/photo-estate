@@ -269,7 +269,7 @@ def main() -> None:
     from core import schema
     con = sqlite3.connect(a.db, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
-    schema.ensure(con, "members", "stories")
+    schema.ensure(con, *schema.CATALOG_AREAS)
     try:
         got = run(con, Path(a.store))
     finally:

@@ -65,29 +65,6 @@ struct GateState: Codable, Equatable {
     var skipped: [String] = []              // chunks of older photos passed over ("2014")
     var told = false                        // the line about withdrawing but not erasing has been shown
 
-    init() {}
-
-    // Every field may be missing from a file an older build wrote.
-    init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        member = try c.decodeIfPresent(Int.self, forKey: .member)
-        name = try c.decodeIfPresent(String.self, forKey: .name)
-        policy = try? c.decodeIfPresent(UploadPolicy.self, forKey: .policy)
-        pendingPolicy = try? c.decodeIfPresent(UploadPolicy.self, forKey: .pendingPolicy)
-        joined = try c.decodeIfPresent(Date.self, forKey: .joined)
-        candidates = try c.decodeIfPresent([String].self, forKey: .candidates) ?? []
-        batches = try c.decodeIfPresent([UploadBatch].self, forKey: .batches) ?? []
-        approved = try c.decodeIfPresent([String].self, forKey: .approved) ?? []
-        pending = try c.decodeIfPresent([String].self, forKey: .pending) ?? []
-        lifting = try c.decodeIfPresent([String: [String]].self, forKey: .lifting) ?? [:]
-        shared = try c.decodeIfPresent(Set<String>.self, forKey: .shared) ?? []
-        optedOut = try c.decodeIfPresent([String: [String]].self, forKey: .optedOut) ?? [:]
-        serverTombstones = try c.decodeIfPresent(Set<String>.self, forKey: .serverTombstones) ?? []
-        unsentAdd = try c.decodeIfPresent([String].self, forKey: .unsentAdd) ?? []
-        unsentLift = try c.decodeIfPresent([String].self, forKey: .unsentLift) ?? []
-        skipped = try c.decodeIfPresent([String].self, forKey: .skipped) ?? []
-        told = try c.decodeIfPresent(Bool.self, forKey: .told) ?? false
-    }
 }
 
 /// The gate's decisions, as plain functions of the state (tested by ios/Tests, no device needed).

@@ -49,7 +49,6 @@ def kinds(con) -> list[str]:
 def test_an_empty_catalog_hides_nothing(db):
     st = lenses.read(db.con)
     assert st.sysadmin == db.ada and st.on(db.ben) == set() and st.hidden_for(db.ben) == set()
-    assert lenses.read(sqlite3.connect(":memory:")) == lenses.State()      # no tables at all: nothing, no error
 
 
 def test_which_filters_are_on_for_whom(db):
@@ -94,14 +93,13 @@ def test_whose_favourite_a_photo_is(db):
     cat = SimpleNamespace(N=4, shas=SHAS[:4], index={s: i for i, s in enumerate(SHAS[:4])},
                           said_fav=np.array([True, True, True, False]),
                           fav_sharers={SHAS[0]: (db.ben,), SHAS[1]: (db.ben, db.cleo)})   # SHAS[2]: no sharer yet
-    con.execute("INSERT INTO favorites VALUES (?, 1, 't', 'x')", (SHAS[3],))     # the old table: the sysadmin's
     con.execute("INSERT INTO member_favorites VALUES (?,?,?,?)", (SHAS[1], db.cleo, 0, "t"))   # Cleo's own word wins
     con.commit()
     st = lenses.read(con)
     fav = lambda m: st.masks(cat, m)[2].tolist()   # noqa: E731
     assert fav(db.ben) == [True, True, False, False]
     assert fav(db.cleo) == [False, False, False, False]
-    assert fav(db.ada) == [False, False, True, True] == fav(None)
+    assert fav(db.ada) == [False, False, True, False] == fav(None)
     st.set_favorites(db.ben, [SHAS[3]], True)
     assert fav(db.ben)[3] and not st.masks(cat, db.cleo)[2][3]
     shared, hide, _ = st.masks(cat, db.ben)

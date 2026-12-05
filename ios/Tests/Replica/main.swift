@@ -27,7 +27,7 @@ try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: tr
 defer { try? FileManager.default.removeItem(at: dir) }
 
 func replica(_ name: String) throws -> Store {
-    try Store(path: dir.appendingPathComponent("\(name).db").path, schema: Catalog.schema, migrate: Catalog.migrate)
+    try Store(path: dir.appendingPathComponent("\(name).db").path, schema: Catalog.schema, version: Catalog.schemaVersion)
 }
 
 func photos(_ s: Store) async throws -> [String: Bool] {

@@ -633,8 +633,6 @@ class Server:
             return js({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "cross-origin requests are refused"}}, 403)
         if method != "POST":         # no server-to-client stream, no session to end
             return 405, b"", "text/plain", "no-store"
-        if headers.get("X-Estate-Task") is not None:     # a run from before tokens: never answered as this computer
-            return refuse("X-Estate-Task is no longer honoured: a run of the estate's agent carries its own token")
         token = headers.get(TOKEN_HEADER)
         cx, in_task, why_not = Caller(who, member, None, member), False, None
         if token is None and agent is not None:      # a member's own agent, on one device: what its binding allows

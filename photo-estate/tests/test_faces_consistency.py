@@ -229,8 +229,8 @@ def test_face_rows_are_what_the_join_gave(db):
         got = faces.face_rows(con)
         assert got == con.execute(JOIN.format(shown=""), (faces.MODEL,)).fetchall()
         assert [r[0] for r in got] == [F1, F2, F3, F4, F5]
-        schema.ensure(con, "changes")
-        con.execute("INSERT INTO hidden(sha256) VALUES ('c')")
+        con.execute("INSERT INTO change_sets(id, title, op, status) VALUES (1, 'hide c', 'hide', 'open')")
+        con.execute("INSERT INTO hidden(sha256, set_id) VALUES ('c', 1)")
         con.commit()
         got = faces.face_rows(con)
         assert got == con.execute(JOIN.format(shown=" AND f.sha256 NOT IN (SELECT sha256 FROM hidden)"), (faces.MODEL,)).fetchall()

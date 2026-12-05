@@ -43,7 +43,7 @@ from core.media import DECODABLE_EXT
 from catalog import Live
 from estate import facts_of as estate_facts
 from images import THUMB_EXT, write_image
-from upload import clean_path, save_upload, staging_dir
+from upload import save_upload, staging_dir
 
 
 
@@ -128,11 +128,11 @@ class Admin:
         except sqlite3.Error as e:
             raise OSError(0, f"the catalog could not be read: {e}") from e
 
-    def upload(self, method: str, path: str, headers, rfile, who: str, allowed: bool, folder: tuple[str, bool] = ("", True),
+    def upload(self, method: str, path: str, headers, rfile, who: str, allowed: bool, folder: str = "",
                member: int | None = None):
         """PUT or POST /api/upload/<YYYY/MM/DD/name.ext>: one file from the phone into the inbox (upload.py), in
-        the folder of the member it is for (`folder`: ("m<id>", whether the inbox itself was theirs before member
-        folders), PhotoApp.folder_of), which is how ingest knows who shared it. The phone's path is unchanged.
+        the folder of the member it is for (`folder`: "m<id>", PhotoApp.folder_of), which is how ingest knows
+        who shared it. The phone's path is unchanged.
         Returns the answer and whether to close the connection: every early answer leaves the body unread.
 
         A tombstone (`member`'s opt-out, or a purge) refuses the bytes: before the body is read when X-Content-SHA256
@@ -161,10 +161,8 @@ class Admin:
                 meta = {"taken": h.get("X-Taken"), "lat": h.get("X-Latitude"), "lon": h.get("X-Longitude"),
                         "fav": h.get("X-Favorite"), "screenshot": h.get("X-Screenshot")}
                 stored = {}
-                rel, (sub, old) = unquote(path[len(prefix):]), folder
-                if sub and old and clean_path(rel) is not None and (self.inbox / rel.strip("/")).exists():
-                    sub = ""             # sent before member folders: it is there already (save_upload says 200, or 409)
-                code, msg = save_upload(self.inbox / sub if sub else self.inbox, rel, rfile, length,
+                rel = unquote(path[len(prefix):])
+                code, msg = save_upload(self.inbox / folder if folder else self.inbox, rel, rfile, length,
                                         h.get("X-Content-SHA256"), meta, stored, stage=staging_dir(self.inbox),
                                         refuse=lambda sha: self.refused(sha, member))
                 if stored and stored["path"].suffix.lower() in DECODABLE_EXT:   # an upload's stills, less DNG

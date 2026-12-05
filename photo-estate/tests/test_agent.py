@@ -88,8 +88,6 @@ def test_a_runs_token_works_from_here_while_the_run_lasts_for_its_member_only(ap
     app.tasks.forget(ben)
     assert mcp(app, {"X-Estate-Agent": ben}, "tools/list", expect=403)["error"]["code"] == -32001
     assert mcp(app, {"X-Estate-Agent": "a guess"}, "tools/list", expect=403)
-    # the task number a run carried before is refused, never taken for this computer's sysadmin
-    assert mcp(app, {"X-Estate-Task": str(ben_task)}, "tools/list", expect=403)["error"]["code"] == -32001
     assert len(mcp(app, {}, "tools/list")["result"]["tools"]) == 17, "this computer with no token: the sysadmin"
     # a real run mints and forgets (tasks.Tasks.run)
     assert app.tasks.run_of(cleo).acting_for == mid(app, CLEO)

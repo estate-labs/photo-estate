@@ -215,14 +215,8 @@ class Private:
 
 
 def read(con, sysadmin: int | None = None) -> Private:
-    try:
-        agents = frozenset(m for m, in con.execute("SELECT id FROM members WHERE kind='agent'"))
-    except sqlite3.OperationalError:       # a catalog with no members table
-        agents = frozenset()
-    try:
-        rows = con.execute("SELECT sha256, member_id, why, since, until FROM private WHERE released_at IS NULL").fetchall()
-    except sqlite3.OperationalError:       # a catalog from before private photos
-        return Private(sysadmin=sysadmin, agents=agents)
+    agents = frozenset(m for m, in con.execute("SELECT id FROM members WHERE kind='agent'"))
+    rows = con.execute("SELECT sha256, member_id, why, since, until FROM private WHERE released_at IS NULL").fetchall()
     p = Private(sysadmin=sysadmin, agents=agents)
     for sha, m, why, since, until in rows:
         p.rows.setdefault(sha, {})[m] = (why, since, until)
@@ -286,12 +280,9 @@ def _facts(con, shas) -> dict[str, dict]:
                 continue
             if sha in out and SCREENSHOT_KEYWORD in [str(w).lower() for w in words]:
                 out[sha]["marked"] = True
-        try:
-            for sha, camera, lens in con.execute(f"SELECT sha256, camera, lens FROM exif WHERE sha256 IN ({q})", part):
-                if sha in out:
-                    out[sha].update(camera=camera, lens=lens)
-        except sqlite3.OperationalError:
-            pass
+        for sha, camera, lens in con.execute(f"SELECT sha256, camera, lens FROM exif WHERE sha256 IN ({q})", part):
+            if sha in out:
+                out[sha].update(camera=camera, lens=lens)
         for sha, path in con.execute(f"SELECT sha256, path FROM occurrences WHERE sha256 IN ({q}) ORDER BY id", part):
             if sha in out and out[sha]["path"] is None:
                 out[sha]["path"] = path
@@ -663,11 +654,8 @@ SHA = re.compile(r"[0-9a-f]{64}")
 
 def tombstones(con, member: int) -> list[str]:
     """GET /api/tombstones: the hashes `member` opted out of and has not taken back (a new phone's first read)."""
-    try:
-        return [s for s, in con.execute("SELECT sha256 FROM tombstones WHERE member_id=? AND why='opted_out'"
-                                        " AND lifted_at IS NULL ORDER BY sha256", (member,))]
-    except sqlite3.OperationalError:       # a catalog from before tombstones
-        return []
+    return [s for s, in con.execute("SELECT sha256 FROM tombstones WHERE member_id=? AND why='opted_out'"
+                                    " AND lifted_at IS NULL ORDER BY sha256", (member,))]
 
 
 def change_tombstones(con, member: int, add=(), lift=()) -> dict:
@@ -704,11 +692,8 @@ def change_tombstones(con, member: int, add=(), lift=()) -> dict:
 def refused_upload(con, sha: str, member: int | None) -> str | None:
     """Why an upload of these bytes from `member` is refused: "purged" (the sysadmin purged the photo: from anyone),
     "opted_out" (this member opted out of it on their phone), or None."""
-    try:
-        rows = con.execute("SELECT member_id FROM tombstones WHERE sha256=? AND lifted_at IS NULL AND member_id IN (0, ?)",
-                           (sha.lower(), member if member is not None else 0)).fetchall()
-    except sqlite3.OperationalError:       # a catalog from before tombstones
-        return None
+    rows = con.execute("SELECT member_id FROM tombstones WHERE sha256=? AND lifted_at IS NULL AND member_id IN (0, ?)",
+                       (sha.lower(), member if member is not None else 0)).fetchall()
     ms = {m for m, in rows}
     return "purged" if 0 in ms else "opted_out" if ms else None
 
@@ -727,7 +712,7 @@ def main() -> None:
     from core import schema
     con = sqlite3.connect(a.db, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
-    schema.ensure(con, "catalog", "embeddings", "video", "members")
+    schema.ensure(con, *schema.CATALOG_AREAS)
     try:
         if a.cmd == "check":
             check(con, a.model)

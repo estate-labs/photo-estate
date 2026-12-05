@@ -106,7 +106,7 @@ final class SyncEngine: ObservableObject {
                 guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let epoch = j["epoch"] as? String, let since = (j["since"] as? NSNumber)?.intValue,
                       let after = j["after"] as? String else {
-                    throw SQLiteError(description: code == 404 ? "The server is too old to sync with: update it." : "The server said \(code).")
+                    throw SQLiteError(description: "The server said \(code).")
                 }
                 let rows = j["photos"] as? [[String: Any]] ?? []
                 let deleted = j["deleted"] as? [String] ?? []
