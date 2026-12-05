@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Auto-drain Photo Estate's internal-SSD backup inbox (~/estate-backup-inbox) onto the external
+  8 TB backup drive (/Volumes/estate) the moment the drive is plugged in / mounted on johns-mac-mini.
+
+  Install on johns-mac-mini:
+    mkdir -p ~/.local/bin ~/Library/Logs
+    cp drain-estate-inbox.sh ~/.local/bin/drain-estate-inbox.sh
+    chmod +x ~/.local/bin/drain-estate-inbox.sh
+    cp com.jflam.estate-backup-drain.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jflam.estate-backup-drain.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jflam.estate-backup-drain</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/jflam/.local/bin/drain-estate-inbox.sh</string>
+  </array>
+  <key>StartOnMount</key>
+  <true/>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/jflam/Library/Logs/estate-backup-drain.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/jflam/Library/Logs/estate-backup-drain.log</string>
+</dict>
+</plist>

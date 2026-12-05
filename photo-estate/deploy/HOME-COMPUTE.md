@@ -5,14 +5,26 @@ RTX 2080 (8 GB), two 1 TB NVMe disks, Omarchy (Arch Linux). It replaces the Mac 
 which keeps running the real app until the last step below. This page is what was found and set up on
 2026-11-24, what the GPU does for the app, and the steps of the move that are still to do.
 
-**Where it stands (2026-11-24, evening):** the real app runs here. The library was copied from the mini over the
-LAN, not moved: the 8 TB disk stays on the mini, untouched, and is the backup.
+**Where it stands (2026-12-04):** the real app runs here on an internal 8 TB NAS HDD (`/mnt/data`), with the
+8 TB external HDD on `johns-mac-mini` (`/Volumes/estate`) kept up to date as the automated backup.
 
-- **Photos and what sits beside them:** `/mnt/estate` (the second NVMe, btrfs, label `estate`): `store` (598 GiB,
-  136,076 files, every one hashed against its name after the copy: 0 bad), `review`, `catalog-backups`, `iphone`.
-- **Catalog:** `~/estate/` (`estate.db`, `intake.db`, `sync-feed.db` and the small files), taken with `.backup`
-  from the stopped app; the same SHA-256 and row counts as the mini's copy, `integrity_check` ok.
-- **Thumbnails, previews, streams:** `~/.cache/photo-estate/thumbs` (78 GB).
+- **Photos and what sits beside them:** `/mnt/data/photo-estate` (8 TB internal HDD, btrfs `compress=zstd:3`, label
+  `data`): `store` (641.8 GB / 136,098 files, every file SHA-256 verified against its filename: 0 bad), `review`,
+  `catalog-backups`, `iphone`. The second 1 TB NVMe (`/mnt/estate`) was reclaimed after SHA-256 verification.
+- **Catalog:** `~/estate/` (`estate.db`, `intake.db`, `sync-feed-<id>.db` and the small files) on NVMe.
+- **Thumbnails, previews, streams:** `~/.cache/photo-estate/thumbs` on NVMe.
+- **Automated backup with unplugged failover:** `photo-backup.timer` (daily 03:30) runs
+  [backup-to-mini.sh](backup-to-mini.sh) on `home-compute`:
+  - When `/Volumes/estate` is mounted on `johns-mac-mini`: drains any spooled files from `~/estate-backup-inbox`,
+    directly append-only rsyncs (`--ignore-existing`) `store/`, `iphone/`, and `catalog-backups/`, and updates the
+    confirmed manifest (`~/estate-backup-inbox/.manifest`).
+  - When `/Volumes/estate` is unplugged: computes the exact incremental delta against the last confirmed manifest
+    (`comm -23`) and spools **only** the new files onto `johns-mac-mini`'s internal SSD (`~/estate-backup-inbox/`,
+    guarded by `MIN_INBOX_FREE_GB=50`, capping spooled `catalog-backups/` to the latest 3 snapshots).
+  - The moment `/Volumes/estate` is plugged back into `johns-mac-mini`, LaunchAgent
+    [com.jflam.estate-backup-drain.plist](com.jflam.estate-backup-drain.plist) (`StartOnMount = true`) runs
+    [drain-estate-inbox.sh](drain-estate-inbox.sh) to automatically move spooled files onto the external drive and
+    refresh the manifest.
 - **The service** is installed and enabled (`systemctl --user status photo-search`), and `tailscale serve`
   publishes it at `https://home-compute.<tailnet>.ts.net:8766`.
 - **The mini's app is stopped and disabled** (`launchctl disable gui/$(id -u)/com.jflam.photo-search`), so a

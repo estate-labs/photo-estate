@@ -9,7 +9,7 @@
 [Unit]
 Description=Photo Estate: the photo app (embed.py serve)
 # The store is on its own disk: do not start, and so never write a thumbnail or an upload, until it is mounted.
-RequiresMountsFor=/mnt/estate
+RequiresMountsFor=/mnt/data
 After=network-online.target
 
 [Service]
@@ -18,11 +18,11 @@ WorkingDirectory=%h/src/photo-estate/photo-estate
 Environment=PATH=%h/.local/share/mise/shims:%h/.local/bin:/usr/local/bin:/usr/bin:/usr/bin/vendor_perl
 Environment=HF_HUB_OFFLINE=1
 ExecStart=/usr/bin/env uv run --quiet embed.py --db %h/estate/estate.db serve \
-    --store /mnt/estate/store \
-    --inbox /mnt/estate/iphone \
-    --cache /mnt/estate/review \
+    --store /mnt/data/photo-estate/store \
+    --inbox /mnt/data/photo-estate/iphone \
+    --cache /mnt/data/photo-estate/review \
     --fast-cache %h/.cache/photo-estate/thumbs \
-    --backup-dir /mnt/estate/catalog-backups
+    --backup-dir /mnt/data/photo-estate/catalog-backups
 Restart=always
 RestartSec=30
 StandardOutput=append:%h/.local/state/photo-search.log

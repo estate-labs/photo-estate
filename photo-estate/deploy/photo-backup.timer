@@ -1,0 +1,10 @@
+[Unit]
+Description=Photo Estate: daily backup timer to johns-mac-mini
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

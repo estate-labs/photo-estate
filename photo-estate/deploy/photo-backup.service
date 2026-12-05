@@ -1,0 +1,19 @@
+# Daily append-only backup of Photo Estate from home-compute (/mnt/data/photo-estate) to
+# johns-mac-mini's external 8 TB drive (/Volumes/estate), with automatic failover to the Mac mini's
+# internal SSD inbox (~/estate-backup-inbox) when the external drive is unplugged.
+#
+# Install on home-compute:
+#   cp photo-estate/deploy/photo-backup.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now photo-backup.timer
+[Unit]
+Description=Photo Estate: incremental backup to johns-mac-mini (with unplugged inbox failover)
+RequiresMountsFor=/mnt/data
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/src/photo-estate/photo-estate/deploy/backup-to-mini.sh
+StandardOutput=append:%h/.local/state/photo-backup.log
+StandardError=append:%h/.local/state/photo-backup.log
+Nice=10
+IOSchedulingClass=idle
