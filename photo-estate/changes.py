@@ -114,7 +114,7 @@ import pages
 from core import schema
 from core.states import AlbumKind, ChangeOp, ChangeStatus, Decision, SetState
 
-SCHEMA, ADDED = schema.CHANGES, schema.ADDED["changes"]   # the tables, and columns newer than a catalog may be
+SCHEMA = schema.CHANGES
 OPS = tuple(ChangeOp)          # ("hide", "view")
 LIVE_MAX = 20000   # a live album is at most this many of what its search finds
 DECISIONS = tuple(Decision)    # ("pending", "accept", "reject")
@@ -137,11 +137,8 @@ def place(when: str, sha: str) -> tuple:
 
 
 def hidden_shas(con: sqlite3.Connection) -> set[str]:
-    """The photos left out of every view. Empty for a catalog that has never had a change set."""
-    try:
-        return {r[0] for r in con.execute("SELECT DISTINCT sha256 FROM hidden")}
-    except sqlite3.OperationalError:
-        return set()
+    """The photos left out of every view."""
+    return {r[0] for r in con.execute("SELECT DISTINCT sha256 FROM hidden")}
 
 
 class Changes:
@@ -165,8 +162,7 @@ class Changes:
         self.reading = reading   # reading(fn): fn() as a request reads the catalog (inside photo_app's gate)
         self.lock = threading.Lock()   # one writer at a time; reads take no lock (WAL)
         con = self.con()
-        # with the columns older catalogs lack (ADDED); members: the journal; lenses: whose a set is, and its lens
-        schema.ensure(con, "changes", "members", "lenses")
+        schema.ensure(con, *schema.CATALOG_AREAS)
         con.close()
 
     def con(self) -> sqlite3.Connection:

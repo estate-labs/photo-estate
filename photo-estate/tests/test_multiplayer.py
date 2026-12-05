@@ -11,7 +11,6 @@ module asks what a member sees any way but through catalog.Live.visible_for (mec
 """
 from __future__ import annotations
 
-import argparse
 import dataclasses
 import json
 import re
@@ -29,9 +28,6 @@ sys.path.insert(0, str(ROOT))
 import catalog  # noqa: E402
 import embed  # noqa: E402
 import faces  # noqa: E402
-import lenses  # noqa: E402
-import members  # noqa: E402
-from core import schema  # noqa: E402
 from photo_app import PhotoApp  # noqa: E402
 
 ADA, BEN, CLEO = {"X-Demo-Member": "ada"}, {"X-Demo-Member": "ben"}, {"X-Demo-Member": "cleo"}
@@ -135,7 +131,7 @@ def test_bens_filter_hides_for_ben_only(app):
     assert x not in feed(app, BEN) and len(feed(app, BEN)) == total - 1
     app.feed_update()
     assert x in feed(app, ADA) and len(feed(app, ADA)) == total
-    assert (app.feed_dir / f"sync-feed-{mid(app, BEN)}.db").exists() and not (app.feed_dir / f"sync-feed-{mid(app, ADA)}.db").exists()
+    assert (app.feed_dir / f"sync-feed-{mid(app, BEN)}.db").exists() and (app.feed_dir / f"sync-feed-{mid(app, ADA)}.db").exists()
     # the MCP tools, as Ben's login and as Ada's
     assert x not in [p["id"] for p in tool(app, BEN, "search_photos", {"limit": 200})["photos"]]
     assert x in [p["id"] for p in tool(app, ADA, "search_photos", {"limit": 200})["photos"]]
@@ -312,7 +308,6 @@ def test_favourites_are_each_members_own(app):
     app.feed_update()
     assert feed(app, ADA)[plain]["fav"] is False
     con = sqlite3.connect(app.a.db)
-    assert con.execute("SELECT count(*) FROM favorites").fetchone()[0] == 0, "the old table is no longer written"
     assert con.execute("SELECT member_id, fav FROM member_favorites WHERE sha256=?", (plain,)).fetchall() == [(mid(app, BEN), 1)]
     actor, data = con.execute("SELECT actor, data FROM journal WHERE kind='favorite.set' ORDER BY id DESC").fetchone()
     assert actor == mid(app, BEN) and json.loads(data) == {"fav": True, "photos": 1}
@@ -456,51 +451,6 @@ def test_the_inbox_a_change_set_a_task_made_for_ben_is_bens_to_review(app):
     call(app, "POST", f"/api/changes/{sid}/apply", BEN, {})
     settle(app)
     assert inbox(app, BEN) == [], "applied in full on its review page: looked over"
-
-
-# -- a catalog from before lenses, and the migration ----------------------------------------------------
-
-def test_before_and_after_migrate(tmp_path):
-    import estate
-    db = tmp_path / "estate.db"
-    shutil.copyfile(ROOT / "demo" / "estate.db", db)
-    con = sqlite3.connect(db)
-    schema.ensure(con, *schema.CATALOG_AREAS)
-    ada, ben, _ = members.demo(con)
-    shas = [r[0] for r in con.execute("SELECT sha256 FROM assets ORDER BY sha256 LIMIT 3")]
-    # as the owner's catalog is before the migration: a hiding set and an album with no owner or lens, an old favourite
-    con.execute("INSERT INTO change_sets(id, title, op, status) VALUES (1, 'old hiding', 'hide', 'open'), (2, 'old album', 'view', 'open')")
-    con.execute("INSERT INTO change_items(set_id, sha256, applied) VALUES (1, ?, 1)", (shas[0],))
-    con.execute("INSERT INTO hidden VALUES (?, 1, '2025-05-05T00:00:00Z')", (shas[0],))
-    con.execute("INSERT INTO favorites VALUES (?, 1, '2025-05-05', 'owner@example.com')", (shas[1],))
-    con.commit()
-    st = lenses.read(con)
-    assert shas[0] in st.hidden_for(ben.id) and shas[0] in st.hidden_for(ada.id), "a set with no lens hides for everyone"
-    cat = catalog.load(sqlite3.connect(db), "google/siglip2-base-patch16-256", tmp_path, tmp_path)
-    _, hide_, fav = st.masks(cat, ada.id)
-    assert fav[cat.index[shas[1]]] and not st.masks(cat, ben.id)[2][cat.index[shas[1]]], "an old favourite is the sysadmin's"
-    assert int(fav.sum()) == int(cat.said_fav.sum()) + (0 if cat.said_fav[cat.index[shas[1]]] else 1)
-    with pytest.raises(lenses.LensError):        # nothing to opt out of yet
-        lenses.unsubscribe(con, ben.id, 1)
-    con.close()
-
-    estate.cmd_migrate(argparse.Namespace(db=str(db)))
-    con = sqlite3.connect(db)
-    lid, title, owner, pub, dflt = con.execute("SELECT id, title, owner, published, estate_default FROM lenses").fetchone()
-    assert (title, owner, pub, dflt) == ("Estate defaults", ada.id, 1, 1)
-    assert con.execute("SELECT id, lens_id, owner FROM change_sets ORDER BY id").fetchall() == [(1, lid, ada.id), (2, None, ada.id)]
-    assert con.execute("SELECT sha256, member_id, fav FROM member_favorites").fetchall() == [(shas[1], ada.id, 1)]
-    entries = [k for k, in con.execute("SELECT kind FROM journal WHERE kind IN ('sharers.migrated', 'lenses.migrated')")]
-    assert entries == ["sharers.migrated", "lenses.migrated"]
-    con.close()
-    estate.cmd_migrate(argparse.Namespace(db=str(db)))          # again: nothing changes, nothing is journaled
-    con = sqlite3.connect(db)
-    assert [k for k, in con.execute("SELECT kind FROM journal WHERE kind IN ('sharers.migrated', 'lenses.migrated')")] == entries
-    assert con.execute("SELECT count(*) FROM lenses").fetchone()[0] == 1
-    st = lenses.read(con)
-    assert shas[0] in st.hidden_for(ben.id) and lid in st.on(ben.id)
-    lenses.unsubscribe(con, ben.id, lid)                          # now an estate default: Ben may opt out
-    assert shas[0] not in lenses.read(con).hidden_for(ben.id) and shas[0] in lenses.read(con).hidden_for(ada.id)
 
 
 # -- the one way to ask ----------------------------------------------------------------------------------

@@ -124,11 +124,16 @@ final class Store {
     private let writeQueue = DispatchQueue(label: "store.write", qos: .utility)
     private let readQueue = DispatchQueue(label: "store.read", qos: .userInitiated)
 
-    /// `migrate` runs after the schema, for what `CREATE TABLE IF NOT EXISTS` cannot do to a file from an older build.
-    init(path: String, schema: String, migrate: (SQLite) throws -> Void = { _ in }) throws {
+    init(path: String, schema: String, version: Int = 0) throws {
         writer = try SQLite(path: path)
+        if version > 0 {
+            let have = try writer.one("PRAGMA user_version") { Int($0.int(0)) } ?? 0
+            if have != 0 && have != version {
+                throw SQLiteError(description: "schema version \(have) != \(version)")
+            }
+        }
         try writer.exec(schema)
-        try migrate(writer)
+        if version > 0 { try writer.exec("PRAGMA user_version = \(version)") }
         reader = try SQLite(path: path)
     }
 

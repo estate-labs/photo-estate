@@ -115,7 +115,6 @@ import io
 import json
 import os
 import re
-import sqlite3
 import sys
 import threading
 import time
@@ -259,7 +258,7 @@ class PhotoApp:
         # seconds, and at once when woken (a reload, a story told or written out).
         self.listen_every, self.listen_wake, self.listen_stop = 30.0, threading.Event(), threading.Event()
         con = connect(a.db)               # the tables this app writes itself (core/schema.py), made when it opens
-        schema.ensure(con, "catalog", "favorites", "members", "lenses", "stories")   # (catalog: sharers and private, in a demo's scratch copy)
+        schema.ensure(con, *schema.CATALOG_AREAS)
         # Members (members.py). The demo makes its own in its scratch catalog; a catalog with none yet takes
         # the --upload-user logins, as they could write before.
         made = members.demo(con) if a.demo else members.first_start(con, a.upload_user, a.sysadmin)
@@ -303,8 +302,8 @@ class PhotoApp:
         # else's is sync-feed-<member id>.db, made the first time one of their phones asks (feed_of), and
         # kept up to date from then on (feed_update), so the cost of a feed is paid only for members with one.
         self.feed_dir = Path(a.db).resolve().parent
-        self.feed = Feed(self.feed_dir / "sync-feed.db")
-        self.feed_member = self.sysadmin.id if self.sysadmin else None   # whose view sync-feed.db is
+        self.feed_member = self.sysadmin.id if self.sysadmin else None
+        self.feed = Feed(self.feed_dir / (f"sync-feed-{self.feed_member}.db" if self.feed_member is not None else "sync-feed.db"))
         self.feeds: dict[int | None, Feed] = {self.feed_member: self.feed}
         for f in sorted(self.feed_dir.glob("sync-feed-*.db")):
             if (mid := f.stem.removeprefix("sync-feed-")).isdigit() and int(mid) != self.feed_member:
@@ -578,8 +577,6 @@ class PhotoApp:
         con = connect(self.a.db)
         try:
             return frozenset(s for s, in con.execute("SELECT sha256 FROM tombstones WHERE member_id=0 AND why='purged'"))
-        except sqlite3.OperationalError:      # a catalog from before tombstones
-            return frozenset()
         finally:
             con.close()
 
@@ -686,7 +683,7 @@ class PhotoApp:
         """The family's members, for ask_member's `to`: name, id, and who they are in People."""
         con = connect(self.a.db)
         try:
-            names = dict(con.execute("SELECT id, name FROM persons")) if members._has(con, "persons") else {}
+            names = dict(con.execute("SELECT id, name FROM persons"))
             return [{"id": m.id, "name": m.name, **({"person": names[m.person_id]} if m.person_id in names else {})}
                     for m in members.family(con)]
         finally:
@@ -975,14 +972,9 @@ class PhotoApp:
             return Member(None, "this computer", role="sysadmin", upload_policy="everything", local=True)
         return self.roster.get(login)
 
-    def folder_of(self, m: Member | None) -> tuple[str, bool]:
-        """Where in the inbox a member's uploads land, and whether the folder before member folders counts as
-        theirs too: m<member id>/ (private.member_of reads who shared it back from there), and the inbox itself
-        for the first sysadmin's uploads from before (an upload sent again is found where it was). With no
-        member (no members yet), the inbox itself, as before."""
-        if m is None or m.id is None:
-            return "", True
-        return f"m{m.id}", bool(self.sysadmin and self.sysadmin.id == m.id)
+    def folder_of(self, m: Member | None) -> str:
+        """Where in the inbox a member's uploads land: m<member id>/ (private.member_of reads who shared it back)."""
+        return f"m{m.id}" if m and m.id is not None else ""
 
     def refusal(self, req: Request, m: Member | None = None) -> Response | None:
         """None if ROUTE_AUTH lets `m` (by default, whoever the request is for) make the request. Otherwise

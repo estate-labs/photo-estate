@@ -46,8 +46,7 @@ def test_fts_query_quotes_and_prefixes_cleanly():
     assert ocr.fts_query("   ---   ") == ""
 
 
-def test_extract_lines_supports_rapidocr_v2_and_legacy_tuples():
-    # RapidOCR v2 result object
+def test_extract_lines_supports_rapidocr_v2():
     v2 = SimpleNamespace(
         txts=["COSTCO WHOLESALE", "  ", "Total $84.19", "blurry noise"],
         scores=[0.96, 0.99, 0.88, 0.31],
@@ -63,12 +62,25 @@ def test_extract_lines_supports_rapidocr_v2_and_legacy_tuples():
     assert conf == pytest.approx(0.92, abs=1e-4)
     assert area == pytest.approx((2000 + 2000) / 20000, abs=1e-4)
 
-    # Legacy tuple-list format: (entries, elapse)
-    legacy = ([([[0, 0], [50, 0], [50, 10], [0, 10]], "Gate B14", 0.91)], [0.05])
-    lines2, conf2, area2 = ocr.extract_lines(legacy, (100, 100), min_conf=0.5)
-    assert lines2 == ["Gate B14"]
-    assert conf2 == pytest.approx(0.91, abs=1e-4)
-    assert area2 == pytest.approx(0.05, abs=1e-4)
+
+def test_select_todo_screenshots_finds_xmp_phone_screenshot(tmp_path):
+    con = sqlite3.connect(str(tmp_path / "estate.db"))
+    schema.ensure(con, *schema.CATALOG_AREAS)
+    sha_shot = "a" * 64
+    sha_cam = "b" * 64
+    for sha in (sha_shot, sha_cam):
+        con.execute("INSERT INTO assets(sha256, ext, kind, size, width, height) VALUES (?,?,?,?,?,?)",
+                    (sha, ".jpg", "image", 100, 1200, 900))
+        con.execute("INSERT INTO exif(sha256, camera) VALUES (?,?)", (sha, "Apple iPhone 16"))
+    con.execute("INSERT INTO occurrences(sha256, path, dir, filename) VALUES (?,?,?,?)",
+                (sha_shot, "inbox/s.jpg", "inbox", "s.jpg"))
+    con.execute("INSERT INTO occurrences(sha256, path, dir, filename) VALUES (?,?,?,?)",
+                (sha_cam, "inbox/c.jpg", "inbox", "c.jpg"))
+    con.execute("INSERT INTO xmp(dir, filename, data) VALUES (?,?,?)",
+                ("inbox", "s.jpg.xmp", json.dumps({"keywords": ["screenshot"]})))
+    con.commit()
+    assert ocr.select_todo(con, screenshots_only=True) == [(sha_shot, ".jpg")]
+    con.close()
 
 
 def test_preview_or_store_prefers_cached_preview(tmp_path):

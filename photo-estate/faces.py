@@ -94,7 +94,7 @@ def connect(db: str) -> sqlite3.Connection:
     con = sqlite3.connect(db, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, "faces", "members", "video")   # members: journal; video: live_pairs & video_frames
+    schema.ensure(con, *schema.CATALOG_AREAS)
     return con
 
 
@@ -453,23 +453,14 @@ SRC_NAME = {v: k for k, v in SRC.items()}
 
 
 def default_hidden(con) -> set[str]:
-    """The photos no face of is on People: what the estate defaults hide (lenses.py), the hiding sets from
-    before lenses, which hide for everyone, and every photo private to anyone (private.py: its faces are in
-    People for no one, its sharer included, until it is released). People is built once, for every member, so
-    a member's own filters are not here: they apply as a person's faces are listed (People.handle's `keep`)."""
-    out: set[str] = set()
-    for q in ("SELECT DISTINCT h.sha256 FROM hidden h JOIN change_sets s ON s.id = h.set_id"
-              " LEFT JOIN lenses l ON l.id = s.lens_id WHERE s.lens_id IS NULL OR l.estate_default = 1",
-              "SELECT sha256 FROM hidden"):         # (a catalog from before lenses: every hiding set is for everyone)
-        try:
-            out = {s for s, in con.execute(q)}
-            break
-        except sqlite3.OperationalError:
-            continue
-    try:
-        out |= {s for s, in con.execute("SELECT sha256 FROM private WHERE released_at IS NULL")}
-    except sqlite3.OperationalError:        # a catalog from before private photos
-        pass
+    """The photos no face of is on People: what the estate defaults hide (lenses.py), and every photo private to
+    anyone (private.py: its faces are in People for no one, its sharer included, until it is released). People is
+    built once, for every member, so a member's own filters are not here: they apply as a person's faces are
+    listed (People.handle's `keep`)."""
+    out = {s for s, in con.execute(
+        "SELECT DISTINCT h.sha256 FROM hidden h JOIN change_sets s ON s.id = h.set_id"
+        " LEFT JOIN lenses l ON l.id = s.lens_id WHERE s.lens_id IS NULL OR l.estate_default = 1")}
+    out |= {s for s, in con.execute("SELECT sha256 FROM private WHERE released_at IS NULL")}
     return out
 
 

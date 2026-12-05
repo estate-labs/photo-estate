@@ -465,10 +465,8 @@ def test_ingest_records_the_sharer_and_holds_before_any_reload_can_show_it(app, 
         assert r.status == 201, r.body
     assert sorted(p.relative_to(inbox).as_posix() for p in inbox.rglob("*.JPG")) == \
         [f"m{ben}/2026/11/14/IMG_1.JPG", f"m{ben}/2026/11/14/IMG_2.JPG", f"m{cleo}/2026/11/14/IMG_9.JPG"]
-    (inbox / "2026" / "11" / "13").mkdir(parents=True)
-    (inbox / "2026" / "11" / "13" / "IMG_0.JPG").write_bytes(old)
-    assert app.request("PUT", "/api/upload/2026/11/13/IMG_0.JPG", headers=ADA, body=old).status == 200, \
-        "the sysadmin's upload sent again before member folders is found where it was"
+    assert app.request("PUT", "/api/upload/2026/11/13/IMG_0.JPG", headers=ADA, body=old).status == 201
+    assert app.request("PUT", "/api/upload/2026/11/13/IMG_0.JPG", headers=ADA, body=old).status == 200
     ingest(app, inbox, store)
     r_sha, b_sha, o_sha = (hashlib.sha256(d).hexdigest() for d in (receipt, beach, old))
     con = db(app)

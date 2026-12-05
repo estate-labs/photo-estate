@@ -68,7 +68,7 @@ struct Photo: Identifiable, Equatable {
         people = (j["people"] as? [String]) ?? []; albums = (j["albums"] as? [String]) ?? []
         stackOf = s("stack_of"); stackN = n("stack").map(Int.init) ?? 0; best = d("best")
         video = s("kind") == "video"; dur = d("dur"); live = s("live"); at = d("at"); stackLive = s("stack_live")
-        sharers = (j["sharers"] as? [NSNumber])?.map(\.intValue) ?? (j["sharers"] as? [Int]) ?? []
+        sharers = (j["sharers"] as? [NSNumber])?.map(\.intValue) ?? []
         priv = s("private")
         ocr = s("ocr")
     }
@@ -185,33 +185,25 @@ final class Catalog {
         CREATE INDEX IF NOT EXISTS photos_when ON photos(whenk);
         CREATE INDEX IF NOT EXISTS photos_event ON photos(event);
         CREATE INDEX IF NOT EXISTS photos_trip ON photos(trip);
+        CREATE INDEX IF NOT EXISTS photos_stack ON photos(stack);
         CREATE TABLE IF NOT EXISTS tags (kind TEXT NOT NULL, name TEXT NOT NULL, id INTEGER NOT NULL,
             PRIMARY KEY (kind, name, id)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS tags_id ON tags(id);
         CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
         """
 
-    /// A catalog from an older build gets the columns it lacks: two for stacks and "Best first", three for
-    /// videos and Live Photos, and two for multiplayer sharers and privacy. They fill in as the server sends
-    /// rows again (a row changes when the server begins to send a new field of it).
-    static func migrate(_ db: SQLite) throws {
-        let have = Set(try db.query("PRAGMA table_info(photos)") { $0.text(1) })
-        for (name, type) in [("stack", "TEXT"), ("best", "REAL"), ("kind", "TEXT"), ("dur", "REAL"), ("live", "TEXT"),
-                             ("sharers", "TEXT"), ("priv", "TEXT")] where !have.contains(name) {
-            try db.exec("ALTER TABLE photos ADD COLUMN \(name) \(type)")
-        }
-        try db.exec("CREATE INDEX IF NOT EXISTS photos_stack ON photos(stack)")
-    }
+    /// Bump when `schema` changes: a replica from an older schema version is deleted and resynced cleanly.
+    static let schemaVersion = 2
 
     let store: Store
 
     private init() {
         let path = Catalog.folder.appendingPathComponent("catalog.db").path
         do {
-            store = try Store(path: path, schema: Catalog.schema, migrate: Catalog.migrate)
-        } catch {     // a damaged replica is not worth repairing: start again
+            store = try Store(path: path, schema: Catalog.schema, version: Catalog.schemaVersion)
+        } catch {     // a damaged or older-schema replica is not worth repairing: start again
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
-            store = try! Store(path: path, schema: Catalog.schema, migrate: Catalog.migrate)
+            store = try! Store(path: path, schema: Catalog.schema, version: Catalog.schemaVersion)
         }
     }
 

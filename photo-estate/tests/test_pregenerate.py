@@ -52,23 +52,6 @@ def test_thumbnails_are_webp_and_previews_jpeg(tmp_path):
     assert image_size(str(tmp_path / "cache" / "thumbs" / f"{shas[0]}.webp")) == (360, 270)
 
 
-def test_a_jpeg_thumbnail_from_before_is_served_until_the_webp_is_made(tmp_path):
-    """The grid must not wait on decoding originals while 100,000 thumbnails are redone as WebP."""
-    live, store, shas = library(tmp_path, 2)
-    seed, fast = tmp_path / "seed", tmp_path / "fast"
-    (seed / "thumbs").mkdir(parents=True)
-    (fast / "thumbs").mkdir(parents=True)
-    (seed / "thumbs" / f"{shas[0]}.jpg").write_bytes(b"\xff\xd8 old, on the disk")
-    (fast / "thumbs" / f"{shas[1]}.jpg").write_bytes(b"\xff\xd8 old, on the SSD")
-    im = Images(live, store, fast, seed)
-    assert im.handle("GET", f"/thumb/{shas[0]}", {}, None)[1:3] == (b"\xff\xd8 old, on the disk", "image/jpeg")
-    assert im.handle("GET", f"/thumb/{shas[1]}", {}, None)[1:3] == (b"\xff\xd8 old, on the SSD", "image/jpeg")
-    assert not list(fast.glob("thumbs/*.webp")), "no decode on the request's path"
-    im.pregenerate()
-    for s in shas:
-        assert im.handle("GET", f"/thumb/{s}", {}, None)[2] == "image/webp"
-
-
 def test_previews_the_disk_cache_has_are_not_made_again(tmp_path):
     live, store, shas = library(tmp_path, 3)
     seed = tmp_path / "seed"

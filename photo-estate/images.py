@@ -143,10 +143,6 @@ class Images:
                 tmp.write_bytes(body)
                 os.replace(tmp, dest)
                 return body, TYPES[dest.suffix]
-            if kind == "thumbs":   # a JPEG thumbnail from before WebP: good enough until the job replaces it
-                for old in (cache / kind / f"{sha}.jpg", seed / kind / f"{sha}.jpg"):
-                    if old.exists():
-                        return old.read_bytes(), "image/jpeg"
             m = self.live.cat.meta[sha]
             try:
                 im = upright(self.original(sha, m["ext"]), side)

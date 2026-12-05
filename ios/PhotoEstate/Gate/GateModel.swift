@@ -141,9 +141,6 @@ final class GateModel: ObservableObject {
                     Gate.me(member: m.id, name: m.name, policy: m.policy, joined: m.joined, &$0)
                 }
             }
-        } catch let e as APIError where e.code == 404 {
-            // A server from before members: everything is shared, as it always was.
-            GateStore.update { Gate.me(member: nil, name: "", policy: .everything, joined: nil, &$0) }
         } catch {}
     }
 
@@ -154,7 +151,7 @@ final class GateModel: ObservableObject {
         members = (j["members"] as? [[String: Any]] ?? []).compactMap { r in
             guard let id = (r["id"] as? NSNumber)?.intValue else { return nil }
             return MemberSummary(id: id, name: r["name"] as? String ?? "?", role: r["role"] as? String ?? "member",
-                                 count: (r["n"] as? NSNumber)?.intValue ?? (r["count"] as? NSNumber)?.intValue ?? 0)
+                                 count: (r["n"] as? NSNumber)?.intValue ?? 0)
         }
         if let data = try? JSONEncoder().encode(members) {
             UserDefaults.standard.set(data, forKey: "gate.members")

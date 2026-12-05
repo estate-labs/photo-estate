@@ -148,7 +148,7 @@ class Tasks:
         self.lock, self.wake, self.procs = threading.Lock(), threading.Event(), {}
         self.runs: dict[str, Run] = {}     # token -> the run it is for: in memory only, while the run lasts
         with closing(self.con()) as con:
-            schema.ensure(con, "tasks", "changes", "members")   # changes: a task's change sets; members: the journal
+            schema.ensure(con, *schema.CATALOG_AREAS)
             agent = members.agent(con).id          # the estate's agent: whom the journal names for what a run does
             assert agent is not None
             self.agent: int = agent

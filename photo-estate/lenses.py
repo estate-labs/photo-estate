@@ -104,13 +104,6 @@ def _lens(row) -> Lens:
     return Lens(i, owner, title or "", kind or "filter", sid, bool(pub), bool(dflt), prop, at)
 
 
-def _rows(con, q, args=()):
-    try:
-        return con.execute(q, args).fetchall()
-    except sqlite3.OperationalError:     # a catalog the app has not opened yet (no lenses tables)
-        return []
-
-
 @dataclass
 class State:
     """Who sees what, as the tables said when read(): every route's mask is worked out from it, through
@@ -122,7 +115,6 @@ class State:
     subs: dict[int, dict[int, str]] = field(default_factory=dict)   # member -> {lens: live | snapshot | opted_out}
     shown: dict[int, set[str]] = field(default_factory=dict)        # member -> photos shown anyway
     favs: dict[int, dict[str, bool]] = field(default_factory=dict)  # member -> {sha: their word} (member_favorites)
-    legacy: dict[str, bool] = field(default_factory=dict)           # the old favorites table: the first sysadmin's
     private: private.Private = field(default_factory=private.Private)   # photos private to a sharer (private.py)
 
     def who(self, member: int | None) -> int | None:
@@ -195,8 +187,7 @@ class State:
         for i in np.flatnonzero(cat.said_fav).tolist():   # what the source said: the sharers' favourite
             sharers = cat.fav_sharers.get(cat.shas[i])
             fav[i] = m in sharers if sharers else m == self.sysadmin
-        words = dict(self.legacy) if m == self.sysadmin else {}
-        words.update(self.favs.get(m, {}) if m is not None else {})
+        words = self.favs.get(m, {}) if m is not None else {}
         for sha, on in words.items():
             if (i := index.get(sha)) is not None:
                 fav[i] = on
@@ -206,30 +197,25 @@ class State:
 
     def set_favorites(self, member: int | None, shas, on: bool) -> None:
         m = self.who(member)
-        if m is None:
-            self.legacy.update((s, on) for s in shas)
-        else:
+        if m is not None:
             self.favs.setdefault(m, {}).update((s, on) for s in shas)
 
 
 def read(con: sqlite3.Connection) -> State:
     st = State()
-    row = _rows(con, "SELECT id FROM members WHERE role='sysadmin' AND status='active' ORDER BY id LIMIT 1")
-    st.sysadmin = row[0][0] if row else None
-    st.lenses = {r[0]: _lens(r) for r in _rows(con, f"SELECT {LENS_COLS} FROM lenses")}
+    row = con.execute("SELECT id FROM members WHERE role='sysadmin' AND status='active' ORDER BY id LIMIT 1").fetchone()
+    st.sysadmin = row[0] if row else None
+    st.lenses = {r[0]: _lens(r) for r in con.execute(f"SELECT {LENS_COLS} FROM lenses")}
     got: dict[int, tuple[int | None, set[str]]] = {}
-    rows = _rows(con, "SELECT h.set_id, s.lens_id, h.sha256 FROM hidden h LEFT JOIN change_sets s ON s.id = h.set_id") \
-        or _rows(con, "SELECT set_id, NULL, sha256 FROM hidden")      # (a catalog from before change_sets.lens_id)
-    for sid, lens, sha in rows:
+    for sid, lens, sha in con.execute("SELECT h.set_id, s.lens_id, h.sha256 FROM hidden h LEFT JOIN change_sets s ON s.id = h.set_id"):
         got.setdefault(sid, (lens, set()))[1].add(sha)
     st.sets = {sid: (lens, frozenset(shas)) for sid, (lens, shas) in got.items()}
-    for mid, lid, mode in _rows(con, "SELECT member_id, lens_id, mode FROM subscriptions"):
+    for mid, lid, mode in con.execute("SELECT member_id, lens_id, mode FROM subscriptions"):
         st.subs.setdefault(mid, {})[lid] = mode
-    for sha, mid in _rows(con, "SELECT sha256, member_id FROM shown"):
+    for sha, mid in con.execute("SELECT sha256, member_id FROM shown"):
         st.shown.setdefault(mid, set()).add(sha)
-    for sha, mid, on in _rows(con, "SELECT sha256, member_id, fav FROM member_favorites"):
+    for sha, mid, on in con.execute("SELECT sha256, member_id, fav FROM member_favorites"):
         st.favs.setdefault(mid, {})[sha] = bool(on)
-    st.legacy = {s: bool(on) for s, on in _rows(con, "SELECT sha256, fav FROM favorites")}
     st.private = private.read(con, st.sysadmin)
     return st
 

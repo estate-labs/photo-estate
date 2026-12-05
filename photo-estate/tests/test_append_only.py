@@ -395,32 +395,6 @@ def test_purge_removes_a_photo_for_good_and_keeps_the_fact(tmp_path, estate_with
     run("--db", db, "purge", "0" * 64, "--reason", "no such photo", "--store", store, ok=False)
 
 
-# -- the migration --------------------------------------------------------------------------------------
-
-def test_migrate_gives_every_photo_without_a_sharer_the_sysadmin_once(tmp_path):
-    db = tmp_path / "estate.db"
-    con = scratch_catalog(db)
-    with con:
-        con.executemany("INSERT INTO assets(sha256, ext, kind, first_seen) VALUES (?, '.jpg', 'image', ?)",
-                        [("a", "2020-01-01T00:00:00+00:00"), ("b", None), ("c", "2021-01-01T00:00:00+00:00")])
-    con.close()
-    assert "no active sysadmin" in run("--db", db, "migrate", ok=False).stderr
-    con = sqlite3.connect(db)
-    owner, kid = members.first_start(con, ["owner@example.com", "kid@example.com"])
-    with con:
-        con.execute("INSERT INTO sharers VALUES ('c', ?, 'then')", (kid.id,))      # shared by someone already
-    con.close()
-    assert "2 photos given owner" in run("--db", db, "migrate").stdout
-    assert "0 photos given" in run("--db", db, "migrate").stdout                  # safe to run twice
-    con = sqlite3.connect(db)
-    rows = con.execute("SELECT sha256, member_id, shared_at FROM sharers ORDER BY 1").fetchall()
-    assert [(s, m) for s, m, _ in rows] == [("a", owner.id), ("b", owner.id), ("c", kid.id)]
-    assert rows[0][2] == "2020-01-01T00:00:00+00:00" and rows[1][2]           # when it came in, or now
-    assert [(e["actor"], e["data"]) for e in journal.since(con) if e["kind"] == "sharers.migrated"] == [
-        (owner.id, {"member": owner.id, "photos": 2})]
-    con.close()
-
-
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
 

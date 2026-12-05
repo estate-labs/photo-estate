@@ -16,7 +16,6 @@ class UploadExtension: PHBackgroundResourceUploadJobExtension {
 
     private let defaults = UserDefaults.standard
     private let tokenKey = "changeToken"
-    private let pendingKey = "pendingIdentifiers"   // an older build's photos with no job yet: GateState.pending now
 
     func processJobs() async -> PHBackgroundResourceUploadProcessingResult {
         var made = 0
@@ -36,7 +35,6 @@ class UploadExtension: PHBackgroundResourceUploadJobExtension {
             note = "first run: watching for photos from now on"
             return .completed
         }
-        let older = defaults.stringArray(forKey: pendingKey) ?? []   // an older build kept them here
         var pending: [String] = []
         var inserted: [String] = []
         do {
@@ -53,12 +51,10 @@ class UploadExtension: PHBackgroundResourceUploadJobExtension {
             var held = 0
             pending = GateStore.update { s -> [String] in
                 let before = s.candidates.count
-                s.pending += older.filter { !s.pending.contains($0) }
                 let out = Gate.route(inserted, &s)
                 held = s.candidates.count - before
                 return out
             }
-            if !older.isEmpty { defaults.removeObject(forKey: pendingKey) }
             if held > 0 { note = "\(held) new photo\(held == 1 ? "" : "s") waiting in the app's Inbox" }
             save(token: last)
         } catch {

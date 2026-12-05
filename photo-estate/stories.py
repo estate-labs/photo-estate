@@ -60,7 +60,6 @@ from __future__ import annotations
 
 import io
 import json
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -453,12 +452,9 @@ def _shas(con, sid: int) -> list[str]:
 
 
 def _chapters_of(con, sid: int) -> list[dict]:
-    try:
-        return [{"sha": sha, "start_sec": start, "end_sec": end}
-                for sha, start, end in con.execute(
-                    "SELECT sha256, start_sec, end_sec FROM story_chapters WHERE story_id=? ORDER BY seq", (sid,))]
-    except sqlite3.OperationalError:
-        return []
+    return [{"sha": sha, "start_sec": start, "end_sec": end}
+            for sha, start, end in con.execute(
+                "SELECT sha256, start_sec, end_sec FROM story_chapters WHERE story_id=? ORDER BY seq", (sid,))]
 
 
 def may_read(teller: int, shas: list[str], member: int | None, refused: Refused) -> bool:
@@ -467,12 +463,9 @@ def may_read(teller: int, shas: list[str], member: int | None, refused: Refused)
 
 
 def _edited_transcript(con, sid: int) -> tuple[str, str] | None:
-    try:
-        row = con.execute("SELECT transcript, edited_at FROM story_transcript_edits WHERE story_id=?"
-                          " ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
-        return (row[0], row[1]) if row else None
-    except sqlite3.OperationalError:
-        return None
+    row = con.execute("SELECT transcript, edited_at FROM story_transcript_edits WHERE story_id=?"
+                      " ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+    return (row[0], row[1]) if row else None
 
 
 def _brief(con, row, shas, member, names, refused) -> dict:

@@ -284,4 +284,16 @@ test("the viewer's stories: asked once a photo, an answer for another photo drop
   assert.equal(await f.look("x"), "failed");
   assert.equal(f.page.data.error.message, "no such photo");
   assert.equal(f.tell(true), false);
+
+  // Custom matcher (used by album stories keyed by "album:<id>")
+  const alb = photoStories({
+    read: async () => ({ stories: [] }),
+    matches: (st, key) => st.album_id === Number(key.slice(6)),
+  });
+  assert.equal(await alb.look("album:42"), "known");
+  assert.equal(alb.told(/** @type {any} */ (story({ id: 11, album_id: 99, photos: ["p1"] }))), false);
+  assert.equal(alb.told(/** @type {any} */ (story({ id: 12, album_id: 42, photos: ["p1"] }))), true);
+  assert.equal(alb.page.data.stories.length, 1);
+  assert.equal(alb.told(/** @type {any} */ (story({ id: 12, album_id: 42, photos: ["p1"], transcript: "Done." }))), true);
+  assert.equal(alb.page.data.stories[0].transcript, "Done.");
 });

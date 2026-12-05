@@ -790,9 +790,7 @@ const DEMO_IDEAS = ["latte art", "kitten", "waterfall in autumn", "dog in the sn
 const DENS = [64, 96, 128, 180, 260], DENS_NAME = ["Smallest", "Small", "Medium", "Large", "Largest"];
 const V = { dens: 2, dedupe: true, shots: true, info: true, scale: "all" };   // shots: hide screenshots
 try {
-  const saved = JSON.parse(localStorage.getItem("estate.view") || "{}");
-  if (saved.size && saved.dens == null) saved.dens = { s: 1, m: 2, l: 3 }[saved.size] ?? 2;   // the old S / M / L
-  Object.assign(V, saved);
+  Object.assign(V, JSON.parse(localStorage.getItem("estate.view") || "{}"));
 } catch (e) {}
 const saveView = () => { try { localStorage.setItem("estate.view", JSON.stringify(V)); } catch (e) {} };
 const rowH = W => DENS[V.dens] * (W >= 1000 ? 1.5 : W >= 700 ? 1.25 : 1);   // the iPhone's sizes, a little bigger on a big screen
@@ -1502,7 +1500,12 @@ const CANDS = candidatesFlow({
   add: (id, shas) => api(`/api/albums/${id}/candidates`, { add: shas }),
   onChange: () => candsDraw(),
 });
-const SSTORIES = photoStories({ read: (key, signal) => api(`/api/albums/${key.slice(6)}/stories`, undefined, { signal }), onChange: () => sstoriesDraw() });
+const SSTORIES = photoStories({
+  read: (key, signal) => api(`/api/albums/${key.slice(6)}/stories`, undefined, { signal }),
+  matches: (story, key) => story.album_id === Number(key.slice(6))
+    || (story.photos || []).some(sha => (agrid.items || []).some(p => p.sha === sha)),
+  onChange: () => sstoriesDraw(),
+});
 let candsOf = null;                                  // the album whose candidates were asked for
 const isSeries = a => a.grows_from != null || a.series != null || a.maintained_by != null;
 function seriesOn(a, n = 0) {

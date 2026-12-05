@@ -473,9 +473,10 @@ export const STORIES_STEPS = /** @type {Record<StoriesState, readonly StoriesSta
 
 /**
  * @param {{ read: (sha: string, signal: AbortSignal) => Promise<{ stories: Story[] }>,
+ *   matches?: (story: Story, key: string) => boolean,
  *   onChange?: (to: StoriesState, from: StoriesState) => void }} options   read: GET /api/photos/<sha>/stories
  */
-export function photoStories({ read, onChange }) {
+export function photoStories({ read, matches = (story, key) => story.photos.includes(key), onChange }) {
   const page = flow("stories", STORIES_STEPS, /** @type {StoriesState} */ ("idle"), (to, from) => onChange?.(to, from));
   const asking = latest();
   return {
@@ -507,7 +508,7 @@ export function photoStories({ read, onChange }) {
      * @param {Story} story
      */
     told(story) {
-      if (!page.is("known") || !story.photos.includes(page.data.sha)) return false;
+      if (!page.is("known") || !matches(story, page.data.sha)) return false;
       const had = page.data.stories.some((/** @type {Story} */ x) => x.id === story.id);
       page.to("known", { ...page.data, telling: had ? page.data.telling : false,
         stories: had ? page.data.stories.map((/** @type {Story} */ x) => x.id === story.id ? story : x) : [...page.data.stories, story] });

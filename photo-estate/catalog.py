@@ -213,12 +213,6 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
     does not touch keep their per-photo dict, so the cost follows the new photos, not the library.
     Dicts are never changed in place: the old catalog keeps answering requests until it is swapped out."""
 
-    def optional(q, args=()):  # tables filled by `estate.py exif` / `places.py run`; the page works without them
-        try:
-            return con.execute(q, args).fetchall()
-        except sqlite3.OperationalError:
-            return []
-
     def where_in(q, shas):     # q's rows for these photos (q ends in "sha256 IN")
         return [r for c in chunks(shas) for r in con.execute(f"{q} ({','.join('?' * len(c))})", c)]
 
@@ -245,11 +239,8 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
                     got[sha]["kind"] = "video"
                     got[sha]["dur"] = None
                     films.append(sha)
-        try:   # by key: a few thousand videos, never a scan of exif
-            for sha, dur in where_in("SELECT sha256, duration FROM exif WHERE sha256 IN", films):
-                got[sha]["dur"] = round(dur, 1) if dur else None
-        except sqlite3.OperationalError:
-            pass
+        for sha, dur in where_in("SELECT sha256, duration FROM exif WHERE sha256 IN", films):
+            got[sha]["dur"] = round(dur, 1) if dur else None
         occ = con.execute(q_occ + " ORDER BY id") if want is None else sorted(
             where_in("SELECT id, sha256, dir || '/' || filename, album FROM occurrences WHERE sha256 IN", got))
         for *_, sha, path, album in occ:
@@ -260,11 +251,11 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
                     m["albums"].append(album)
         # exif is mostly exiftool's JSON dump (~700 MB for 120k photos); this index holds just the columns
         # read here, so startup scans ~15 MB instead. Built once, then kept up to date by SQLite.
-        optional(schema.EXIF_APP_INDEX)
         try:
-            ex = optional(q_exif) if want is None else where_in(q_exif + " WHERE sha256 IN", got)
-        except sqlite3.OperationalError:
-            ex = []
+            con.execute(schema.EXIF_APP_INDEX)
+        except sqlite3.OperationalError:   # read-only database
+            pass
+        ex = con.execute(q_exif) if want is None else where_in(q_exif + " WHERE sha256 IN", got)
         for sha, camera, lens, focal, focal35, fnum, expo, iso in ex:
             if sha in got:
                 got[sha].update(camera=camera, lens=lens, focal=focal, focal35=focal35, fnumber=fnum,
@@ -277,7 +268,7 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
         ("occ", "SELECT max(id) FROM occurrences"))}
     # A Live Photo's clip is never a photo of its own: its still carries it (meta[still]["live"]). When a still
     # has several (Takeout's MP4 and iCloud's MOV of one clip), the .mp4 first: every browser plays it.
-    pairs = sorted(optional("SELECT l.still, a.ext != '.mp4', l.clip, a.ext FROM live_pairs l JOIN assets a ON a.sha256 = l.clip"))
+    pairs = sorted(con.execute("SELECT l.still, a.ext != '.mp4', l.clip, a.ext FROM live_pairs l JOIN assets a ON a.sha256 = l.clip"))
     clips: dict[str, str] = {clip: ext for _, _, clip, ext in pairs}
     live: dict[str, str] = {}
     stills: dict[str, tuple[str, ...]] = {}     # a clip -> every still it is paired with (who may be shown it)
@@ -334,9 +325,9 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
     N, index = len(shas), index_of
 
     events: dict[int, Event] = {eid: {"title": t, "start": s0, "end": s1, "n": n, "trip": tid}
-              for eid, t, s0, s1, n, tid in optional("SELECT id, title, start_local, end_local, n, trip_id FROM events")}
+              for eid, t, s0, s1, n, tid in con.execute("SELECT id, title, start_local, end_local, n, trip_id FROM events")}
     trips: dict[int, Trip] = {tid: {"title": t, "start": s0, "end": s1, "n": n}
-             for tid, t, s0, s1, n in optional("SELECT id, title, start_local, end_local, n FROM trips")}
+             for tid, t, s0, s1, n in con.execute("SELECT id, title, start_local, end_local, n FROM trips")}
 
     def own(sha) -> PhotoMeta:   # this load's own copy of a photo's dict, to change
         if sha not in fresh:
@@ -348,7 +339,7 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
     join = lambda *xs: ", ".join(dict.fromkeys(x for x in xs if x)) or None
     place_key = {}
     old_keys = prev["place_key"] if prev else {}
-    for sha, local, tz, city, locality, admin2, admin1, country, psrc, eid in optional(
+    for sha, local, tz, city, locality, admin2, admin1, country, psrc, eid in con.execute(
             "SELECT sha256, local_time, tz, city, locality, admin2, admin1, country, place_source, event_id"
             " FROM places"):
         if sha in meta:
@@ -370,21 +361,21 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
     # Faces named on the People page (faces.py) count as people in the photo, alongside Google's tags.
     face_names = {}
     face_t: dict[tuple[str, str], float] = {}
-    for sha, name in optional("SELECT DISTINCT f.sha256, p.name FROM faces f JOIN persons p ON p.id=f.person_id"):
+    for sha, name in con.execute("SELECT DISTINCT f.sha256, p.name FROM faces f JOIN persons p ON p.id=f.person_id"):
         if sha in meta:
             face_names.setdefault(sha, []).append(name)
-    for sha, name, t in optional("SELECT f.sha256, p.name, min(f.t) FROM faces f JOIN persons p ON p.id=f.person_id"
-                                 " WHERE f.t IS NOT NULL GROUP BY f.sha256, p.name"):
+    for sha, name, t in con.execute("SELECT f.sha256, p.name, min(f.t) FROM faces f JOIN persons p ON p.id=f.person_id"
+                                    " WHERE f.t IS NOT NULL GROUP BY f.sha256, p.name"):
         if sha in meta:
             face_t[(sha, name)] = float(t)
     # OCR text (ocr.py: tags.model='ppocr-v5'): kept off meta so /api/sync stays compact, attached on demand to /api/photos/<sha> and MCP get_photos.
-    ocr = {sha: cap for sha, cap in optional("SELECT sha256, caption FROM tags WHERE model='ppocr-v5' AND caption IS NOT NULL AND caption != ''")
+    ocr = {sha: cap for sha, cap in con.execute("SELECT sha256, caption FROM tags WHERE model='ppocr-v5' AND caption IS NOT NULL AND caption != ''")
            if sha in meta}
     old_names = prev["face_names"] if prev else {}
     for sha in (face_names.keys() | old_names.keys()) if prev else face_names:
         if sha in fresh or face_names.get(sha) != old_names.get(sha):
             own(sha)["people"] = list(dict.fromkeys(tagged[sha] + face_names.get(sha, [])))
-    has_faces = bool(optional("SELECT 1 FROM faces LIMIT 1"))
+    has_faces = bool(con.execute("SELECT 1 FROM faces LIMIT 1").fetchone())
     old_live = prev["live"] if prev else {}
     for sha in (live.keys() | old_live.keys()) if prev else live:
         if sha in meta and (sha in fresh or live.get(sha) != old_live.get(sha)):
@@ -395,29 +386,25 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
                 m.pop("live", None)
     # The frames videos are searched by (embed.py): one matrix, each row owned by a video. Read whole at
     # startup; afterwards only when the table has grown (a video is written once, all its frames together).
-    frames_mark = (optional("SELECT max(rowid) FROM video_frames") or [(0,)])[0][0] or 0
+    frames_mark = con.execute("SELECT max(rowid) FROM video_frames").fetchone()[0] or 0
     if prev is not None and prev["frames"][0] == frames_mark:
         _, frame_shas, frame_t, F = prev["frames"]
     else:
-        rows = optional("SELECT sha256, t, vec FROM video_frames WHERE model=? ORDER BY sha256, t", (model,))
+        rows = con.execute("SELECT sha256, t, vec FROM video_frames WHERE model=? ORDER BY sha256, t", (model,)).fetchall()
         rows = [r for r in rows if len(r[2]) == M.shape[1] * 2]
         frame_shas, frame_t = [r[0] for r in rows], np.array([r[1] for r in rows], np.float32)
         F = np.frombuffer(b"".join(r[2] for r in rows), dtype=np.float16).reshape(len(rows), -1).astype(np.float32) \
             if rows else np.zeros((0, M.shape[1]), np.float32)
         del rows
     # Who shared each photo (the `sharers` table): used for contributor attribution, Everyone/Mine library scope,
-    # and source favourites (`fav_sharers`: assets.favorited applies only to the photo's sharers). A photo with no
-    # sharer yet (before `estate.py migrate`) counts as the first sysadmin's.
+    # and source favourites (`fav_sharers`: assets.favorited applies only to the photo's sharers).
     said_shas = [s for s in shas if said.get(s)]
-    try:
-        sharers: dict[str, tuple[int, ...]] = {}
-        for sha, mid in con.execute("SELECT sha256, member_id FROM sharers ORDER BY shared_at, member_id"):
-            if sha in index:
-                cur = sharers.get(sha, ())
-                if mid not in cur:
-                    sharers[sha] = cur + (mid,)
-    except sqlite3.OperationalError:     # a catalog from before the sharers table
-        sharers = {}
+    sharers: dict[str, tuple[int, ...]] = {}
+    for sha, mid in con.execute("SELECT sha256, member_id FROM sharers ORDER BY shared_at, member_id"):
+        if sha in index:
+            cur = sharers.get(sha, ())
+            if mid not in cur:
+                sharers[sha] = cur + (mid,)
     fav_sharers: dict[str, tuple[int, ...]] = {s: sharers[s] for s in said_shas if s in sharers}
     scorers = load_scorers(con, model)   # what "Best first" goes by (scores.py); none in a catalog without them
     con.close()
@@ -442,8 +429,8 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
             pass
     missing = [s for s in need if s not in dims]
     if missing:
-        def size_of(s):   # the WebP thumbnail, or the JPEG one made before it
-            return next((d for f in (cache, seed) for e in (".webp", ".jpg") if (d := image_size(str(f / "thumbs" / f"{s}{e}")))), None)
+        def size_of(s):
+            return next((d for f in (cache, seed) if (d := image_size(str(f / "thumbs" / f"{s}.webp")))), None)
         with ThreadPoolExecutor(16) as ex:
             for s, d in zip(missing, ex.map(size_of, missing)):
                 if d and d[0] and d[1]:

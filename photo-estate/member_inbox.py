@@ -195,11 +195,11 @@ def lens_changed(con: sqlite3.Connection, actor: int | None, lens: int | None = 
         return []
     name = (con.execute("SELECT name FROM members WHERE id=?", (owner,)).fetchone() or ["Someone"])[0]
     if kind == "filter":       # (counting no photo private to anyone: the same title goes to every subscriber)
-        q = "SELECT count(DISTINCT h.sha256) FROM hidden h JOIN change_sets s ON s.id = h.set_id WHERE s.lens_id=?"
-        try:
-            n = con.execute(q + " AND h.sha256 NOT IN (SELECT sha256 FROM private WHERE released_at IS NULL)", (lid,)).fetchone()[0]
-        except sqlite3.OperationalError:     # a catalog from before private photos
-            n = con.execute(q, (lid,)).fetchone()[0]
+        n = con.execute(
+            "SELECT count(DISTINCT h.sha256) FROM hidden h JOIN change_sets s ON s.id = h.set_id"
+            " WHERE s.lens_id=? AND h.sha256 NOT IN (SELECT sha256 FROM private WHERE released_at IS NULL)",
+            (lid,),
+        ).fetchone()[0]
         what = f"{name}’s lens “{title}” changed: it hides {n} photo{'' if n == 1 else 's'} now"
     else:
         what = f"{name}’s series “{title}” changed"

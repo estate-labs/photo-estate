@@ -65,7 +65,7 @@ def connect(db: str) -> sqlite3.Connection:
     con = sqlite3.connect(db, timeout=60)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, "embeddings", "video")
+    schema.ensure(con, *schema.CATALOG_AREAS)
     return con
 
 

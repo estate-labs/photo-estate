@@ -1,64 +1,11 @@
-"""Every SQLite table Photo Estate makes, in one place, and the additive migrations (standard library only).
+"""Every SQLite table Photo Estate makes, in one place (standard library only).
 
-  ensure(con, *areas)   create what is missing for these areas, then add any column an older database lacks
-  AREAS                 area -> its DDL, as each owner has always created it (CREATE ... IF NOT EXISTS)
-  ADDED                 area -> {table: ((column, type), ...)}: columns newer than some existing databases
-  CATALOG_AREAS         the areas that live in the catalog (estate.db), for tests and tools
+  ensure(con, *areas)   create what is missing for these areas
+  AREAS                 area -> its DDL (CREATE ... IF NOT EXISTS)
+  CATALOG_AREAS         the areas that live in the catalog (estate.db)
   APPEND_ONLY           sharers, tombstones and the protected-table triggers (part of the catalog area)
-  PRIVATE               private: photos private to a sharer (part of the catalog area; private.py), and its
-                        reviewed_at (ADDED: a held photo looked over and kept private, on /held)
+  PRIVATE               private: photos private to a sharer (part of the catalog area; private.py)
   EXIF_APP_INDEX        the index catalog.load adds to exif for the app's startup read
-
-Areas, and who opens them (each owner calls ensure when it opens the database, never per request):
-
-  estate.db, the catalog
-    catalog      estate.connect: sources, assets, occurrences, sidecars, albums, xmp, flickr, exif,
-                 places, events, trips, tags, and the full-text `search` table; APPEND_ONLY: sharers,
-                 tombstones, and the triggers that protect assets, occurrences, sharers and tombstones; and
-                 PRIVATE: `private`, the photos private to a sharer (ingest writes it for a phone upload)
-    embeddings   embed.connect: one SigLIP 2 vector per (photo, model)
-    video        estate.connect and embed.connect: live_pairs (a Live Photo's clip and its still) and
-                 video_frames (the frames a video is searched by)
-    faces        faces.connect: faces, face_scans, persons, face_not, face_later
-    changes      changes.Changes (and tasks.Tasks, which reads change_sets): change_sets, change_items, hidden
-    tasks        tasks.Tasks: agent_tasks, agent_events
-    scores       scores.save: scorers ("Best first")
-    favorites    photo_app.PhotoApp, when it opens the catalog: favourites set in the app
-    members      members, member_logins and the journal (journal.py), with the triggers that keep them
-                 append-only, and inbox_items (member_inbox.py: each member's inbox, which the code that makes
-                 or decides an item writes in its own transaction), and agent_bindings (members.py: a member's
-                 own agent, from one device, pending until they allow it): photo_app.PhotoApp when it opens the
-                 catalog, and everything that appends to the journal (estate.connect, faces.connect,
-                 changes.Changes, tasks.Tasks)
-    lenses       lenses.py: lenses, subscriptions, shown ("show it anyway") and member_favorites (each member's
-                 favourites): changes.Changes and photo_app.PhotoApp when they open the catalog, and
-                 `estate.py migrate`
-    stories      stories.py and listeners.py: questions, asked (a question dealt to a member), stories and
-                 story_photos (append-only: only a story's transcript is written later, once), listener_cursors:
-                 photo_app.PhotoApp, tasks.Tasks and transcribe.py when they open the catalog
-
-Protected tables (the multiplayer plan's Append-only): a DELETE from journal, assets, occurrences, sharers,
-tombstones, members or member_logins raises, as does any UPDATE of journal and an UPDATE that changes a key
-(assets.sha256; occurrences.id, sha256; sharers.sha256, member_id; members.id; member_logins.login,
-member_id; anything of tombstones but lifted_at, and lifted_at of a purge's, member 0). An INSERT whose
-key is already there never replaces the row (an INSERT OR REPLACE would otherwise delete it without any
-delete trigger firing): it raises for journal, members and member_logins, which the code only plain-INSERTs,
-and is skipped (RAISE(IGNORE)) for assets, occurrences (the id, or the same source and path), sharers and
-tombstones, so INSERT OR IGNORE works as before and a REPLACE changes nothing. The triggers do not stop
-DROP TABLE or DROP TRIGGER: they are a guard against accidents, not against intent. The stories area's
-stories and story_photos are protected the same way (no DELETE, no replacing INSERT, no UPDATE but a story's
-transcript, written once): its STORIES DDL.
-  sync-feed.db   sync         sync.Feed: kv, rows (the phones' change feed, beside the catalog)
-  intake.db      intake       intake.engine.Store: jobs, events (the setup page's jobs)
-
-Rules for a database that already exists (the Mac mini's catalog was made by older code):
-  - additive only: CREATE TABLE/INDEX IF NOT EXISTS, and ADD COLUMN only when PRAGMA table_info lacks it;
-    nothing is dropped, renamed or rewritten (places.py alone rebuilds places/events/trips, which it derives);
-  - idempotent and cheap: no table scans, so opening a 100k-photo catalog costs what it did;
-  - the DDL text is exactly what the owners ran before, so a fresh database is identical to one made by
-    older code (tests/test_core.py compares sqlite_master with tests/fixtures/schema_baseline.json).
-A reader that opens a database it did not create (read-only, or the demo, or one from before a table
-existed) still checks for the table itself.
 """
 from __future__ import annotations
 
@@ -166,6 +113,7 @@ CREATE TABLE IF NOT EXISTS private(      -- a photo private to one of its sharer
   until TEXT,                            -- a day (YYYY-MM-DD) it is released on by itself, or NULL
   released_at TEXT,                      -- NULL while it is private
   batch INT,                             -- held: the journal entry of the hold (its inbox item is held:<batch>)
+  reviewed_at TEXT,                      -- when its sharer looked it over on /held and kept it private
   PRIMARY KEY(sha256, member_id));
 """
 EMBEDDINGS = """
@@ -194,7 +142,8 @@ CREATE TABLE IF NOT EXISTS faces(
   vec BLOB,                         -- float16 x 512, L2-normalised
   person_id INT,                    -- persons.id; 0 = a face you chose not to name; NULL = unknown
   source TEXT,                      -- who says so: 'you', 'google' or 'auto'
-  labeled_at TEXT);
+  labeled_at TEXT,
+  t REAL);                          -- seconds into a video where this face was detected (NULL for still images)
 CREATE INDEX IF NOT EXISTS faces_sha ON faces(sha256);
 CREATE TABLE IF NOT EXISTS face_scans(   -- every image looked at, including those with no faces
   sha256 TEXT, model TEXT, n INT, error TEXT, created_at TEXT, PRIMARY KEY(sha256, model));
@@ -209,12 +158,13 @@ CHANGES = """
 CREATE TABLE IF NOT EXISTS change_sets(
   id INTEGER PRIMARY KEY, title TEXT, prompt TEXT, op TEXT DEFAULT 'hide',
   status TEXT DEFAULT 'open',        -- open | reverted | done
-  created_by TEXT, created_at TEXT, updated_at TEXT, applied_at TEXT, reverted_at TEXT, done_at TEXT);
+  created_by TEXT, created_at TEXT, updated_at TEXT, applied_at TEXT, reverted_at TEXT, done_at TEXT,
+  kind TEXT DEFAULT 'list', query TEXT, owner INT, lens_id INT, grows_from TEXT);
 CREATE TABLE IF NOT EXISTS change_items(
   set_id INT, sha256 TEXT,
   decision TEXT DEFAULT 'pending',   -- pending (nobody has said: as proposed) | accept | reject (keep it)
   applied INT DEFAULT 0,             -- 1 while this set is hiding the photo
-  score REAL, reason TEXT, decided_at TEXT, PRIMARY KEY(set_id, sha256));
+  score REAL, reason TEXT, decided_at TEXT, section TEXT, position INTEGER, PRIMARY KEY(set_id, sha256));
 CREATE TABLE IF NOT EXISTS hidden(   -- a photo is hidden while any row names it
   sha256 TEXT, set_id INT, hidden_at TEXT, PRIMARY KEY(sha256, set_id));
 """
@@ -223,7 +173,8 @@ CREATE TABLE IF NOT EXISTS agent_tasks(
   id INTEGER PRIMARY KEY, prompt TEXT,
   status TEXT DEFAULT 'queued',      -- queued | running | done | failed | cancelled
   created_by TEXT, created_at TEXT, started_at TEXT, finished_at TEXT,
-  result TEXT, error TEXT, turns INT, cost REAL);
+  result TEXT, error TEXT, turns INT, cost REAL,
+  acting_for INT, started_by TEXT);
 CREATE TABLE IF NOT EXISTS agent_events(
   id INTEGER PRIMARY KEY, task_id INT, at TEXT,
   kind TEXT,                         -- say (the agent's words) | tool (a call it made) | error | note
@@ -235,9 +186,6 @@ CREATE TABLE IF NOT EXISTS scorers(
   name TEXT, model TEXT,            -- quality | taste; the embedding model the weights are for
   w BLOB, b REAL,                   -- float32 weights, one per embedding dimension; score = w . vec + b
   info TEXT, updated_at TEXT, PRIMARY KEY(name, model));
-"""
-FAVORITES = """
-CREATE TABLE IF NOT EXISTS favorites(sha256 TEXT PRIMARY KEY, fav INT NOT NULL, set_at TEXT, set_by TEXT);
 """
 LENSES = """
 CREATE TABLE IF NOT EXISTS lenses(       -- a named view (lenses.py): a filter leaves photos out, a series is an album
@@ -269,7 +217,8 @@ CREATE TABLE IF NOT EXISTS members(      -- who the estate knows: not persons (w
   person_id INT,                         -- persons.id: who this member is in photos, if known
   upload_policy TEXT DEFAULT 'review',   -- everything | review | review_flagged
   joined_at TEXT,                        -- when first let in
-  status TEXT DEFAULT 'pending');        -- pending | active | revoked (never deleted)
+  status TEXT DEFAULT 'pending',         -- pending | active | revoked (never deleted)
+  questions_per_week INT, default_scope TEXT);
 CREATE TABLE IF NOT EXISTS member_logins(   -- a Tailscale login, and the member it is (a member may have several)
   login TEXT PRIMARY KEY, member_id INT NOT NULL, added_at TEXT);
 CREATE TABLE IF NOT EXISTS journal(      -- what happened, appended to and never changed
@@ -351,7 +300,8 @@ CREATE TABLE IF NOT EXISTS stories(      -- what a member said about photos, att
   recording TEXT, recording_ext TEXT,    -- the sha256 of the audio: a file in the store with no assets row
   told_at TEXT,
   transcript TEXT,                       -- the recording, written out (transcribe.py): set once
-  transcribed_at TEXT, transcript_error TEXT);
+  transcribed_at TEXT, transcript_error TEXT,
+  seconds REAL, album_id INT, guest_name TEXT);
 CREATE TABLE IF NOT EXISTS story_photos(story_id INT, sha256 TEXT, PRIMARY KEY(story_id, sha256));
 CREATE INDEX IF NOT EXISTS story_photos_sha ON story_photos(sha256);
 CREATE TABLE IF NOT EXISTS story_transcript_edits(   -- teller's corrections to a spoken story's transcript (append-only; stories.transcript keeps the original)
@@ -418,43 +368,12 @@ CREATE INDEX IF NOT EXISTS events_job ON events(job_id, id);
 EXIF_APP_INDEX = "CREATE INDEX IF NOT EXISTS exif_app ON exif(sha256, camera, lens, focal, focal35, fnumber, exposure, iso)"
 
 AREAS = {"catalog": CATALOG + APPEND_ONLY + PRIVATE, "embeddings": EMBEDDINGS, "video": VIDEO, "faces": FACES, "changes": CHANGES, "tasks": TASKS,
-         "scores": SCORES, "favorites": FAVORITES, "members": MEMBERS, "lenses": LENSES, "stories": STORIES, "sync": SYNC, "intake": INTAKE}
-CATALOG_AREAS = ("catalog", "embeddings", "video", "faces", "changes", "tasks", "scores", "favorites", "members", "lenses",
-                 "stories")
-ADDED = {
-    # reviewed_at: when a held photo's sharer looked it over on /held and kept it private (private.review); NULL
-    # while it waits to be looked over. It stays private all the same: only the review no longer lists it
-    "catalog": {"private": (("reviewed_at", "TEXT"),)},
-    # owner: the member whose album or set it is (NULL: the first sysadmin's); lens_id: the filter lens a hiding
-    # set hides for (lenses.py; NULL: from before lenses, hiding for everyone until `estate.py migrate`)
-    "changes": {"change_sets": (("done_at", "TEXT"), ("kind", "TEXT DEFAULT 'list'"), ("query", "TEXT"),
-                                ("owner", "INT"), ("lens_id", "INT"),
-                                # grows_from: a list album's search that new photos are matched against (a series,
-                                # kept up to date by listeners.py): JSON as `query`; NULL for every other album
-                                ("grows_from", "TEXT")),
-                "change_items": (("section", "TEXT"), ("position", "INTEGER"))},
-    # acting_for: members.id of whom the run works for; started_by: who or what started it (member:<id>, or for a
-    # run a listener started journal:<entry id>/<what it is about>: listeners.py)
-    "tasks": {"agent_tasks": (("acting_for", "INT"), ("started_by", "TEXT"))},
-    # questions_per_week: this member's own allowance of questions (stories.py: NULL, the estate's ALLOWANCE)
-    # default_scope: the Library scope this member opens on ("mine" | "everyone"; NULL: "everyone" for sysadmin, "mine" for members)
-    "members": {"members": (("questions_per_week", "INT"), ("default_scope", "TEXT"))},
-    # t: seconds into a video where this face was detected (NULL for still images)
-    "faces": {"faces": (("t", "REAL"),)},
-    # seconds: how long a recording is, as the teller's page measured it (a browser's MP4 says nothing of its length
-    # until played); album_id: change_sets.id when told about an album; guest_name: who spoke in Kitchen Table Mode
-    "stories": {"stories": (("seconds", "REAL"), ("album_id", "INT"), ("guest_name", "TEXT"))},
-}
+         "scores": SCORES, "members": MEMBERS, "lenses": LENSES, "stories": STORIES, "sync": SYNC, "intake": INTAKE}
+CATALOG_AREAS = ("catalog", "embeddings", "video", "faces", "changes", "tasks", "scores", "members", "lenses", "stories")
 
 
 def ensure(con: sqlite3.Connection, *areas: str) -> None:
-    """Create every table and index of these areas that is missing, and add the columns ADDED lists that a
-    table made by older code lacks. Safe to call on every open; commits."""
+    """Create every table, index and trigger of these areas that is missing. Safe to call on every open; commits."""
     for area in areas:
         con.executescript(AREAS[area])
-        for table, cols in ADDED.get(area, {}).items():
-            have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
-            for name, kind in cols:
-                if name not in have:
-                    con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
     con.commit()

@@ -52,11 +52,8 @@ def save(con: sqlite3.Connection, name: str, model: str, w, b: float = 0.0, info
 
 
 def load(con: sqlite3.Connection, model: str) -> dict:
-    """{name: (weights, offset)} for this embedding model. Empty for a catalog that has never had a scorer."""
-    try:
-        rows = con.execute("SELECT name, w, b FROM scorers WHERE model=?", (model,)).fetchall()
-    except sqlite3.OperationalError:
-        return {}
+    """{name: (weights, offset)} for this embedding model."""
+    rows = con.execute("SELECT name, w, b FROM scorers WHERE model=?", (model,)).fetchall()
     return {name: (np.frombuffer(w, dtype=np.float32), float(b or 0.0)) for name, w, b in rows}
 
 
@@ -95,10 +92,7 @@ def main() -> None:
             info = {k: (z[k].item() if z[k].ndim == 0 else None) for k in z.files if k not in ("w", "b", "model")}
             save(con, name, str(z["model"]), z["w"], float(z["b"]) if "b" in z.files else 0.0, info)
             print(f"installed {name}: {len(z['w'])} weights for {z['model']} {info}")
-    try:
-        rows = con.execute("SELECT name, model, length(w) / 4, b, info, updated_at FROM scorers ORDER BY name").fetchall()
-    except sqlite3.OperationalError:
-        rows = []
+    rows = con.execute("SELECT name, model, length(w) / 4, b, info, updated_at FROM scorers ORDER BY name").fetchall()
     for r in rows:
         print("  ".join(str(x) for x in r))
     if not rows:

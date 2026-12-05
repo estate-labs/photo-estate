@@ -134,23 +134,19 @@ test("a chunk of older photos leaves out what has a place, and joining is the fi
     check(batch?.assets == ["c"], "only what the gate has no place for, once")
 }
 
-test("the state survives a round trip, and a file from an older build") {
+test("the state survives a round trip, and unreadable state falls back cleanly") {
     var s = GateState()
     s.policy = .review_flagged
     s.batches = [UploadBatch(id: "x", made: Date(timeIntervalSince1970: 0), title: "t", assets: ["a"], flagged: ["a": "text"], marked: ["a"])]
     s.optedOut = ["a": ["h"]]
     GateStore.update { $0 = s }
     check(GateStore.read() == s, "written and read back")
-    try Data(#"{"policy":"review","candidates":["q"],"unknown":1}"#.utf8).write(to: GateStore.file)
-    let old = GateStore.read()
-    check(old.policy == .review && old.candidates == ["q"] && old.batches.isEmpty && !old.told, "missing fields have their defaults")
-    check(old.pending.isEmpty && old.lifting.isEmpty, "pending and lifting too")
     s.pending = ["p"]
     s.lifting = ["l": ["h2"]]
     GateStore.update { $0 = s }
     check(GateStore.read() == s, "pending and lifting, written and read back")
     try Data(#"{"policy":"someday"}"#.utf8).write(to: GateStore.file)
-    check(GateStore.read().policy == nil, "a policy this build does not know is not known")
+    check(GateStore.read() == GateState(), "unreadable or unknown state resets to a fresh GateState")
     GateStore.erase()
     check(GateStore.read() == GateState(), "erased: a new phone")
 }
