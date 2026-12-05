@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from itertools import islice
 from pathlib import Path
 
-from core import events, schema
+from core import events, media, schema
 from core.media import EMBED_SKIP_EXT as SKIP_EXT   # RAW: Pillow can't decode it
 
 MODEL = "ppocr-v5"
@@ -51,11 +51,7 @@ def now() -> str:
 
 
 def connect(db: str) -> sqlite3.Connection:
-    con = sqlite3.connect(db, timeout=60)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, *schema.CATALOG_AREAS)
-    return con
+    return schema.connect_wal(db)
 
 
 def fts_query(raw: str) -> str:
@@ -152,32 +148,10 @@ class Engine:
         return self.ocr(img_rgb)
 
 
-_PIL_READY = False
-
-
-def _ensure_pil() -> None:
-    global _PIL_READY
-    if _PIL_READY:
-        return
-    from PIL import Image
-    try:
-        import pillow_heif
-        pillow_heif.register_heif_opener()
-    except ImportError:
-        pass
-    Image.MAX_IMAGE_PIXELS = None
-    _PIL_READY = True
-
-
 def _load_rgb(path: Path):
     import numpy as np
-    from PIL import Image, ImageOps
-    _ensure_pil()
-    with Image.open(path) as im:
-        im = ImageOps.exif_transpose(im).convert("RGB")
-        if max(im.size) > SIDE:
-            im.thumbnail((SIDE, SIDE))
-        return np.asarray(im), im.size
+    im = media.open_rgb(path, max_side=SIDE)
+    return np.asarray(im), im.size
 
 
 def _decode_one(job: tuple[str, Path]):
@@ -197,7 +171,7 @@ def _prefetch(jobs: list[tuple[str, Path]], workers: int):
         for job in jobs:
             yield _decode_one(job)
         return
-    _ensure_pil()
+    media.ensure_pil()
     ahead = max(4, 2 * workers)
     with ThreadPoolExecutor(max_workers=workers) as ex:
         it = iter(jobs)

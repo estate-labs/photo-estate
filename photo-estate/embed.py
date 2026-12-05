@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from multiprocessing import Pool
 from pathlib import Path
 
-from core import config, events, schema
+from core import config, events, media, schema
 from core.media import EMBED_SKIP_EXT as SKIP_EXT   # RAW: Pillow can't decode it
 from encoder import DEVICES, pick_device
 from encoder import features as _features
@@ -62,26 +62,17 @@ BEST_WINDOW = 0.025
 
 
 def connect(db: str) -> sqlite3.Connection:
-    con = sqlite3.connect(db, timeout=60)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, *schema.CATALOG_AREAS)
-    return con
+    return schema.connect_wal(db)
 
 
 def _decode(job: tuple[str, str, int]):
     """Worker: open one image, upright it and shrink to the model's input size. Never raises."""
     sha, path, side = job
     try:
-        from PIL import Image, ImageOps
-        import pillow_heif
-        pillow_heif.register_heif_opener()
-        Image.MAX_IMAGE_PIXELS = None
-        with Image.open(path) as im:
-            im.draft("RGB", (side * 2, side * 2))  # fast reduced-size JPEG decode
-            im = ImageOps.exif_transpose(im).convert("RGB")
-            im = im.resize((side, side), Image.Resampling.BICUBIC)  # SigLIP squashes, no crop
-            return sha, im.tobytes(), None
+        from PIL import Image
+        im = media.open_rgb(path, draft=side * 2)
+        im = im.resize((side, side), Image.Resampling.BICUBIC)  # SigLIP squashes, no crop
+        return sha, im.tobytes(), None
     except Exception as e:
         return sha, None, f"{type(e).__name__}: {e}"[:300]
 

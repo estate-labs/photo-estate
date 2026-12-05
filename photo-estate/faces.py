@@ -91,11 +91,7 @@ GROUPS = itertools.count(secrets.randbelow(1 << 30) * 1000, 1000)
 
 
 def connect(db: str) -> sqlite3.Connection:
-    con = sqlite3.connect(db, timeout=60)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, *schema.CATALOG_AREAS)
-    return con
+    return schema.connect_wal(db)
 
 
 def now() -> str:

@@ -72,3 +72,34 @@ def kind_of(name: str) -> str | None:
     """The kind of file a name is, by its extension (any case): "image", "video" or None."""
     ext = PurePosixPath(name).suffix.lower()
     return "image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT else None
+
+
+_PIL_READY = False
+
+
+def ensure_pil() -> None:
+    """Register HEIF support and disable Pillow's decompression-bomb limit once per process (lazy PIL import)."""
+    global _PIL_READY
+    if _PIL_READY:
+        return
+    from PIL import Image
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
+    Image.MAX_IMAGE_PIXELS = None
+    _PIL_READY = True
+
+
+def open_rgb(path, *, draft: int | None = None, max_side: int | None = None):
+    """Open an image file upright in RGB, with optional JPEG draft-size hint and thumbnail cap."""
+    from PIL import Image, ImageOps
+    ensure_pil()
+    with Image.open(path) as im:
+        if draft:
+            im.draft("RGB", (draft, draft))
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        if max_side and max(im.size) > max_side:
+            im.thumbnail((max_side, max_side))
+        return im

@@ -36,7 +36,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pillow_heif
-from PIL import Image, ImageOps
+from PIL import Image
 
 from catalog import Live
 from core.media import ORIGINAL_TYPES, VIDEO_TYPES
@@ -92,9 +92,8 @@ def upright(src: Path | str, side: int) -> Image.Image:
         if im is None:
             raise ValueError("no frame could be decoded")
         return im.convert("RGB")
-    with Image.open(src) as im:
-        im.draft("RGB", (side, side))
-        return ImageOps.exif_transpose(im).convert("RGB")
+    from core.media import open_rgb
+    return open_rgb(src, draft=side)
 
 
 def _make(job: tuple[str, str | None, str | None]) -> bool:

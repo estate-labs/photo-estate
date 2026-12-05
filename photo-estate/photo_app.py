@@ -119,6 +119,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from http.cookies import CookieError, SimpleCookie
@@ -406,16 +407,16 @@ class PhotoApp:
 
     # -- setting up ---------------------------------------------------------------------------------
 
+    def _db(self):
+        return closing(connect(self.a.db))
+
     def load_catalog(self, prev: dict | None = None) -> catalog.Catalog:
         return catalog.load(connect(self.a.db), self.a.model, self.cache, self.seed, prev, demo=self.a.demo)
 
     def read_looks(self) -> lenses.State:
         """What the tables say about who sees what (lenses.py): every member's view is worked out from it."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return lenses.read(con)
-        finally:
-            con.close()
 
     def relook(self) -> bool:
         """What someone hides, or holds private, has changed: read the looks again, and every member's view is
@@ -525,11 +526,8 @@ class PhotoApp:
     def release_due(self) -> dict[int, int]:
         """Release every private photo whose day (`until`) has come, by `today` (private.release_due); then every
         view anew, the phones' feeds and People. {member: photos released}."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             got = private.release_due(con, self.today())
-        finally:
-            con.close()
         if got:
             print(f"private: released {sum(got.values())} photos whose day has come", flush=True)
             self.on_hidden_change(self.relook())
@@ -574,11 +572,8 @@ class PhotoApp:
         return did
 
     def read_purged(self) -> frozenset[str]:
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return frozenset(s for s, in con.execute("SELECT sha256 FROM tombstones WHERE member_id=0 AND why='purged'"))
-        finally:
-            con.close()
 
     BY_HAND_LOOKS = ("photo.held", "photo.withdrawn", "photo.released", "photo.release_set")   # private.py's entries
 
@@ -588,15 +583,12 @@ class PhotoApp:
         read, has them read again (the app's own changes are read at once, so theirs are behind looks_through); a
         photo purged after the catalog being served was read has it reloaded, and People loaded again without its
         faces. (Issue #140.)"""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             marks = ", ".join("?" * len(self.BY_HAND_LOOKS))
             looks = con.execute(f"SELECT 1 FROM journal WHERE id > ? AND kind IN ({marks}) LIMIT 1",
                                 (self.looks_through, *self.BY_HAND_LOOKS)).fetchone() is not None
             purged = con.execute("SELECT 1 FROM journal WHERE id > ? AND kind='photo.purged' LIMIT 1",
                                  (self.loaded_through,)).fetchone() is not None
-        finally:
-            con.close()
         if purged:
             print("a photo was purged by hand: reloading the catalog and People", flush=True)
             self.purged = self.read_purged()
@@ -612,11 +604,8 @@ class PhotoApp:
     # -- the journal's listeners, questions and stories (listeners.py, stories.py) -----------------------------
 
     def journal_end(self) -> int:
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return con.execute("SELECT coalesce(max(id), 0) FROM journal").fetchone()[0]
-        finally:
-            con.close()
 
     def listen_env(self) -> listeners.Env:
         """What the listeners are given: the app's search as a member sees the library, what the catalog being
@@ -634,11 +623,8 @@ class PhotoApp:
                              refused=lambda sha, m: self.reading(lambda: self.unseen(sha, m)), submit=submit)
 
     def listen_once(self) -> dict[str, int]:
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return listeners.run(con, self.listen_env())
-        finally:
-            con.close()
 
     def listen(self) -> None:
         """The background thread start() runs: every listener, every listen_every seconds or when woken. A search
@@ -664,46 +650,32 @@ class PhotoApp:
 
     def ask(self, *args) -> dict:
         """The MCP tool ask_member (stories.ask): ValueError for what it refuses, for the agent to read."""
-        con = connect(self.a.db)
-        try:
-            return stories.ask(con, *args, refused=self.unseen)
-        except stories.StoryError as e:
-            raise ValueError(str(e)) from e
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                return stories.ask(con, *args, refused=self.unseen)
+            except stories.StoryError as e:
+                raise ValueError(str(e)) from e
 
     def told(self, shas: list[str], member: int | None) -> dict:
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return stories.about(con, shas, member, self.unseen)
-        finally:
-            con.close()
 
     def family(self) -> list[dict]:
         """The family's members, for ask_member's `to`: name, id, and who they are in People."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             names = dict(con.execute("SELECT id, name FROM persons"))
             return [{"id": m.id, "name": m.name, **({"person": names[m.person_id]} if m.person_id in names else {})}
                     for m in members.family(con)]
-        finally:
-            con.close()
 
     def recordings_waiting(self) -> int:
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return len(stories.pending(con))
-        finally:
-            con.close()
 
     def recordings_failed(self, why: str) -> None:
         """The transcription job could not run at all: every recording waiting says why (it is tried again)."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             for sid, _, _ in stories.pending(con):
                 stories.transcribed(con, sid, error=why)
-        finally:
-            con.close()
 
     def feed_of(self, member: int | None, make: bool = False) -> Feed | None:
         """`member`'s feed (None: the first sysadmin's, sync-feed.db); with `make`, made if they have none yet."""
@@ -774,15 +746,12 @@ class PhotoApp:
         member = actor if member is None else member
         with self.fav_write:   # one at a time, so the table and the catalog end up with the same last word
             shas = [s for s in dict.fromkeys(shas) if s in self.live.cat.index]
-            con = connect(self.a.db)   # the table first, outside the gate: requests aren't held up by SQLite
-            try:
+            with self._db() as con:   # the table first, outside the gate: requests aren't held up by SQLite
                 lenses.set_favorites(con, member, shas, on)   # member_favorites: `favorites` is no longer written
                 if shas:
                     journal.append(con, actor, "favorite.set", subject or (shas[0] if len(shas) == 1 else "photos"),
                                    {"fav": on, "photos": len(shas), **({"member": member} if member != actor else {})})
                 con.commit()
-            finally:
-                con.close()
 
             def show(c: catalog.Catalog):   # the catalog being served now, no request reading it
                 v = self.live.visible_for(member)
@@ -809,11 +778,8 @@ class PhotoApp:
         favourite shown in place is not lost)."""
         if not isinstance(looks, lenses.State):
             return looks
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return replace(looks, private=private.read(con, looks.sysadmin))
-        finally:
-            con.close()
 
     def caught_up(self, cat: catalog.Catalog) -> None:
         """In the swap that installs a reloaded catalog, or new looks (relook): what was worked out from the old ones is
@@ -937,12 +903,9 @@ class PhotoApp:
         a time, from its read to its assignment (members_lock): two at once could otherwise put the older copy in
         last, and keep it until the next change (specs/Member.tla)."""
         with self.members_lock:
-            con = connect(self.a.db)
-            try:
+            with self._db() as con:
                 self.roster: dict[str, Member] = members.by_login(con)
                 self.sysadmin: Member | None = members.sysadmin(con)
-            finally:
-                con.close()
 
     def login(self, headers) -> str:
         """The login a request comes with: what `tailscale serve` adds (the app itself is bound to 127.0.0.1),
@@ -1210,11 +1173,8 @@ class PhotoApp:
         if m is not None and m.login and not m.local and m.kind == "person" and m.active and m.id is not None \
                 and req.headers.get(TOKEN_HEADER) is None and method == "POST":
             node, device = self.device(req.headers)
-            con = connect(self.a.db)
-            try:
+            with self._db() as con:
                 agent = {**members.bind(con, m.id, node, device), "name": m.name}
-            finally:
-                con.close()
         return Response.of(self.mcp.handle(method, req.headers, body, Auth.MEMBER.allows(m), m.login if m else "",
                                            req.local, m.id if m else None, agent))
 
@@ -1237,12 +1197,9 @@ class PhotoApp:
 
     def journal_for(self, member: int | None, cursor: int, limit: int) -> dict:
         """The MCP tool journal_since (journal.for_member): inside the gate, like every tool."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return journal.for_member(con, member, cursor, limit, refused=self.unseen, loaded=self.loaded_through,
                                       readable=lambda sid: stories.story(con, sid, member, self.unseen))
-        finally:
-            con.close()
 
     # -- a member's own agents: Connect your agent (/agents) -------------------------------------------------
 
@@ -1253,25 +1210,23 @@ class PhotoApp:
         sysadmin, as everywhere: it lists and turns off theirs (issue #135), and cannot allow one (its device has no name)."""
         viewer = m.id if m else None
         node, device = self.device(req.headers)
-        con = connect(self.a.db)
-        try:
-            if bid is not None:
-                if not isinstance(body, dict) or not isinstance(body.get("allow"), bool):
-                    return json_response({"error": "say allow: true or false"}, 400)
-                got = members.decide_binding(con, viewer, bid, body["allow"], node)
-                print(f"agents: {m.name if m else '?'}'s agent on {got['device']} is now {got['status']}", flush=True)
-                return json_response({"binding": got})
-            h = req.headers
-            host = (h.get("X-Forwarded-Host") or h.get("Host") or f"127.0.0.1:{self.port}").split(",")[0].strip()
-            scheme = "https" if (h.get("X-Forwarded-Proto") or "").lower() == "https" else "http"
-            return json_response({"bindings": members.bindings(con, viewer) if viewer is not None else [],
-                                  "url": f"{scheme}://{host}/mcp", "here": {"node": node, "device": device},
-                                  "me": m.name if m else None, "demo": bool(self.a.demo),
-                                  "login": m.login if self.a.demo and m else None})
-        except members.BindingError as e:
-            return json_response({"error": str(e)}, e.status)
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                if bid is not None:
+                    if not isinstance(body, dict) or not isinstance(body.get("allow"), bool):
+                        return json_response({"error": "say allow: true or false"}, 400)
+                    got = members.decide_binding(con, viewer, bid, body["allow"], node)
+                    print(f"agents: {m.name if m else '?'}'s agent on {got['device']} is now {got['status']}", flush=True)
+                    return json_response({"binding": got})
+                h = req.headers
+                host = (h.get("X-Forwarded-Host") or h.get("Host") or f"127.0.0.1:{self.port}").split(",")[0].strip()
+                scheme = "https" if (h.get("X-Forwarded-Proto") or "").lower() == "https" else "http"
+                return json_response({"bindings": members.bindings(con, viewer) if viewer is not None else [],
+                                      "url": f"{scheme}://{host}/mcp", "here": {"node": node, "device": device},
+                                      "me": m.name if m else None, "demo": bool(self.a.demo),
+                                      "login": m.login if self.a.demo and m else None})
+            except members.BindingError as e:
+                return json_response({"error": str(e)}, e.status)
 
     # -- questions and stories (stories.py) ----------------------------------------------------------------
 
@@ -1290,89 +1245,87 @@ class PhotoApp:
         qid, what, sid, swhat, sha, album = (int(r[1]) if r[1] else None, r[2], int(r[3]) if r[3] else None,
                                              r[4], r[5], r[6])
         viewer, recording = m.id if m else None, None
-        con = connect(self.a.db)
-        try:
-            if method == "GET" and path == "/api/questions":
-                stories.deal(con, viewer, self.clock(), self.unseen)
-                v = self.live.visible_for(viewer)
-                items = stories.waiting(con, viewer, self.unseen)
-                for it in items:
-                    for q in it["questions"]:
-                        q["photos"] = [v.row(x) for x in q["photos"]]
-                return json_response({"items": items, "questions": sum(len(it["questions"]) for it in items)})
-            if method == "POST" and path == "/api/questions":
-                if viewer is None:
-                    return json_response({"error": "only a member can ask for stories"}, 403)
-                body = parse_json(req.body)
+        with self._db() as con:
+            try:
+                if method == "GET" and path == "/api/questions":
+                    stories.deal(con, viewer, self.clock(), self.unseen)
+                    v = self.live.visible_for(viewer)
+                    items = stories.waiting(con, viewer, self.unseen)
+                    for it in items:
+                        for q in it["questions"]:
+                            q["photos"] = [v.row(x) for x in q["photos"]]
+                    return json_response({"items": items, "questions": sum(len(it["questions"]) for it in items)})
+                if method == "POST" and path == "/api/questions":
+                    if viewer is None:
+                        return json_response({"error": "only a member can ask for stories"}, 403)
+                    body = parse_json(req.body)
+                    if not isinstance(body, dict):
+                        return json_response({"error": "expected a JSON object"}, 400)
+                    got = stories.ask(con, viewer, None, body.get("photos"), body.get("text"), why=body.get("why"),
+                                      to=body.get("to"), group_key=body.get("group_key"), follow_up=False, refused=self.unseen)
+                    return json_response(got, 201)
+                if method == "GET" and sha is not None:
+                    if not self.may_see(sha, viewer):
+                        return json_response({"error": "no such photo"}, 404)
+                    return json_response({"sha": sha, "stories": stories.about(con, [sha], viewer, self.unseen).get(sha, [])})
+                if method == "GET" and album is not None:
+                    got = self.changes.shas(int(album), viewer)
+                    if got is None:
+                        return json_response({"error": "no such album"}, 404)
+                    return json_response({"album": int(album),
+                                          "stories": stories.album_stories(con, got[1], viewer, self.unseen, album_id=int(album))})
+                if method == "GET" and sid is not None and swhat is None:
+                    got = stories.story(con, sid, viewer, self.unseen)
+                    if got is None:
+                        return json_response({"error": "no such story"}, 404)
+                    return json_response(got)
+                if method == "GET" and sid is not None and swhat == "recording":
+                    return self.recording(con, sid, viewer, req)
+                if method == "POST" and sid is not None and swhat == "transcript":
+                    body = parse_json(req.body)
+                    if not isinstance(body, dict):
+                        return json_response({"error": "expected a JSON object"}, 400)
+                    return json_response(stories.edit_transcript(con, sid, viewer, body.get("transcript"), self.unseen))
+                if method != "POST" or not (qid is not None or path == "/api/stories"):
+                    return NOT_FOUND
+                if qid is not None and what == "dismiss":
+                    return json_response(stories.dismiss(con, viewer, qid))
+                ctype = (req.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                spoken = ctype.startswith("audio/")
+                body = {} if spoken else parse_json(req.body)
                 if not isinstance(body, dict):
-                    return json_response({"error": "expected a JSON object"}, 400)
-                got = stories.ask(con, viewer, None, body.get("photos"), body.get("text"), why=body.get("why"),
-                                  to=body.get("to"), group_key=body.get("group_key"), follow_up=False, refused=self.unseen)
-                return json_response(got, 201)
-            if method == "GET" and sha is not None:
-                if not self.may_see(sha, viewer):
-                    return json_response({"error": "no such photo"}, 404)
-                return json_response({"sha": sha, "stories": stories.about(con, [sha], viewer, self.unseen).get(sha, [])})
-            if method == "GET" and album is not None:
-                got = self.changes.shas(int(album), viewer)
-                if got is None:
-                    return json_response({"error": "no such album"}, 404)
-                return json_response({"album": int(album),
-                                      "stories": stories.album_stories(con, got[1], viewer, self.unseen, album_id=int(album))})
-            if method == "GET" and sid is not None and swhat is None:
-                got = stories.story(con, sid, viewer, self.unseen)
-                if got is None:
-                    return json_response({"error": "no such story"}, 404)
-                return json_response(got)
-            if method == "GET" and sid is not None and swhat == "recording":
-                return self.recording(con, sid, viewer, req)
-            if method == "POST" and sid is not None and swhat == "transcript":
-                body = parse_json(req.body)
-                if not isinstance(body, dict):
-                    return json_response({"error": "expected a JSON object"}, 400)
-                return json_response(stories.edit_transcript(con, sid, viewer, body.get("transcript"), self.unseen))
-            if method != "POST" or not (qid is not None or path == "/api/stories"):
-                return NOT_FOUND
-            if qid is not None and what == "dismiss":
-                return json_response(stories.dismiss(con, viewer, qid))
-            ctype = (req.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            spoken = ctype.startswith("audio/")
-            body = {} if spoken else parse_json(req.body)
-            if not isinstance(body, dict):
-                return json_response({"error": "expected a JSON object, or a recording"}, 400)
-            try:      # (spoken: how long, as the teller's page measured it, ?seconds=)
-                seconds = float((qs.get("seconds") or [""])[0]) if spoken and qs.get("seconds") else None
-            except ValueError:
-                return json_response({"error": "seconds is a number"}, 400)
-            album_id = None
-            raw_aid = (qs.get("album_id") or [""])[0] if spoken else body.get("album_id")
-            if raw_aid not in (None, ""):
-                try:
-                    album_id = int(raw_aid)
-                except (ValueError, TypeError):
-                    return json_response({"error": "album_id is an integer"}, 400)
-                if self.changes.shas(album_id, viewer) is None:
-                    return json_response({"error": "no such album"}, 404)
-            guest_name = ((qs.get("guest_name") or [""])[0] or None) if spoken else body.get("guest_name")
-            chapters = body.get("chapters")
-            if spoken:
-                ch_hdr = req.headers.get("X-Story-Chapters")
-                if ch_hdr:
+                    return json_response({"error": "expected a JSON object, or a recording"}, 400)
+                try:      # (spoken: how long, as the teller's page measured it, ?seconds=)
+                    seconds = float((qs.get("seconds") or [""])[0]) if spoken and qs.get("seconds") else None
+                except ValueError:
+                    return json_response({"error": "seconds is a number"}, 400)
+                album_id = None
+                raw_aid = (qs.get("album_id") or [""])[0] if spoken else body.get("album_id")
+                if raw_aid not in (None, ""):
                     try:
-                        chapters = json.loads(ch_hdr)
-                    except ValueError:
-                        return json_response({"error": "X-Story-Chapters must be valid JSON"}, 400)
-            recording = stories.save_recording(con, self.recordings, req.body, ctype) if spoken else None
-            if qid is not None:
-                got = stories.answer(con, viewer, qid, self.unseen, text=body.get("text"), recording=recording, seconds=seconds)
-            else:
-                photos = body.get("photos") if not spoken else [x for x in (qs.get("photos") or [""])[0].split(",") if x]
-                got = stories.tell(con, viewer, photos, self.unseen, text=body.get("text"), recording=recording,
-                                   seconds=seconds, album_id=album_id, guest_name=guest_name, chapters=chapters)
-        except stories.StoryError as e:
-            return json_response({"error": str(e)}, e.status)
-        finally:
-            con.close()
+                        album_id = int(raw_aid)
+                    except (ValueError, TypeError):
+                        return json_response({"error": "album_id is an integer"}, 400)
+                    if self.changes.shas(album_id, viewer) is None:
+                        return json_response({"error": "no such album"}, 404)
+                guest_name = ((qs.get("guest_name") or [""])[0] or None) if spoken else body.get("guest_name")
+                chapters = body.get("chapters")
+                if spoken:
+                    ch_hdr = req.headers.get("X-Story-Chapters")
+                    if ch_hdr:
+                        try:
+                            chapters = json.loads(ch_hdr)
+                        except ValueError:
+                            return json_response({"error": "X-Story-Chapters must be valid JSON"}, 400)
+                recording = stories.save_recording(con, self.recordings, req.body, ctype) if spoken else None
+                if qid is not None:
+                    got = stories.answer(con, viewer, qid, self.unseen, text=body.get("text"), recording=recording, seconds=seconds)
+                else:
+                    photos = body.get("photos") if not spoken else [x for x in (qs.get("photos") or [""])[0].split(",") if x]
+                    got = stories.tell(con, viewer, photos, self.unseen, text=body.get("text"), recording=recording,
+                                       seconds=seconds, album_id=album_id, guest_name=guest_name, chapters=chapters)
+            except stories.StoryError as e:
+                return json_response({"error": str(e)}, e.status)
         if recording:
             self.transcribe.wake.set()
         self.listen_wake.set()
@@ -1409,8 +1362,7 @@ class PhotoApp:
         why = re.fullmatch(r"/api/photos/([0-9a-f]{64})/why", path)
         if path != "/api/lenses" and not why:
             return None
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             looks = lenses.read(con)     # the tables as they are now (the views follow them a moment later)
             if why is None:
                 return json_response(lenses.listing(con, looks, viewer))
@@ -1420,8 +1372,6 @@ class PhotoApp:
             v = self.live.visible_for(viewer)
             return json_response({**lenses.why(con, looks, viewer, sha), "visible": bool(v.visible[v.cat.index[sha]]),
                                   "private": private.about(con, looks.private, viewer, sha)})
-        finally:
-            con.close()
 
     def lens_write(self, lw: re.Match, body, m: Member | None) -> Response:
         """The POST routes of lenses.py (LENS_WRITE): a lens made, subscribed to or left, published, proposed
@@ -1437,38 +1387,36 @@ class PhotoApp:
             if k in body and not isinstance(body[k], bool):
                 return json_response({"error": f"{k} is true or false"}, 400)
         relook = True
-        con = connect(self.a.db)
-        try:
-            if sha is not None:
-                with self.live.gate:
-                    if not self.may_see(sha, viewer):
-                        return json_response({"error": "no such photo"}, 404)
-                got = lenses.show(con, viewer, sha, flag("on"))
-            elif album is not None:
-                got, relook = lenses.publish_album(con, viewer, album, flag("on")), False
-            elif lid is None:
-                got, relook = {"lens": lenses.create(con, viewer, body.get("title")), "changed": True}, False
-            else:
-                lens = lenses.get(con, lid)
-                relook = lens is not None and lens.kind == "filter"
-                if what == "subscribe":
-                    shas = None
-                    if lens is not None and lens.kind == "series" and body.get("mode") == "snapshot" and lens.set_id is not None:
-                        with self.live.gate:    # a series' photos, as this member sees them, are what is copied
-                            shas = (self.changes.shas(lens.set_id, viewer) or ("", []))[1]
-                    got = lenses.subscribe(con, viewer, lid, body.get("mode") or "live", shas, body.get("title"))
-                elif what == "unsubscribe":
-                    got = lenses.unsubscribe(con, viewer, lid)
-                elif what == "publish":
-                    got = lenses.publish(con, viewer, lid, flag("on"))
-                elif what == "propose":      # (it publishes the lens: a subscription to it may come on)
-                    got = lenses.propose(con, viewer, lid)
+        with self._db() as con:
+            try:
+                if sha is not None:
+                    with self.live.gate:
+                        if not self.may_see(sha, viewer):
+                            return json_response({"error": "no such photo"}, 404)
+                    got = lenses.show(con, viewer, sha, flag("on"))
+                elif album is not None:
+                    got, relook = lenses.publish_album(con, viewer, album, flag("on")), False
+                elif lid is None:
+                    got, relook = {"lens": lenses.create(con, viewer, body.get("title")), "changed": True}, False
                 else:
-                    got = lenses.decide(con, viewer, lid, flag("accept"))
-        except lenses.LensError as e:
-            return json_response({"error": str(e)}, e.status)
-        finally:
-            con.close()
+                    lens = lenses.get(con, lid)
+                    relook = lens is not None and lens.kind == "filter"
+                    if what == "subscribe":
+                        shas = None
+                        if lens is not None and lens.kind == "series" and body.get("mode") == "snapshot" and lens.set_id is not None:
+                            with self.live.gate:    # a series' photos, as this member sees them, are what is copied
+                                shas = (self.changes.shas(lens.set_id, viewer) or ("", []))[1]
+                        got = lenses.subscribe(con, viewer, lid, body.get("mode") or "live", shas, body.get("title"))
+                    elif what == "unsubscribe":
+                        got = lenses.unsubscribe(con, viewer, lid)
+                    elif what == "publish":
+                        got = lenses.publish(con, viewer, lid, flag("on"))
+                    elif what == "propose":      # (it publishes the lens: a subscription to it may come on)
+                        got = lenses.propose(con, viewer, lid)
+                    else:
+                        got = lenses.decide(con, viewer, lid, flag("accept"))
+            except lenses.LensError as e:
+                return json_response({"error": str(e)}, e.status)
         if got.get("changed") and relook:
             self.on_hidden_change(self.relook())
         return json_response(got)
@@ -1487,25 +1435,23 @@ class PhotoApp:
         viewer = m.id if m else None
         if viewer is None:
             return json_response({"error": "only a member's photos are private"}, 403)
-        con = connect(self.a.db)
-        try:
-            if isinstance(body.get("shas"), list) and 0 < len(body["shas"]) <= 20000 and \
-                    all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{64}", x) for x in body["shas"]):
-                shas = body["shas"]
-                with self.live.gate:
-                    if not all(self.may_see(sha, viewer) for sha in shas):
-                        return json_response({"error": "no such photo"}, 404)
-            else:
-                return json_response({"error": "say which photos: shas, a list of photo ids"}, 400)
-            got = private.change(con, viewer, shas, body["private"], body["until"] if "until" in body else private.KEEP)
-            if len(shas) == 1:   # (the viewer's line: the photo as it is now)
-                got["private"] = private.about(con, private.read(con, self.sysadmin.id if self.sysadmin else None), viewer, shas[0])
-        except ValueError as e:
-            return json_response({"error": str(e)}, 400)
-        except private.PrivateError as e:
-            return json_response({"error": str(e)}, e.status)
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                if isinstance(body.get("shas"), list) and 0 < len(body["shas"]) <= 20000 and \
+                        all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{64}", x) for x in body["shas"]):
+                    shas = body["shas"]
+                    with self.live.gate:
+                        if not all(self.may_see(sha, viewer) for sha in shas):
+                            return json_response({"error": "no such photo"}, 404)
+                else:
+                    return json_response({"error": "say which photos: shas, a list of photo ids"}, 400)
+                got = private.change(con, viewer, shas, body["private"], body["until"] if "until" in body else private.KEEP)
+                if len(shas) == 1:   # (the viewer's line: the photo as it is now)
+                    got["private"] = private.about(con, private.read(con, self.sysadmin.id if self.sysadmin else None), viewer, shas[0])
+            except ValueError as e:
+                return json_response({"error": str(e)}, 400)
+            except private.PrivateError as e:
+                return json_response({"error": str(e)}, e.status)
         if got["changed"]:
             self.on_hidden_change(self.relook())
         return json_response({**got, "photos": len(shas)})
@@ -1519,16 +1465,13 @@ class PhotoApp:
         viewer = m.id if m else None
         if viewer is None:
             return json_response({"error": "only a member's photos are private"}, 403)
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             if count:
                 return json_response(private.counts(con, viewer))
             v = self.live.visible_for(viewer)
             meta, index = v.cat.meta, v.cat.index
             got = private.review_list(con, viewer, self.a.model, named=lambda sha: bool((meta.get(sha) or {}).get("people")),
                                       hidden=lambda sha: sha in index and not bool(v.visible[index[sha]]))
-        finally:
-            con.close()
         for it in got["items"]:
             f = meta.get(it["sha"])
             if f is None:
@@ -1548,15 +1491,13 @@ class PhotoApp:
         if not isinstance(body, dict):
             return json_response({"error": "expected a JSON object"}, 400)
         viewer = m.id if m else None
-        con = connect(self.a.db)
-        try:
-            got = private.review(con, viewer or 0, body.get("release") or [], body.get("keep") or [])
-        except ValueError as e:
-            return json_response({"error": str(e)}, 400)
-        except private.PrivateError as e:
-            return json_response({"error": str(e)}, e.status)
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                got = private.review(con, viewer or 0, body.get("release") or [], body.get("keep") or [])
+            except ValueError as e:
+                return json_response({"error": str(e)}, 400)
+            except private.PrivateError as e:
+                return json_response({"error": str(e)}, e.status)
         if got["released"]:
             self.on_hidden_change(self.relook())
         return json_response(got)
@@ -1586,22 +1527,17 @@ class PhotoApp:
         back. A member's own only; this computer, with no member to be, has none."""
         viewer = m.id if m else None
         if not write:
-            con = connect(self.a.db)
-            try:
+            with self._db() as con:
                 return json_response({"tombstones": private.tombstones(con, viewer) if viewer else []})
-            finally:
-                con.close()
         if not isinstance(body, dict):
             return json_response({"error": "expected a JSON object"}, 400)
-        con = connect(self.a.db)
-        try:
-            return json_response(private.change_tombstones(con, viewer or 0, body.get("add") or [], body.get("lift") or []))
-        except ValueError as e:
-            return json_response({"error": str(e)}, 400)
-        except private.PrivateError as e:
-            return json_response({"error": str(e)}, e.status)
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                return json_response(private.change_tombstones(con, viewer or 0, body.get("add") or [], body.get("lift") or []))
+            except ValueError as e:
+                return json_response({"error": str(e)}, 400)
+            except private.PrivateError as e:
+                return json_response({"error": str(e)}, e.status)
 
     # -- members (members.py) ---------------------------------------------------------------------
 
@@ -1653,11 +1589,8 @@ class PhotoApp:
             else:
                 body = parse_json(req.body)
                 name = body.get("name") if isinstance(body, dict) else None
-            con = connect(self.a.db)
-            try:
+            with self._db() as con:
                 m = members.request(con, login, str(name or req.headers.get("Tailscale-User-Name") or ""))
-            finally:
-                con.close()
             self.load_members()
             print(f"members: {login} asks to be let in, as {m.name}", flush=True)
         if form:
@@ -1672,25 +1605,20 @@ class PhotoApp:
             return json_response({"error": "no member to update"}, 400)
         if "default_scope" not in body and "upload_policy" not in body:
             return json_response(m.public())
-        con = connect(self.a.db)
-        try:
-            got = members.set_preference(con, m.id, default_scope=body.get("default_scope"),
-                                         upload_policy=body.get("upload_policy"))
-        except ValueError as e:
-            return json_response({"error": str(e)}, 400)
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                got = members.set_preference(con, m.id, default_scope=body.get("default_scope"),
+                                             upload_policy=body.get("upload_policy"))
+            except ValueError as e:
+                return json_response({"error": str(e)}, 400)
         self.load_members()
         return json_response(replace(got, login=m.login, local=m.local).public())
 
     def member_counts(self, v: catalog.View) -> list[dict]:
         """Active person members with how many visible photos each contributed (for the Everyone/Mine scope picker
         and Search 'Shared by' filter). Counts only photos visible to the viewer, never leaking private items."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             people = members.family(con)
-        finally:
-            con.close()
         shared = v.visible & ~v.only_private_mask()
         return [{"id": x.id, "name": x.name, "role": x.role,
                  "n": int((shared & v.sharer_mask(x.id)).sum())}
@@ -1698,32 +1626,27 @@ class PhotoApp:
 
     def members_listing(self, m: Member | None) -> Response:
         """GET /api/members (sysadmin): every member with its logins, the people a member can be linked to."""
-        con = connect(self.a.db)
-        try:
+        with self._db() as con:
             return json_response({"members": members.everyone(con), "persons": members.persons(con),
                                   "me": m.id if m else None, "demo": bool(self.a.demo),
                                   "roles": members.ROLES, "policies": members.POLICIES})
-        finally:
-            con.close()
 
     def change_member(self, mid: int, body, m: Member | None) -> Response:
         """POST /api/members/<id> (sysadmin): approve (status active), revoke (revoked), a role, an upload
         policy, a person, a name. 400 for a value members.change refuses, 404 for no such member."""
         if not isinstance(body, dict):
             return json_response({"error": "expected a JSON object"}, 400)
-        con = connect(self.a.db)
-        try:
-            got = members.change(con, mid, m.id if m else None, **body)
-            if got.status == "revoked":     # their runs of the estate's agent stop, and none queued starts (issue #131)
-                for tid in self.tasks.cancel_for(mid, m.id if m else None):
-                    print(f"members: task {tid} cancelled: {got.name} was revoked", flush=True)
-            row = next(x for x in members.everyone(con) if x["id"] == mid)
-        except members.Forbidden as e:
-            return json_response({"error": str(e)}, 403)
-        except ValueError as e:
-            return json_response({"error": str(e)}, 404 if str(e) == "no such member" else 400)
-        finally:
-            con.close()
+        with self._db() as con:
+            try:
+                got = members.change(con, mid, m.id if m else None, **body)
+                if got.status == "revoked":     # their runs of the estate's agent stop, and none queued starts (issue #131)
+                    for tid in self.tasks.cancel_for(mid, m.id if m else None):
+                        print(f"members: task {tid} cancelled: {got.name} was revoked", flush=True)
+                row = next(x for x in members.everyone(con) if x["id"] == mid)
+            except members.Forbidden as e:
+                return json_response({"error": str(e)}, 403)
+            except ValueError as e:
+                return json_response({"error": str(e)}, 404 if str(e) == "no such member" else 400)
         self.load_members()
         self.on_hidden_change()    # (who the first sysadmin is decides whose an owner-less album, lens or favourite is)
         print(f"members: {row['name']} is now {row['status']}, {row['role']} (by {m.name if m else 'this computer'})", flush=True)

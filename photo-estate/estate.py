@@ -93,11 +93,7 @@ def now() -> str:
 
 
 def connect(db: str) -> sqlite3.Connection:
-    con = sqlite3.connect(db)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    schema.ensure(con, *schema.CATALOG_AREAS)
-    return con
+    return schema.connect_wal(db)
 
 
 def sysadmin_id(con) -> int | None:

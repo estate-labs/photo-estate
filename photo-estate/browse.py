@@ -100,15 +100,17 @@ def read_words(c: Catalog, text: str, known=None):
 
 
 def parse(view: View, q: str):
-    """Split 'beach place:oregon year:2010 text:costco' into free text, typed filter mask, and OCR text filters."""
+    """Split 'beach place:oregon year:2010 text:costco' into free text, typed filter mask, OCR text filters, and typed people."""
     c = view.cat
-    mask, applied, scope, text_filters = np.ones(c.N, bool), [], None, []
+    mask, applied, scope, text_filters, typed_people = np.ones(c.N, bool), [], None, [], []
     for m in filter_re.finditer(q):
         key, val = m.group(1).lower(), (m.group(3) if m.group(3) is not None else m.group(4))
         v = val.lower().strip()
         if key in ("place", "camera", "album", "person", "people"):
             arr = c.cols["person" if key == "people" else key]
             mask &= np.fromiter((v in x for x in arr), bool, len(arr))
+            if key in ("person", "people") and v:
+                typed_people.append(val.strip())
         elif key == "year":
             lo, _, hi = v.partition("-")
             if lo.isdigit():
@@ -131,7 +133,7 @@ def parse(view: View, q: str):
             continue
         applied.append(f"{key}:{val}")
     text = re.sub(r"\s+", " ", filter_re.sub(" ", q)).strip()
-    return text, mask, applied, scope, text_filters
+    return text, mask, applied, scope, text_filters, typed_people
 
 
 def scope_for(v: View, kind: str, ident: int):
@@ -270,7 +272,7 @@ class Browse:
             scope = scope_for(v, "event", int(ev))
         elif len(qs.get("trip") or []) == 1 and qs["trip"][0].lstrip("-").isdigit():
             scope = scope_for(v, "trip", int(qs["trip"][0]))
-        text, typed, applied, typed_scope, text_filters = parse(v, (qs.get("q") or [""])[0].strip())
+        text, typed, applied, typed_scope, text_filters, typed_people = parse(v, (qs.get("q") or [""])[0].strip())
         if applied:
             masks["typed"] = typed
         for tf in qs.get("text") or []:
@@ -286,44 +288,46 @@ class Browse:
             if places:
                 masks["places"] = np.logical_or.reduce([self.place_mask(c, p) for p in places])
             text = rest
-        return masks, text, applied, scope or typed_scope, names, places
+        return masks, text, applied, scope or typed_scope, names, places, typed_people
 
     def _text_mask(self, c: Catalog, query: str) -> np.ndarray:
-        """Photos whose OCR text (`c.ocr`) matches `query`. Uses FTS5 `search` as a fast prefilter when populated,
-        then confirms the tokens appear in `c.ocr` so EXIF camera/place/filename terms never pollute OCR matches."""
-        m = np.zeros(c.N, bool)
-        if not c.ocr:
-            return m
-        fq = ocr.fts_query(query)
-        toks = [t.lower() for t in re.findall(r"[\w]+", query) if t]
-        if not fq or not toks:
-            return m
+        """Photos whose OCR text (`c.ocr`) matches `query` (memoized per catalog generation)."""
+        def build() -> np.ndarray:
+            m = np.zeros(c.N, bool)
+            if not c.ocr:
+                return m
+            fq = ocr.fts_query(query)
+            toks = [t.lower() for t in re.findall(r"[\w]+", query) if t]
+            if not fq or not toks:
+                return m
 
-        def matches(txt: str) -> bool:
-            words = [w.lower() for w in re.findall(r"[\w]+", txt)]
-            if not words:
-                return False
-            wset = set(words)
-            return all(t in wset for t in toks[:-1]) and any(w.startswith(toks[-1]) for w in words)
+            def matches(txt: str) -> bool:
+                words = [w.lower() for w in re.findall(r"[\w]+", txt)]
+                if not words:
+                    return False
+                wset = set(words)
+                return all(t in wset for t in toks[:-1]) and any(w.startswith(toks[-1]) for w in words)
 
-        fts_ready = False
-        con = sqlite3.connect(self.db, timeout=30)
-        try:
-            fts_ready = con.execute("SELECT 1 FROM search LIMIT 1").fetchone() is not None
-            if fts_ready:
-                for sha, in con.execute("SELECT sha256 FROM search WHERE search MATCH ?", (fq,)):
-                    txt = c.ocr.get(sha)
-                    if txt and matches(txt) and (i := c.index.get(sha)) is not None:
-                        m[i] = True
-        except sqlite3.OperationalError:
             fts_ready = False
-        finally:
-            con.close()
-        if not fts_ready:
-            for sha, txt in c.ocr.items():
-                if matches(txt) and (i := c.index.get(sha)) is not None:
-                    m[i] = True
-        return m
+            con = sqlite3.connect(self.db, timeout=30)
+            try:
+                fts_ready = con.execute("SELECT 1 FROM search LIMIT 1").fetchone() is not None
+                if fts_ready:
+                    for sha, in con.execute("SELECT sha256 FROM search WHERE search MATCH ?", (fq,)):
+                        txt = c.ocr.get(sha)
+                        if txt and matches(txt) and (i := c.index.get(sha)) is not None:
+                            m[i] = True
+            except sqlite3.OperationalError:
+                fts_ready = False
+            finally:
+                con.close()
+            if not fts_ready:
+                for sha, txt in c.ocr.items():
+                    if matches(txt) and (i := c.index.get(sha)) is not None:
+                        m[i] = True
+            return m
+
+        return self.remember(("text_mask", query.strip().lower()), build)
 
     # -- the query log --------------------------------------------------------------------------
 
@@ -408,7 +412,7 @@ class Browse:
         t = time.time()
         limit = int_param(qs, "limit", 120, min=1, max=500)        # http_util.HTTPError 400 when not a number
         start = int_param(qs, "cursor", 0, min=0)
-        masks, text, applied, scope, names, places = self.select(v, qs)
+        masks, text, applied, scope, names, places, typed_people = self.select(v, qs)
         deduped = view_masks(v, qs, masks, text, path == "/api/similar")
         mask = v.combine(masks)
         sha = one("sha")
@@ -457,11 +461,11 @@ class Browse:
             for r in results:
                 if r.get("kind") == "video" and (at := c.moment(str(r["sha"]), vec)) is not None:
                     r["at"] = at
-        typed_people = [f.split(":", 1)[1] for f in applied if f.lower().startswith(("person:", "people:"))]
         want_people: list[str] = list(dict.fromkeys([*(qs.get("person") or []), *names, *typed_people]))
         if want_people and path != "/api/similar" and any(r.get("kind") == "video" for r in results):
+            resolved = c.resolve_people(want_people)
             for r in results:
-                if r.get("kind") == "video" and "at" not in r and (at := c.person_moment(str(r["sha"]), want_people)) is not None:
+                if r.get("kind") == "video" and "at" not in r and (at := c.person_moment(str(r["sha"]), want_people, resolved=resolved)) is not None:
                     r["at"] = at
         self.record(headers, "similar" if path == "/api/similar" else "search", qs, sha=one("sha") or None, text=text,
                     filters=applied, people=names, places=places, cursor=start, matching=int(len(order)),

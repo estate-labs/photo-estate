@@ -611,14 +611,7 @@ private struct AlbumPage: View {
             Spacer(minLength: 0)
             HStack(spacing: 6) {
                 Menu {
-                    Picker("Photo size", selection: Binding(get: { Estate.densities.min { abs($0 - model.rowHeight) < abs($1 - model.rowHeight) } ?? 128 },
-                                                            set: { model.rowHeight = $0 })) {
-                        Label("Smallest", systemImage: "square.grid.4x3.fill").tag(Estate.densities[0])
-                        Label("Small", systemImage: "square.grid.3x3.fill").tag(Estate.densities[1])
-                        Label("Medium", systemImage: "square.grid.3x2.fill").tag(Estate.densities[2])
-                        Label("Large", systemImage: "square.grid.2x2.fill").tag(Estate.densities[3])
-                        Label("Largest", systemImage: "rectangle.grid.1x2.fill").tag(Estate.densities[4])
-                    }
+                    PhotoSizePicker(rowHeight: $model.rowHeight)
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease").foregroundStyle(Color.primary).frame(width: 46, height: 44).contentShape(Rectangle())
                 }

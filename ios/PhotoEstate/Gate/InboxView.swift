@@ -466,16 +466,7 @@ private struct ZoomableLocalPhoto: View {
         }
         .task(id: id) {
             scale = 1; lastScale = 1
-            guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return }
-            let o = PHImageRequestOptions()
-            o.deliveryMode = .highQualityFormat
-            o.isNetworkAccessAllowed = true
-            o.resizeMode = .fast
-            image = await withCheckedContinuation { k in
-                PHImageManager.default().requestImage(for: a, targetSize: CGSize(width: 1800, height: 1800), contentMode: .aspectFit, options: o) { img, _ in
-                    k.resume(returning: img)
-                }
-            }
+            image = await LocalThumb.load(id, side: 1800, mode: .aspectFit)
         }
     }
 }
@@ -514,21 +505,25 @@ struct LocalThumb: View {
     let id: String
     @State private var image: UIImage?
 
+    static func load(_ id: String, side: CGFloat, mode: PHImageContentMode) async -> UIImage? {
+        guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return nil }
+        let o = PHImageRequestOptions()
+        o.deliveryMode = .highQualityFormat
+        o.isNetworkAccessAllowed = true
+        o.resizeMode = .fast
+        return await withCheckedContinuation { k in
+            PHImageManager.default().requestImage(for: a, targetSize: CGSize(width: side, height: side), contentMode: mode, options: o) { img, _ in
+                k.resume(returning: img)
+            }
+        }
+    }
+
     var body: some View {
         Rectangle().fill(Color.well)
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
             .clipped()
             .task(id: id) {
-                guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return }
-                let o = PHImageRequestOptions()
-                o.deliveryMode = .highQualityFormat
-                o.isNetworkAccessAllowed = true
-                o.resizeMode = .fast
-                image = await withCheckedContinuation { k in
-                    PHImageManager.default().requestImage(for: a, targetSize: CGSize(width: 240, height: 240), contentMode: .aspectFill, options: o) { img, _ in
-                        k.resume(returning: img)
-                    }
-                }
+                image = await Self.load(id, side: 240, mode: .aspectFill)
             }
     }
 }

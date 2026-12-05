@@ -158,13 +158,13 @@ final class GateModel: ObservableObject {
         }
     }
 
-    private static func loadCachedMe() -> Me? {
+    nonisolated static func loadCachedMe() -> Me? {
         guard let data = UserDefaults.standard.data(forKey: "gate.me"),
               let m = try? JSONDecoder().decode(Me.self, from: data) else { return nil }
         return m
     }
 
-    private static func loadCachedMembers() -> [MemberSummary] {
+    nonisolated static func loadCachedMembers() -> [MemberSummary] {
         guard let data = UserDefaults.standard.data(forKey: "gate.members"),
               let list = try? JSONDecoder().decode([MemberSummary].self, from: data) else { return [] }
         return list

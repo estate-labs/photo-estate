@@ -32,6 +32,15 @@ enum UploadPolicy: String, Codable, CaseIterable {
     var batchesNew: Bool { self == .review || self == .review_flagged }
     /// Pure on-device private by default: nothing leaves this iPhone until explicitly picked.
     var isManual: Bool { self == .manual }
+
+    var title: String {
+        switch self {
+        case .manual: "Private by default"
+        case .review: "Review every batch"
+        case .review_flagged: "Auto Safe"
+        case .everything: "Share everything"
+        }
+    }
 }
 
 /// One of the app's Inbox items made on the phone: photos to look over before they are shared.

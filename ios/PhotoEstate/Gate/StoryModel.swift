@@ -177,12 +177,16 @@ enum StoryText {
         chapters.first { $0.sha == sha }
     }
 
-    static func day(_ d: Date) -> String {
+    private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US")
         f.dateFormat = "MMM d, yyyy"
-        return f.string(from: d)
-    }
+        return f
+    }()
+
+    private static let isoFormatter = ISO8601DateFormatter()
+
+    static func day(_ d: Date) -> String { dayFormatter.string(from: d) }
 
     /// A recording's length as a clock: "0:07", "12:34".
     static func clock(_ seconds: Double) -> String {
@@ -190,7 +194,7 @@ enum StoryText {
         return "\(t / 60):" + String(format: "%02d", t % 60)
     }
 
-    static func date(_ s: String) -> Date? { ISO8601DateFormatter().date(from: s) }
+    static func date(_ s: String) -> Date? { isoFormatter.date(from: s) }
 
     /// The group an inbox item's ref names (`ask:<group>`), or nil for an item that is no question.
     static func group(ref: String) -> String? { ref.hasPrefix("ask:") ? String(ref.dropFirst(4)) : nil }

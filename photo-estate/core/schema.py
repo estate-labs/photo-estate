@@ -377,3 +377,18 @@ def ensure(con: sqlite3.Connection, *areas: str) -> None:
     for area in areas:
         con.executescript(AREAS[area])
     con.commit()
+
+
+def connect_wal(db: str, *areas: str, timeout: float = 60) -> sqlite3.Connection:
+    """Open a WAL-mode SQLite connection and ensure `areas` (defaults to CATALOG_AREAS)."""
+    con = sqlite3.connect(db, timeout=timeout)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    ensure(con, *(areas or CATALOG_AREAS))
+    return con
+
+
+def chunks(xs, n: int = 500):
+    """Yield slices of `xs` up to length `n` (staying under SQLite's bind-parameter limit)."""
+    xs = list(xs)
+    return (xs[i:i + n] for i in range(0, len(xs), n))
