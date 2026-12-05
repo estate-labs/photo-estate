@@ -53,7 +53,7 @@ final class MovieView: UIView {
         player = p
         playerLayer.player = p
         watching = [
-            item.observe(\.status) { [weak self] item, _ in
+            item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 let status = item.status
                 Task { @MainActor in
                     if status == .readyToPlay { self?.onReady() } else if status == .failed { self?.onFailed() }

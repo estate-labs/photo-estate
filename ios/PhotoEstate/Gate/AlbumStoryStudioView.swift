@@ -269,23 +269,15 @@ private final class StudioRecorder: ObservableObject {
     @Published private(set) var problem: String?
 
     private var tracker = ChapterRecorder()
-    private var recorder: AVAudioRecorder?
-    private var player: AVAudioPlayer?
-    private var file: URL?
-    private var timer: Timer?
+    private let clip = AudioClipRecorder()
 
     func record(startingSha: String) async {
         guard state.can(.asking) else { return }
-        stopPreview()
-        dropFile()
+        clip.stopPreview { playing = $0 }
+        clip.dropFile()
         problem = nil
         state = .asking
-        let allowed: Bool
-        switch AVAudioApplication.shared.recordPermission {
-        case .granted: allowed = true
-        case .denied: allowed = false
-        default: allowed = await AVAudioApplication.requestRecordPermission()
-        }
+        let allowed = await AudioClipRecorder.requestPermission()
         guard state == .asking else { return }
         guard allowed else {
             problem = "Microphone access isn’t allowed. Enable it in Settings to record stories."
@@ -293,31 +285,14 @@ private final class StudioRecorder: ObservableObject {
             return
         }
         do {
-            let f = FileManager.default.temporaryDirectory.appendingPathComponent("album-story-\(UUID().uuidString).m4a")
-            let r = try await Task.detached(priority: .userInitiated) { () throws -> AVAudioRecorder in
-                let s = AVAudioSession.sharedInstance()
-                try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                try s.setActive(true)
-                let r = try AVAudioRecorder(url: f, settings: [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC,
-                    AVSampleRateKey: 44_100,
-                    AVNumberOfChannelsKey: 1,
-                    AVEncoderBitRateKey: 64_000,
-                    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-                ])
-                guard r.record(forDuration: StorySend.longest) else { throw CocoaError(.featureUnsupported) }
-                return r
-            }.value
-            guard state == .asking else { r.stop(); r.deleteRecording(); return }
-            recorder = r
-            file = f
+            try await clip.start(prefix: "album-story", interval: 0.2,
+                                 onTick: { [weak self] t in self?.seconds = t },
+                                 onAutoStop: { [weak self] in self?.stop() })
+            guard state == .asking else { clip.cancelRecording(); return }
             seconds = 0
             tracker.start(startingSha)
             chapterCount = tracker.list.count
             state = .recording
-            timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.tick() }
-            }
         } catch {
             guard state == .asking else { return }
             problem = "Couldn’t start recording right now."
@@ -327,54 +302,31 @@ private final class StudioRecorder: ObservableObject {
 
     func visit(_ sha: String) {
         guard state == .recording else { return }
-        let t = recorder?.currentTime ?? seconds
+        let t = clip.currentTime > 0 ? clip.currentTime : seconds
         tracker.visit(sha, at: t)
         chapterCount = tracker.list.count
     }
 
-    private func tick() {
-        guard state == .recording, let r = recorder else { return }
-        if r.isRecording { seconds = r.currentTime } else { stop() }
-    }
-
     func stop() {
-        guard state == .recording, let r = recorder else { return }
-        seconds = max(seconds, r.currentTime)
-        r.stop()
-        recorder = nil
-        timer?.invalidate()
-        timer = nil
+        guard state == .recording else { return }
+        seconds = clip.stop(previousSeconds: seconds)
         let fin = tracker.finish(totalSec: seconds)
         finalChapters = fin.chapters
         finalPhotos = fin.photos
         state = .recorded
     }
 
-    func togglePreview() {
-        guard let f = file else { return }
-        if playing { stopPreview(); return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        player = try? AVAudioPlayer(contentsOf: f)
-        playing = player?.play() ?? false
-        Task { [weak self] in
-            while let p = self?.player, p.isPlaying { try? await Task.sleep(for: .milliseconds(200)) }
-            self?.playing = false
-        }
-    }
+    func togglePreview() { clip.togglePreview { [weak self] in self?.playing = $0 } }
 
     func cancel() {
-        if state == .recording {
-            recorder?.stop(); recorder?.deleteRecording(); recorder = nil
-            timer?.invalidate(); timer = nil
-            file = nil
-        }
-        stopPreview()
+        if state == .recording { clip.cancelRecording() }
+        clip.stopPreview { playing = $0 }
         state = .idle
     }
 
     func discard() {
-        stopPreview()
-        dropFile()
+        clip.stopPreview { playing = $0 }
+        clip.dropFile()
         finalChapters = []
         finalPhotos = []
         state = .idle
@@ -382,12 +334,12 @@ private final class StudioRecorder: ObservableObject {
 
     func teardown() {
         cancel()
-        dropFile()
+        clip.dropFile()
     }
 
     func save(albumId: Int, guestName: String) async -> Story? {
-        guard (state == .recorded || state == .failed), let f = file, let data = try? Data(contentsOf: f) else { return nil }
-        stopPreview()
+        guard (state == .recorded || state == .failed), let data = clip.readData() else { return nil }
+        clip.stopPreview { playing = $0 }
         problem = nil
         state = .sending
         do {
@@ -405,7 +357,7 @@ private final class StudioRecorder: ObservableObject {
                 state = .failed
                 return nil
             }
-            dropFile()
+            clip.dropFile()
             state = .sent
             return story
         } catch {
@@ -413,12 +365,6 @@ private final class StudioRecorder: ObservableObject {
             state = .failed
             return nil
         }
-    }
-
-    private func stopPreview() { player?.stop(); player = nil; playing = false }
-    private func dropFile() {
-        if let f = file { try? FileManager.default.removeItem(at: f) }
-        file = nil
     }
 }
 
@@ -584,14 +530,9 @@ private final class SyncChapterPlayer: NSObject, ObservableObject, AVAudioPlayer
     func load(url: String, seek: Double) async {
         loading = true
         defer { loading = false }
-        guard let data = try? await API.data(url) else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        guard let p = try? AVAudioPlayer(data: data) else { return }
-        p.delegate = self
+        guard let p = await AudioClipRecorder.makePlayer(url: url, at: seek, delegate: self) else { return }
         player = p
         duration = max(p.duration, 1)
-        if seek > 0 { p.currentTime = min(seek, p.duration) }
         currentTime = p.currentTime
         if p.play() {
             playing = true

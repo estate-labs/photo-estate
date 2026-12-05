@@ -106,6 +106,7 @@ struct Plan {
     var clauses: [Clause] = []
     var text = ""                     // left for the image model (or, offline, for matching words)
     var names: [String] = []          // people read from the typed words
+    var typedPeople: [String] = []    // people from typed person:/people: filters
     var places: [String] = []         // places read from the typed words
     var couldRead = false             // the words held names or places, read or not
     var applied: [String] = []        // typed filters, as "place:denmark"
@@ -259,27 +260,29 @@ enum Reader {
 
     private static func marks(_ n: Int) -> String { Array(repeating: "?", count: n).joined(separator: ",") }
 
+    nonisolated static func scopeClause(_ libScope: LibraryScope, memberId: Int?) -> Clause? {
+        switch libScope {
+        case .everyone:
+            if let mid = memberId {
+                return Clause(key: "scope",
+                              sql: "p.priv IS NULL OR (p.sharers IS NOT NULL AND p.sharers != '[]' AND p.sharers != ?)",
+                              args: ["[\(mid)]"])
+            }
+            return Clause(key: "scope", sql: "p.priv IS NULL", args: [])
+        case .mine:
+            guard let mid = memberId else { return nil }
+            return Clause(key: "scope",
+                          sql: "EXISTS (SELECT 1 FROM tags t WHERE t.kind='sharer' AND t.name=? AND t.id=p.id)",
+                          args: [String(mid)])
+        case .private:
+            return Clause(key: "scope", sql: "p.priv IS NOT NULL", args: [])
+        }
+    }
+
     @MainActor static func plan(_ q: Query, _ vocab: Vocab, memberId: Int? = nil) -> Plan {
         var p = Plan()
-        if let libScope = q.libScope {
-            switch libScope {
-            case .everyone:
-                if let mid = memberId {
-                    p.clauses.append(Clause(key: "scope",
-                        sql: "p.priv IS NULL OR (p.sharers IS NOT NULL AND p.sharers != '[]' AND p.sharers != ?)",
-                        args: ["[\(mid)]"]))
-                } else {
-                    p.clauses.append(Clause(key: "scope", sql: "p.priv IS NULL", args: []))
-                }
-            case .mine:
-                if let mid = memberId {
-                    p.clauses.append(Clause(key: "scope",
-                        sql: "EXISTS (SELECT 1 FROM tags t WHERE t.kind='sharer' AND t.name=? AND t.id=p.id)",
-                        args: [String(mid)]))
-                }
-            case .private:
-                p.clauses.append(Clause(key: "scope", sql: "p.priv IS NOT NULL", args: []))
-            }
+        if let libScope = q.libScope, let clause = scopeClause(libScope, memberId: memberId) {
+            p.clauses.append(clause)
         }
         if let sharer = q.sharer {
             p.clauses.append(Clause(key: "sharer",
@@ -324,7 +327,7 @@ enum Reader {
             case "place": typed.append("instr(p.place_lc, ?) > 0"); typedArgs.append(v)
             case "camera": typed.append("instr(p.camera_lc, ?) > 0"); typedArgs.append(v)
             case "album": typed.append("instr(p.albums_lc, ?) > 0"); typedArgs.append(v)
-            case "person", "people": typed.append("instr(p.people_lc, ?) > 0"); typedArgs.append(v)
+            case "person", "people": typed.append("instr(p.people_lc, ?) > 0"); typedArgs.append(v); p.typedPeople.append(val)
             case "year":
                 let parts = v.split(separator: "-", maxSplits: 1).map(String.init)
                 guard let lo = parts.first.flatMap({ Int($0) }) else { continue }

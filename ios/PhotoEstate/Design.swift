@@ -79,3 +79,21 @@ enum Haptics {
     static func tick() { UISelectionFeedbackGenerator().selectionChanged() }
     static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
 }
+
+/// Shared photo-grid density picker used in both LibraryView and Albums.
+struct PhotoSizePicker: View {
+    @Binding var rowHeight: Double
+
+    var body: some View {
+        Picker("Photo size", selection: Binding(
+            get: { Estate.densities.min { abs($0 - rowHeight) < abs($1 - rowHeight) } ?? 128 },
+            set: { rowHeight = $0 }
+        )) {
+            Label("Smallest", systemImage: "square.grid.4x3.fill").tag(Estate.densities[0])
+            Label("Small", systemImage: "square.grid.3x3.fill").tag(Estate.densities[1])
+            Label("Medium", systemImage: "square.grid.3x2.fill").tag(Estate.densities[2])
+            Label("Large", systemImage: "square.grid.2x2.fill").tag(Estate.densities[3])
+            Label("Largest", systemImage: "rectangle.grid.1x2.fill").tag(Estate.densities[4])
+        }
+    }
+}

@@ -886,7 +886,8 @@ final class PhotoPage: UIViewController, UIScrollViewDelegate {
                 didSeek = true
                 let target = len > 0 ? min(at, max(0, len - 0.5)) : at
                 let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
-                self.movie.player?.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
+                self.movie.player?.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] finished in
+                    guard finished else { return }
                     Task { @MainActor in
                         guard let self, self.up else { return }
                         self.movie.player?.play()

@@ -1,6 +1,107 @@
 import AVFoundation
 import SwiftUI
 
+/// Shared AAC clip recorder & local preview player used by both `Teller` and `AlbumStoryStudioView`.
+@MainActor
+final class AudioClipRecorder {
+    private var recorder: AVAudioRecorder?
+    private var player: AVAudioPlayer?
+    private var file: URL?
+    private var timer: Timer?
+
+    var hasFile: Bool { file != nil }
+    var currentTime: Double { recorder?.currentTime ?? 0 }
+
+    static func requestPermission() async -> Bool {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return true
+        case .denied: return false
+        default: return await AVAudioApplication.requestRecordPermission()
+        }
+    }
+
+    static func makePlayer(url: String, at seconds: Double = 0, delegate: AVAudioPlayerDelegate? = nil) async -> AVAudioPlayer? {
+        guard let data = try? await API.data(url) else { return nil }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        guard let p = try? AVAudioPlayer(data: data) else { return nil }
+        p.delegate = delegate
+        if seconds > 0 { p.currentTime = min(seconds, p.duration) }
+        return p
+    }
+
+    func start(prefix: String, interval: TimeInterval, onTick: @escaping (Double) -> Void, onAutoStop: @escaping () -> Void) async throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString).m4a")
+        // Start session and recorder off the main thread so the UI never blocks on microphone setup.
+        let r = try await Task.detached(priority: .userInitiated) { () throws -> AVAudioRecorder in
+            let s = AVAudioSession.sharedInstance()
+            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+            try s.setActive(true)
+            let r = try AVAudioRecorder(url: f, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 64_000,
+                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+            ])
+            guard r.record(forDuration: StorySend.longest) else { throw CocoaError(.featureUnsupported) }
+            return r
+        }.value
+        recorder = r
+        file = f
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let r = self.recorder else { return }
+                if r.isRecording { onTick(r.currentTime) } else { onAutoStop() }
+            }
+        }
+    }
+
+    func stop(previousSeconds: Double) -> Double {
+        let total = max(previousSeconds, recorder?.currentTime ?? 0)
+        recorder?.stop()
+        recorder = nil
+        timer?.invalidate()
+        timer = nil
+        return total
+    }
+
+    func cancelRecording() {
+        recorder?.stop()
+        recorder?.deleteRecording()
+        recorder = nil
+        timer?.invalidate()
+        timer = nil
+        file = nil
+    }
+
+    func togglePreview(playing: Binding<Bool>? = nil, setPlaying: @escaping (Bool) -> Void) {
+        guard let f = file else { return }
+        if player?.isPlaying == true { stopPreview(setPlaying: setPlaying); return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        player = try? AVAudioPlayer(contentsOf: f)
+        let started = player?.play() ?? false
+        setPlaying(started)
+        Task { [weak self] in
+            while let p = self?.player, p.isPlaying { try? await Task.sleep(for: .milliseconds(200)) }
+            setPlaying(false)
+        }
+    }
+
+    func stopPreview(setPlaying: (Bool) -> Void) {
+        player?.stop()
+        player = nil
+        setPlaying(false)
+    }
+
+    func readData() -> Data? { file.flatMap { try? Data(contentsOf: $0) } }
+
+    func dropFile() {
+        if let f = file { try? FileManager.default.removeItem(at: f) }
+        file = nil
+    }
+}
+
 /// Telling a story, typed or spoken: answering a question in the Inbox (QuestionsView.swift), or "Tell a story" in
 /// the viewer's details. The states are the web's (TellState, StoryModel.swift); the microphone is asked for only when
 /// Record is pressed. A recording is AVAudioRecorder's AAC in an .m4a in the app's temporary folder, listened to and
@@ -15,10 +116,7 @@ final class Teller: ObservableObject {
     @Published private(set) var playing = false
 
     private let send: (StorySend) async throws -> Story
-    private var recorder: AVAudioRecorder?
-    private var player: AVAudioPlayer?
-    private var file: URL?
-    private var timer: Timer?
+    private let clip = AudioClipRecorder()
     private var pending: StorySend?
     var onSent: (Story) -> Void = { _ in }
 
@@ -26,7 +124,7 @@ final class Teller: ObservableObject {
 
     var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Whether there is a recording to listen to, send, or send again.
-    var hasClip: Bool { file != nil && state != .recording }
+    var hasClip: Bool { clip.hasFile && state != .recording }
 
     @discardableResult private func go(_ to: TellState) -> Bool {
         guard state.can(to) else { assertionFailure("teller: no step from \(state) to \(to)"); return false }
@@ -37,16 +135,11 @@ final class Teller: ObservableObject {
     /// Ask for the microphone (the system asks the person the first time), and record.
     func record() async {
         guard state.can(.asking) else { return }
-        stopPlaying()
-        dropFile()
+        clip.stopPreview { playing = $0 }
+        clip.dropFile()
         problem = nil
         go(.asking)
-        let allowed: Bool
-        switch AVAudioApplication.shared.recordPermission {        // asked once: the system remembers the answer
-        case .granted: allowed = true
-        case .denied: allowed = false
-        default: allowed = await AVAudioApplication.requestRecordPermission()
-        }
+        let allowed = await AudioClipRecorder.requestPermission()
         guard state == .asking else { return }                     // cancelled meanwhile
         guard allowed else {
             problem = "The microphone isn’t allowed for Photo Estate. Allow it in Settings, or type instead."
@@ -54,30 +147,15 @@ final class Teller: ObservableObject {
             return
         }
         do {
-            // The session and the recorder are started off the main thread: starting the microphone can take a while
-            // (and on a Simulator whose Mac has not allowed it, never ends), and the screen must not wait on it.
-            let f = FileManager.default.temporaryDirectory.appendingPathComponent("story-\(UUID().uuidString).m4a")
-            let r = try await Task.detached(priority: .userInitiated) { () throws -> AVAudioRecorder in
-                let s = AVAudioSession.sharedInstance()
-                try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                try s.setActive(true)
-                let r = try AVAudioRecorder(url: f, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
-                                                             AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000,
-                                                             AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue])
-                guard r.record(forDuration: StorySend.longest) else { throw CocoaError(.featureUnsupported) }
-                return r
-            }.value
+            try await clip.start(prefix: "story", interval: 0.25,
+                                 onTick: { [weak self] t in self?.seconds = t },
+                                 onAutoStop: { [weak self] in self?.stop() })
             guard state == .asking else {                              // cancelled while the microphone was starting
-                r.stop(); r.deleteRecording()
+                clip.cancelRecording()
                 return
             }
-            recorder = r
-            file = f
             seconds = 0
             go(.recording)
-            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.tick() }
-            }
         } catch {
             guard state == .asking else { return }
             problem = "This iPhone can’t record just now. Type instead."
@@ -85,19 +163,10 @@ final class Teller: ObservableObject {
         }
     }
 
-    private func tick() {
-        guard state == .recording, let r = recorder else { return }
-        if r.isRecording { seconds = r.currentTime } else { stop() }   // (it stops by itself at the longest)
-    }
-
     /// Stop recording: the clip, to listen to before sending.
     func stop() {
-        guard state == .recording, let r = recorder else { return }
-        seconds = max(seconds, r.currentTime)
-        r.stop()
-        recorder = nil
-        timer?.invalidate()
-        timer = nil
+        guard state == .recording else { return }
+        seconds = clip.stop(previousSeconds: seconds)
         go(.recorded)
     }
 
@@ -105,9 +174,7 @@ final class Teller: ObservableObject {
     func cancel() {
         switch state {
         case .recording:
-            recorder?.stop(); recorder?.deleteRecording(); recorder = nil
-            timer?.invalidate(); timer = nil
-            file = nil
+            clip.cancelRecording()
             go(.idle)
         case .asking, .refused:
             go(.idle)
@@ -118,35 +185,21 @@ final class Teller: ObservableObject {
     /// Throw the clip (or a failure) away.
     func discard() {
         guard state == .recorded || state == .failed || state == .sent else { return }
-        stopPlaying()
-        dropFile()
+        clip.stopPreview { playing = $0 }
+        clip.dropFile()
         pending = nil
         go(.idle)
     }
 
     func play() {
-        guard state == .recorded || state == .failed, let f = file else { return }
-        if playing { stopPlaying(); return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        player = try? AVAudioPlayer(contentsOf: f)
-        playing = player?.play() ?? false
-        Task { [weak self] in
-            while let p = self?.player, p.isPlaying { try? await Task.sleep(for: .milliseconds(200)) }
-            self?.playing = false
-        }
-    }
-
-    private func stopPlaying() { player?.stop(); player = nil; playing = false }
-
-    private func dropFile() {
-        if let f = file { try? FileManager.default.removeItem(at: f) }
-        file = nil
+        guard state == .recorded || state == .failed else { return }
+        clip.togglePreview { [weak self] in self?.playing = $0 }
     }
 
     /// Send: the clip when there is one, else what is typed.
     func submit() async {
-        if state == .recorded, let f = file, let d = try? Data(contentsOf: f) {
-            stopPlaying()
+        if state == .recorded, let d = clip.readData() {
+            clip.stopPreview { playing = $0 }
             await sendNow(.recording(d))
         } else if state == .idle, !typed.isEmpty {
             await sendNow(.text(typed))
@@ -167,7 +220,7 @@ final class Teller: ObservableObject {
             let s = try await send(what)
             go(.sent)
             text = ""
-            dropFile()
+            clip.dropFile()
             pending = nil
             onSent(s)
         } catch {
@@ -398,13 +451,9 @@ final class StoryPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         loading = id
         Task {
             defer { if loading == id { loading = nil } }
-            guard let data = try? await API.data(url), loading == id else { return }
-            try? AVAudioSession.sharedInstance().setCategory(.playback)
-            try? AVAudioSession.sharedInstance().setActive(true)
-            player = try? AVAudioPlayer(data: data)
-            player?.delegate = self
-            if seconds > 0 { player?.currentTime = seconds }
-            if player?.play() == true { playing = id }
+            guard let p = await AudioClipRecorder.makePlayer(url: url, at: seconds, delegate: self), loading == id else { return }
+            player = p
+            if p.play() { playing = id }
         }
     }
 

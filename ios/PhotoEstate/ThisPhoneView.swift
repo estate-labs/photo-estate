@@ -55,10 +55,9 @@ struct ThisPhoneView: View {
                                 }
                             }
                         )) {
-                            Text("Private by default").tag(UploadPolicy.manual)
-                            Text("Review every batch").tag(UploadPolicy.review)
-                            Text("Auto Safe").tag(UploadPolicy.review_flagged)
-                            Text("Share everything").tag(UploadPolicy.everything)
+                            ForEach(UploadPolicy.allCases, id: \.self) { p in
+                                Text(p.title).tag(p)
+                            }
                         }
                         if gate.members.count > 1 {
                             Picker("Opens to", selection: Binding(

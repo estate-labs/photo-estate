@@ -72,39 +72,15 @@ enum LaunchHead {
         var libScope: LibraryScope? = nil
         var memberId: Int? = nil
         let privCount = d.integer(forKey: "gate.privateCount")
-        let memberCount: Int = {
-            guard let data = d.data(forKey: "gate.members"),
-                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return 0 }
-            return arr.count
-        }()
-        if (memberCount > 1 || privCount > 0),
-           let data = d.data(forKey: "gate.me"),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            memberId = (obj["id"] as? NSNumber)?.intValue
-            let def = obj["defaultScope"] as? String ?? "everyone"
-            libScope = def == "mine" ? .mine : .everyone
+        let memberCount = GateModel.loadCachedMembers().count
+        if (memberCount > 1 || privCount > 0), let me = GateModel.loadCachedMe() {
+            memberId = me.id
+            libScope = me.defaultScope == "mine" ? .mine : .everyone
         }
         let k = key(libScope: libScope, order: order, hideDups: hideDups, hideShots: hideShots)
         var plan = Plan()
-        if let libScope {
-            switch libScope {
-            case .everyone:
-                if let mid = memberId {
-                    plan.clauses.append(Clause(key: "scope",
-                        sql: "p.priv IS NULL OR (p.sharers IS NOT NULL AND p.sharers != '[]' AND p.sharers != ?)",
-                        args: ["[\(mid)]"]))
-                } else {
-                    plan.clauses.append(Clause(key: "scope", sql: "p.priv IS NULL", args: []))
-                }
-            case .mine:
-                if let mid = memberId {
-                    plan.clauses.append(Clause(key: "scope",
-                        sql: "EXISTS (SELECT 1 FROM tags t WHERE t.kind='sharer' AND t.name=? AND t.id=p.id)",
-                        args: [String(mid)]))
-                }
-            case .private:
-                plan.clauses.append(Clause(key: "scope", sql: "p.priv IS NOT NULL", args: []))
-            }
+        if let libScope, let clause = Reader.scopeClause(libScope, memberId: memberId) {
+            plan.clauses.append(clause)
         }
         let old = order == .old
         let p = plan
@@ -232,16 +208,19 @@ final class LibraryModel: ObservableObject {
                 query.libScope = me.defaultScope == "mine" ? .mine : .everyone
                 title = libraryTitle(for: query)
             }
-            // If LaunchHead already finished during app startup, populate the grid synchronously BEFORE first layout!
-            let k = LaunchHead.key(libScope: query.libScope, order: query.order, hideDups: hideDups, hideShots: hideShots)
-            if let ready = LaunchHead.takeReady(matching: k) {
-                grid = GridData(tiles: ready, grain: 7, id: 1, reset: 0)
-                matching = ready.count
-                total = ready.count
-                loading = false
-                LaunchPerf.mark("libraryModel.init.syncHit (\(ready.count))", onlyOnce: true)
-            }
+            adoptLaunchHead(mark: "libraryModel.init.syncHit")
         }
+    }
+
+    private func adoptLaunchHead(mark: String) {
+        guard remembersOrder && grid.tiles.isEmpty else { return }
+        let k = LaunchHead.key(libScope: query.libScope, order: query.order, hideDups: hideDups, hideShots: hideShots)
+        guard let ready = LaunchHead.takeReady(matching: k) else { return }
+        grid = GridData(tiles: ready, grain: 7, id: grid.id + 1, reset: grid.reset)
+        matching = ready.count
+        total = ready.count
+        loading = false
+        LaunchPerf.mark("\(mark) (\(ready.count))", onlyOnce: true)
     }
 
     /// Apply the member's server default scope (`mine` for non-stewards, `everyone` for stewards)
@@ -387,18 +366,7 @@ final class LibraryModel: ObservableObject {
     private var started = false
 
     func ensureLoaded() {
-        // If LaunchHead finished between Router.init (~60ms) and LibraryView.onAppear (~110ms), adopt it synchronously
-        // so GridView paints crisp photos on its very first layout pass with zero empty frame.
-        if remembersOrder && grid.tiles.isEmpty {
-            let k = LaunchHead.key(libScope: query.libScope, order: query.order, hideDups: hideDups, hideShots: hideShots)
-            if let ready = LaunchHead.takeReady(matching: k) {
-                grid = GridData(tiles: ready, grain: 7, id: grid.id + 1, reset: grid.reset)
-                matching = ready.count
-                total = ready.count
-                loading = false
-                LaunchPerf.mark("ensureLoaded.syncHit (\(ready.count))", onlyOnce: true)
-            }
-        }
+        adoptLaunchHead(mark: "ensureLoaded.syncHit")
         if !started { reload(reset: false) }
     }
 
@@ -483,9 +451,6 @@ final class LibraryModel: ObservableObject {
                     var head: [Tile]
                     if q.isEmpty && q.sharer == nil, let pre = await LaunchHead.awaitReady(matching: k) {
                         head = pre
-                    } else if !reset && !grid.tiles.isEmpty {
-                        head = []
-                        didHead = true
                     } else {
                         LaunchPerf.mark("reload.head.sql.start", onlyOnce: true)
                         head = await Catalog.shared.tiles(plan, oldFirst: old, hideDups: collapse, hideShots: hideShots, limit: 120)
@@ -548,13 +513,7 @@ final class LibraryModel: ObservableObject {
             // For local person searches that include videos, enrich video tiles with the exact timestamp where
             // the person appears (`/api/moments`) so tapping a video jumps right to that moment.
             if !isRanked, tiles.contains(where: \.video) {
-                let typedPeople = plan.applied.compactMap { f -> String? in
-                    let low = f.lowercased()
-                    if low.hasPrefix("person:") { return String(f.dropFirst(7)) }
-                    if low.hasPrefix("people:") { return String(f.dropFirst(7)) }
-                    return nil
-                }
-                let wantPeople = Array(Set(q.picked(.person) + plan.names + typedPeople)).filter { !$0.isEmpty }
+                let wantPeople = Array(Set(q.picked(.person) + plan.names + plan.typedPeople)).filter { !$0.isEmpty }
                 if !wantPeople.isEmpty {
                     let wantGen = g
                     Task { @MainActor in

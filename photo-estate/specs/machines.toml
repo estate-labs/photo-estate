@@ -95,7 +95,7 @@ checked = "model"
 model = "Member.tla"
 # (and where a member is read to let a request through: the roster PhotoApp keeps, the gate, a run's token)
 code = { "members.py" = ["_begin", "_add", "add", "request", "change", "set_preference", "first_start", "demo", "agent", "lookup", "get", "by_login", "sysadmin"], "photo_app.py" = ["PhotoApp.load_members", "PhotoApp.who", "PhotoApp.refusal", "PhotoApp.change_member", "PhotoApp.ask_in", "PhotoApp.update_me"], "http_util.py" = ["Auth.allows"], "tasks.py" = ["Tasks.mint", "Tasks.run_of", "Tasks.lets", "Tasks.cancel_for", "Tasks.worker"], "estate_mcp.py" = ["Server.handle"] }
-stamp = "ce24b4ca4436ee3a"
+stamp = "3af4129bb7f7a530"
 
 [[machine]]
 name = "a member's own agent on a device"
@@ -105,7 +105,7 @@ writers = ["members.py"]
 checked = "model"
 model = "Member.tla"
 code = { "members.py" = ["_begin", "bind", "bindings", "node_kind", "decide_binding"], "photo_app.py" = ["PhotoApp.mcp_route", "PhotoApp.device", "PhotoApp.agents_route"], "estate_mcp.py" = ["Server.handle"] }
-stamp = "9bb4f3f37b69485f"
+stamp = "e0407480f49811e1"
 
 [[machine]]
 name = "an inbox item"
@@ -139,7 +139,7 @@ model = "Reload.tla"
 # the looks, favourites shown in place, the generation and what is kept from one, reload_state and the ingest's fresh,
 # settling. Who waits for whom among the same threads is the next entry's)
 code = { "photo_app.py" = ["PhotoApp.reload_catalog", "PhotoApp.relook", "PhotoApp.read_looks", "PhotoApp.with_private", "PhotoApp.caught_up", "PhotoApp.set_favorites", "PhotoApp.on_hidden_change", "PhotoApp.hidden_changed", "PhotoApp.private_write", "PhotoApp.mend", "PhotoApp.notice"], "catalog.py" = ["Live.install", "Live.relook", "Live.update", "Live.forget_views", "Live.visible_for", "Live.shared_for"], "admin.py" = ["Admin.forget_library", "Admin.stats_payload"], "upload.py" = ["IngestJob._follow"] }
-stamp = "9d944885d50d5c57"
+stamp = "1b37a24aeefdbd74"
 
 [[machine]]
 name = "who waits for whom in the app's memory"
@@ -147,7 +147,7 @@ checked = "model"
 model = "ReloadLocks.tla"
 # (the catalog gate, fav_write and SQLite's write lock, among the threads of Reload.tla)
 code = { "catalog.py" = ["Gate.__enter__", "Gate.__exit__", "Gate.swap", "Live.visible_for", "Live.shared_for"], "photo_app.py" = ["PhotoApp.handle", "PhotoApp.gated", "PhotoApp.reload_catalog", "PhotoApp.relook", "PhotoApp.set_favorites"] }
-stamp = "53d38a233295f6da"
+stamp = "8b4dba4e5f809411"
 
 [[machine]]
 name = "who each face is, and the clustering of unnamed faces"
@@ -162,7 +162,7 @@ model = "People.tla"
 # moves. faces.py run writes faces and face_scans from a process of its own, and only adds; estate.py purge deletes a
 # photo's rows with SQL the writers' search does not see (f-strings), by hand, with a restart after it)
 code = { "faces.py" = ["default_hidden", "face_rows", "People.__init__", "People.load", "People.decisions", "People.refresh", "People.replaced_by", "People.rescore", "People.seed", "People.cluster", "People.find_clusters", "People.recluster", "People.key", "People.rescored", "People.unknown", "People.commit", "People.label", "People.label_many", "People.decide", "People.edit_person", "People.handle"], "photo_app.py" = ["PhotoApp.load_people", "PhotoApp.load_people_once", "PhotoApp.mend", "PhotoApp.people_page", "PhotoApp.people_out", "PhotoApp.private_write", "PhotoApp.relook", "PhotoApp.hidden_changed", "PhotoApp.reload_catalog"], "lenses.py" = ["State.people_out"] }
-stamp = "06247341774d73f1"
+stamp = "ed379aeff9ec76cd"
 
 [[machine]]
 name = "the phone gate: a photo on a member's iPhone, and its opt-out"
@@ -175,7 +175,7 @@ model = "PhoneGate.tla"
 # Type.func, by tests/test_machines.py's swift_defs. estate.py writes tombstones only in purge (member 0, why purged, by
 # hand), which the model leaves out)
 code = { "../ios/Shared/PhoneGate.swift" = ["Gate.known", "Gate.held", "Gate.localExcluded", "Gate.route", "Gate.queued", "Gate.gather", "Gate.toggle", "Gate.markAll", "Gate.pick", "Gate.apply", "Gate.shareAfterAll", "Gate.refused", "Gate.keptBack", "Gate.liftHash", "Gate.sent", "Gate.me", "Gate.told", "ServerTurns.begin", "ServerTurns.round", "ServerTurns.end", "GateStore.update"], "../ios/PhotoEstate/Gate/GateModel.swift" = ["GateModel.refresh", "GateModel.readMe", "GateModel.setUploadPolicy", "GateModel.pick", "GateModel.gather", "GateModel.toggle", "GateModel.markAll", "GateModel.apply", "GateModel.shareAfterAll", "GateModel.tellServer", "GateModel.hashes"], "../ios/PhotoEstate/ForegroundUploader.swift" = ["ForegroundUploader.send", "ForegroundUploader.sendPicked", "ForegroundUploader.start", "ForegroundUploader.run", "ForegroundUploader.upload", "ForegroundUploader.runPicked", "ForegroundUploader.uploadPicked"], "../ios/UploadExtension/UploadExtension.swift" = ["UploadExtension.run", "UploadExtension.queue"], "private.py" = ["tombstones", "change_tombstones", "refused_upload"], "admin.py" = ["Admin.refused", "Admin.upload"] }
-stamp = "bcb77d2c898fd577"
+stamp = "039acf0604647ffd"
 
 [[machine]]
 name = "a tombstone's reason"
@@ -196,4 +196,4 @@ model = "PhoneReplica.tla"
 # (sync.Feed, one per member, in its own file beside the catalog (sync-feed*.db, never the catalog: no table here), and
 # the replica on each phone — Python and Swift both fingerprinted by tests/test_machines.py.)
 code = { "sync.py" = ["Feed.update", "Feed.touch", "Feed._write", "Feed._agree", "Feed.page"], "photo_app.py" = ["PhotoApp.feed_of", "PhotoApp.feed_rows", "PhotoApp.feed_update", "PhotoApp.sync_route", "PhotoApp.set_favorites", "PhotoApp.favorite"], "catalog.py" = ["View.feed_row"], "../ios/PhotoEstate/Catalog/SyncEngine.swift" = ["SyncEngine.run"], "../ios/PhotoEstate/Catalog/Catalog.swift" = ["Catalog.cursor", "Catalog.applyPage", "Catalog.apply", "Catalog.dropOtherEpochs", "Catalog.keep"], "../ios/PhotoEstate/Catalog/API.swift" = ["Favourites.set", "Favourites.keep"] }
-stamp = "34731fa5bd8e8898"
+stamp = "694fdd7e6abd3925"

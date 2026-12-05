@@ -360,14 +360,14 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
             own(sha).pop(k, None)
     # Faces named on the People page (faces.py) count as people in the photo, alongside Google's tags.
     face_names = {}
-    face_t: dict[tuple[str, str], float] = {}
+    face_t: dict[str, dict[str, float]] = {}
     for sha, name in con.execute("SELECT DISTINCT f.sha256, p.name FROM faces f JOIN persons p ON p.id=f.person_id"):
         if sha in meta:
             face_names.setdefault(sha, []).append(name)
     for sha, name, t in con.execute("SELECT f.sha256, p.name, min(f.t) FROM faces f JOIN persons p ON p.id=f.person_id"
                                     " WHERE f.t IS NOT NULL GROUP BY f.sha256, p.name"):
         if sha in meta:
-            face_t[(sha, name)] = float(t)
+            face_t.setdefault(sha, {})[name] = float(t)
     # OCR text (ocr.py: tags.model='ppocr-v5'): kept off meta so /api/sync stays compact, attached on demand to /api/photos/<sha> and MCP get_photos.
     ocr = {sha: cap for sha, cap in con.execute("SELECT sha256, caption FROM tags WHERE model='ppocr-v5' AND caption IS NOT NULL AND caption != ''")
            if sha in meta}
@@ -590,7 +590,7 @@ class Catalog:
     F: NDArray[np.float32]               # the videos' frame vectors, one row per frame kept (embed.py video_rows)
     frame_of: NDArray[np.int64]          # the place in the catalog of the video each row of F is from
     frame_t: NDArray[np.float32]         # seconds into its video
-    face_t: dict[tuple[str, str], float] # (video sha, person name) -> earliest second where their face was detected
+    face_t: dict[str, dict[str, float]]  # video sha -> {person name: earliest second where their face was detected}
     ocr: dict[str, str]                  # sha -> extracted OCR text (ocr.py, non-empty only)
     best: NDArray[np.intp] | None        # every photo, best first; None with no scorers
     rank: NDArray[np.int64] | None       # each photo's place in `best` (0 is the best); None with no scorers
@@ -673,10 +673,13 @@ class Catalog:
                     out.append(name)
         return out
 
-    def person_moment(self, sha: str, people: list[str]) -> float | None:
+    def person_moment(self, sha: str, people: list[str], *, resolved: list[str] | None = None) -> float | None:
         """Earliest second into a video where any of `people` was detected by faces.py."""
-        resolved = self.resolve_people(people)
-        ts = [self.face_t[(sha, p)] for p in resolved if (sha, p) in self.face_t]
+        by_person = self.face_t.get(sha)
+        if not by_person:
+            return None
+        names = resolved if resolved is not None else self.resolve_people(people)
+        ts = [by_person[p] for p in names if p in by_person]
         return round(min(ts), 1) if ts else None
 
     def person_moments(self, people: list[str]) -> dict[str, float]:
@@ -684,19 +687,19 @@ class Catalog:
         wanted = set(self.resolve_people(people))
         if not wanted or not self.face_t:
             return {}
-        best: dict[str, float] = {}
-        for (sha, name), t in self.face_t.items():
-            if name in wanted and (sha not in best or t < best[sha]):
-                best[sha] = t
-        return {sha: round(t, 1) for sha, t in best.items()}
+        out: dict[str, float] = {}
+        for sha, by_person in self.face_t.items():
+            ts = [t for name, t in by_person.items() if name in wanted]
+            if ts:
+                out[sha] = round(min(ts), 1)
+        return out
 
     def video_moments(self, sha: str) -> list[dict]:
         """Chronological [{person, t}] list of named faces detected in a video."""
-        if not self.face_t:
+        by_person = self.face_t.get(sha)
+        if not by_person:
             return []
-        found = [(t, name) for (s, name), t in self.face_t.items() if s == sha]
-        found.sort()
-        return [{"person": name, "t": round(t, 1)} for t, name in found]
+        return [{"person": name, "t": round(t, 1)} for name, t in sorted(by_person.items(), key=lambda kv: (kv[1], kv[0]))]
 
     def scope_of(self, kind: str, ident: int):
         got = (self.events if kind == "event" else self.trips).get(ident)
@@ -771,6 +774,8 @@ class View:
     mine: dict[str, dict] = field(default_factory=dict)  # the member's own private photos: sha -> {why, since, until}
     sysadmin: int | None = None                          # first active sysadmin (owns sharer-less legacy photos)
     private_by: dict[str, frozenset[int]] = field(default_factory=dict)  # sha -> members currently holding it private
+    _sharer_masks: dict[int, NDArray[np.bool_]] = field(default_factory=dict)
+    _only_private: NDArray[np.bool_] | None = None
 
     def sharers_of(self, sha: str) -> tuple[int, ...]:
         """Visible sharers of `sha` for this viewer: omits any *other* member who currently holds their copy
@@ -786,8 +791,13 @@ class View:
         return tuple(m for m in raw if m == self.member or m not in held)
 
     def sharer_mask(self, mid: int) -> NDArray[np.bool_]:
-        """Photos where `mid` is a visible sharer for this viewer."""
-        return np.fromiter((mid in self.sharers_of(s) for s in self.cat.shas), bool, self.cat.N)
+        """Photos where `mid` is a visible sharer for this viewer (cached on this immutable View)."""
+        cached = self._sharer_masks.get(mid)
+        if cached is not None:
+            return cached
+        m = np.fromiter((mid in self.sharers_of(s) for s in self.cat.shas), bool, self.cat.N)
+        self._sharer_masks[mid] = m
+        return m
 
     def private_mask(self, why: str | None = None):
         """The member's own private photos (`why`: only those held, or withdrawn), a bool per photo."""
@@ -798,12 +808,15 @@ class View:
     def only_private_mask(self) -> NDArray[np.bool_]:
         """Photos in this view that are strictly private to the viewer (no other sharer shares them publicly).
         Used by `scope=everyone` so the shared family view never surprises a user with their own private items."""
+        if self._only_private is not None:
+            return self._only_private
         out = np.zeros(self.cat.N, bool)
         for s in self.mine:
             # Shared with everyone if another sharer (not holding it private) is also in sharers_of(s)
             others = [m for m in self.sharers_of(s) if m != self.member]
             if not others:
                 out[self.cat.index[s]] = True
+        self._only_private = out
         return out
 
     def trip_cards(self) -> list[TripCard]:
@@ -1030,75 +1043,73 @@ class Live:
         self._views_building: dict[tuple[int, int, int | None], threading.Event] = {}
         self._shares_building: dict[tuple[int, int, int | None], threading.Event] = {}
 
+    def _single_flight(self, member: int | None, inflight: dict, lookup, build, store):
+        """Run `build(cat, looks)` at most once concurrently per `(cat, looks, member)` while letting other
+        callers wait on its Event; discards any result computed across a cat/looks swap."""
+        while True:
+            with self.views_lock:
+                if (hit := lookup()) is not None:
+                    return hit
+                cat, looks = self.cat, self.looks
+                key = (id(cat), id(looks), member)
+                ev = inflight.get(key)
+                if ev is None:
+                    ev = inflight[key] = threading.Event()
+                    leader = True
+                else:
+                    leader = False
+            if not leader:
+                ev.wait()
+                continue
+            try:
+                val = build(cat, looks)
+                with self.views_lock:
+                    if self.cat is cat and self.looks is looks:
+                        val = store(cat, looks, val)
+                return val
+            finally:
+                with self.views_lock:
+                    inflight.pop(key, None)
+                ev.set()
+
     def visible_for(self, member: int | None) -> View:
         """What `member` (members.id, or None when there are no members) sees: worked out once per catalog and
         looks. Concurrent callers after a relook() wait on the one build in flight instead of computing the same
         View simultaneously on the GIL. A View worked out while cat/looks were being replaced is not kept."""
-        while True:
-            with self.views_lock:
-                v = self.views.get(member)
-                if v is not None and v.cat is self.cat:
-                    return v
-                cat, looks = self.cat, self.looks
-                key = (id(cat), id(looks), member)
-                ev = self._views_building.get(key)
-                if ev is None:
-                    ev = self._views_building[key] = threading.Event()
-                    build = True
-                else:
-                    build = False
-            if not build:
-                ev.wait()
-                continue
-            try:
-                shared, hide, fav = looks(cat, member)
-                mine = getattr(looks, "mine", None)
-                priv = getattr(looks, "private", None)
-                pby = {s: frozenset(ms) for s, ms in priv.rows.items()} if priv is not None else None
-                v = cat.view(member, hide, fav, shared, mine(member) if mine else None,
-                             sysadmin=getattr(looks, "sysadmin", None), private_by=pby)
-                with self.views_lock:
-                    if self.cat is cat and self.looks is looks:
-                        v = self.views.setdefault(member, v)
-                return v
-            finally:
-                with self.views_lock:
-                    self._views_building.pop(key, None)
-                ev.set()
+        def lookup():
+            v = self.views.get(member)
+            return v if v is not None and v.cat is self.cat else None
+
+        def build(cat, looks):
+            shared, hide, fav = looks(cat, member)
+            mine = getattr(looks, "mine", None)
+            priv = getattr(looks, "private", None)
+            pby = {s: frozenset(ms) for s, ms in priv.rows.items()} if priv is not None else None
+            return cat.view(member, hide, fav, shared, mine(member) if mine else None,
+                            sysadmin=getattr(looks, "sysadmin", None), private_by=pby)
+
+        return self._single_flight(member, self._views_building, lookup, build,
+                                   lambda _c, _l, v: self.views.setdefault(member, v))
 
     def shared_for(self, member: int | None):
         """What `member` may ever be shown, a bool per photo: every photo but those private to their sharers when
         they are not one (private.py). Asked of the looks (lenses.State.shared) without working a whole View out,
         for the pixel routes. Single-flight per (cat, looks, member) like visible_for."""
-        while True:
-            with self.views_lock:
-                if (v := self.views.get(member)) is not None and v.cat is self.cat:
-                    return v.shared
-                got = self.shares.get(member)
-                if got is not None and got[0] is self.cat and got[1] is self.looks:
-                    return got[2]
-                cat, looks = self.cat, self.looks
-                key = (id(cat), id(looks), member)
-                ev = self._shares_building.get(key)
-                if ev is None:
-                    ev = self._shares_building[key] = threading.Event()
-                    build = True
-                else:
-                    build = False
-            if not build:
-                ev.wait()
-                continue
-            try:
-                fn = getattr(looks, "shared", None)
-                shared = fn(cat, member) if fn else looks(cat, member)[0]
-                with self.views_lock:
-                    if self.cat is cat and self.looks is looks:
-                        self.shares[member] = (cat, looks, shared)
-                return shared
-            finally:
-                with self.views_lock:
-                    self._shares_building.pop(key, None)
-                ev.set()
+        def lookup():
+            if (v := self.views.get(member)) is not None and v.cat is self.cat:
+                return v.shared
+            got = self.shares.get(member)
+            return got[2] if got is not None and got[0] is self.cat and got[1] is self.looks else None
+
+        def build(cat, looks):
+            fn = getattr(looks, "shared", None)
+            return fn(cat, member) if fn else looks(cat, member)[0]
+
+        def store(cat, looks, shared):
+            self.shares[member] = (cat, looks, shared)
+            return shared
+
+        return self._single_flight(member, self._shares_building, lookup, build, store)
 
     def forget_views(self) -> None:
         with self.views_lock:

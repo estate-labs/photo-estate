@@ -112,7 +112,15 @@ final class ForegroundUploader: ObservableObject {
             let sha = try FileHash.sha256(file)
             if Gate.refused(sha, GateStore.read()) { return .kept(sha) }     // opted out, by this member: not sent
             let req = UploadRequest.make(asset: asset, resource: r, batch: batch, sha256: sha)
-            let (data, resp) = try await URLSession.shared.upload(for: req, fromFile: file)
+            return await sendFile(file, request: req, sha: sha, name: name)
+        } catch {
+            return .failed("\(name): \(error.localizedDescription)")
+        }
+    }
+
+    private func sendFile(_ file: URL, request: URLRequest, sha: String, name: String) async -> Outcome {
+        do {
+            let (data, resp) = try await URLSession.shared.upload(for: request, fromFile: file)
             switch UploadRequest.answer(resp as? HTTPURLResponse) {
             case .stored: return .sent
             case .exists: return .exists
@@ -206,18 +214,10 @@ final class ForegroundUploader: ObservableObject {
                 localIdentifier: item.itemIdentifier ?? sha
             )
             let req = UploadRequest.make(fields, batch: batch, sha256: sha)
-            let (data, resp) = try await URLSession.shared.upload(for: req, fromFile: picked.url)
-            switch UploadRequest.answer(resp as? HTTPURLResponse) {
-            case .stored:
-                if let id = item.itemIdentifier { GateStore.update { Gate.sent(id, &$0) } }
-                return .sent
-            case .exists:
-                if let id = item.itemIdentifier { GateStore.update { Gate.sent(id, &$0) } }
-                return .exists
-            case .refused(let why): return why == "opted_out" ? .kept(sha) : .exists
-            case .failed(let code):
-                return .failed("\(picked.url.lastPathComponent): server said \(code) \(String(decoding: data.prefix(120), as: UTF8.self))")
-            }
+            let result = await sendFile(picked.url, request: req, sha: sha, name: picked.url.lastPathComponent)
+            if case .sent = result, let id = item.itemIdentifier { GateStore.update { Gate.sent(id, &$0) } }
+            if case .exists = result, let id = item.itemIdentifier { GateStore.update { Gate.sent(id, &$0) } }
+            return result
         } catch {
             return .failed("Picked photo: \(error.localizedDescription)")
         }
