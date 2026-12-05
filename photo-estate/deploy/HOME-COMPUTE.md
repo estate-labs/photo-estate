@@ -21,10 +21,13 @@ which keeps running the real app until the last step below. This page is what wa
   - When `/Volumes/estate` is unplugged: computes the exact incremental delta against the last confirmed manifest
     (`comm -23`) and spools **only** the new files onto `johns-mac-mini`'s internal SSD (`~/estate-backup-inbox/`,
     guarded by `MIN_INBOX_FREE_GB=50`, capping spooled `catalog-backups/` to the latest 3 snapshots).
-  - The moment `/Volumes/estate` is plugged back into `johns-mac-mini`, LaunchAgent
-    [com.jflam.estate-backup-drain.plist](com.jflam.estate-backup-drain.plist) (`StartOnMount = true`) runs
-    [drain-estate-inbox.sh](drain-estate-inbox.sh) to automatically move spooled files onto the external drive and
-    refresh the manifest.
+  - When `/Volumes/estate` is plugged back into `johns-mac-mini`, two mechanisms auto-drain `~/estate-backup-inbox`
+    onto the external drive and refresh the manifest:
+    1. `photo-backup-drain.timer` on `home-compute` (every 5 minutes, only active while
+       `~/.local/state/estate-inbox-pending` exists) runs `backup-to-mini.sh --drain-only` over SSH.
+    2. LaunchAgent [com.jflam.estate-backup-drain.plist](com.jflam.estate-backup-drain.plist) (`StartOnMount = true`)
+       on `johns-mac-mini` invokes [drain-estate-inbox.sh](drain-estate-inbox.sh) directly on mount (instantaneous
+       once `/bin/bash` has macOS Removable Volumes / Full Disk Access permission).
 - **The service** is installed and enabled (`systemctl --user status photo-search`), and `tailscale serve`
   publishes it at `https://home-compute.<tailnet>.ts.net:8766`.
 - **The mini's app is stopped and disabled** (`launchctl disable gui/$(id -u)/com.jflam.photo-search`), so a

@@ -13,7 +13,7 @@
 #   - Atomic lockdir prevents overlapping runs (StartOnMount + SSH trigger).
 set -euo pipefail
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 DRIVE=${DRIVE:-/Volumes/estate}
 INBOX=${INBOX:-$HOME/estate-backup-inbox}
@@ -33,6 +33,11 @@ is_mounted() {
 }
 
 if ! is_mounted; then
+  exit 0
+fi
+
+if ! ls "$DRIVE/store" >/dev/null 2>&1; then
+  log "cannot read $DRIVE/store (macOS Removable Volumes permission required for LaunchAgent; home-compute SSH drain timer will handle it)"
   exit 0
 fi
 

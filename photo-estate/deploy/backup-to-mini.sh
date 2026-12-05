@@ -26,11 +26,16 @@ REMOTE_INBOX=${REMOTE_INBOX:-estate-backup-inbox}
 REMOTE_DRAIN=${REMOTE_DRAIN:-~/.local/bin/drain-estate-inbox.sh}
 REMOTE_RSYNC=${REMOTE_RSYNC:-/opt/homebrew/bin/rsync}
 LOCAL_MANIFEST=${LOCAL_MANIFEST:-$HOME/.local/state/estate-backup-manifest.txt}
+PENDING_FILE=${PENDING_FILE:-$HOME/.local/state/estate-inbox-pending}
 LOCK=${BACKUP_LOCK:-${TMPDIR:-/tmp}/photo-estate-backup-to-mini.lock}
 CHECK_MOUNT=${CHECK_MOUNT:-1}
 SKIP_DB_BACKUP=${SKIP_DB_BACKUP:-0}
 MIN_INBOX_FREE_GB=${MIN_INBOX_FREE_GB:-50}
 KEEP_INBOX_CATALOG_BACKUPS=${KEEP_INBOX_CATALOG_BACKUPS:-3}
+DRAIN_ONLY=0
+if [[ "${1:-}" == "--drain-only" ]]; then
+  DRAIN_ONLY=1
+fi
 AREAS=(store iphone catalog-backups)
 
 log() { printf '[%s] backup: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
@@ -58,7 +63,7 @@ TMP_WORK=$(mktemp -d "${TMPDIR:-/tmp}/photo-estate-backup-work.XXXXXX")
 trap 'rm -rf "$LOCK" "$TMP_WORK"' EXIT
 
 [[ -d "$SRC/store" ]] || { log "ERROR: source $SRC/store not found"; exit 1; }
-mkdir -p "$(dirname "$LOCAL_MANIFEST")"
+mkdir -p "$(dirname "$LOCAL_MANIFEST")" "$(dirname "$PENDING_FILE")"
 
 run_remote() {
   if [[ -n "$REMOTE" ]]; then
@@ -83,7 +88,7 @@ if [[ -n "$REMOTE" ]]; then
 fi
 
 # 1. Take a fresh online SQLite backup unless one already ran in the last 6 hours.
-if [[ "$SKIP_DB_BACKUP" != "1" && -f "$DB" ]]; then
+if [[ "$DRAIN_ONLY" != "1" && "$SKIP_DB_BACKUP" != "1" && -f "$DB" ]]; then
   mkdir -p "$SRC/catalog-backups"
   recent=$(find "$SRC/catalog-backups" -maxdepth 1 -type f -name 'estate*' -mmin -360 | head -n 1 || true)
   if [[ -z "$recent" ]]; then
@@ -102,7 +107,7 @@ fi
 
 # 2. Check whether the external backup drive is mounted on the remote.
 remote_status=$(run_remote "
-  export PATH='/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:\$PATH'
+  export PATH=\"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\$PATH\"
   if [[ '$CHECK_MOUNT' == '1' ]]; then
     mounted=0
     if mount | grep -Fq ' on $REMOTE_DRIVE ' && [[ -d '$REMOTE_DRIVE/store' ]]; then
@@ -130,6 +135,21 @@ mounted=$(sed -n 's/.*mounted=\([0-9]*\).*/\1/p' <<< "$remote_status")
 free_gb=$(sed -n 's/.*free_gb=\([0-9]*\).*/\1/p' <<< "$remote_status")
 remote_inbox_abs=$(sed -n 's/.*inbox=\(.*\)/\1/p' <<< "$remote_status")
 
+if [[ "$DRAIN_ONLY" == "1" ]]; then
+  if [[ "$mounted" != "1" ]]; then
+    log "drain-only: drive still not mounted at $REMOTE_DRIVE; waiting"
+    exit 0
+  fi
+  log "drain-only: drive mounted at $REMOTE_DRIVE — draining inbox"
+  run_remote "DRIVE='$REMOTE_DRIVE' INBOX='$remote_inbox_abs' CHECK_MOUNT='$CHECK_MOUNT' $REMOTE_DRAIN"
+  if run_remote "test -f '$remote_inbox_abs/.manifest'"; then
+    rsync -a ${RSYNC_EXTRA[@]+"${RSYNC_EXTRA[@]}"} "$(rsync_dest "$remote_inbox_abs/.manifest")" "$LOCAL_MANIFEST"
+  fi
+  rm -f "$PENDING_FILE"
+  log "drain-only: inbox drained to $REMOTE_DRIVE"
+  exit 0
+fi
+
 if [[ "$mounted" == "1" ]]; then
   log "drive mounted at $REMOTE_DRIVE — draining inbox and syncing directly"
   run_remote "DRIVE='$REMOTE_DRIVE' INBOX='$remote_inbox_abs' CHECK_MOUNT='$CHECK_MOUNT' $REMOTE_DRAIN"
@@ -140,6 +160,7 @@ if [[ "$mounted" == "1" ]]; then
   done
   run_remote "DRIVE='$REMOTE_DRIVE' INBOX='$remote_inbox_abs' CHECK_MOUNT='$CHECK_MOUNT' $REMOTE_DRAIN --manifest-only"
   rsync -a ${RSYNC_EXTRA[@]+"${RSYNC_EXTRA[@]}"} "$(rsync_dest "$remote_inbox_abs/.manifest")" "$LOCAL_MANIFEST"
+  rm -f "$PENDING_FILE"
   n=$(wc -l < "$LOCAL_MANIFEST" | tr -d ' ')
   log "direct backup complete ($n files confirmed on $REMOTE_DRIVE)"
   exit 0
@@ -207,4 +228,5 @@ run_remote "
   fi
 "
 
+date -u '+%Y-%m-%dT%H:%M:%SZ' > "$PENDING_FILE"
 log "SPOOLED $delta_count incremental file(s) to $remote_inbox_abs (will auto-drain when $REMOTE_DRIVE mounts)"
