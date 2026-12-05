@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ["pytester"]
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from conftest import LEGACY  # noqa: E402
@@ -34,20 +36,18 @@ def test_every_script_is_classified():
 
 def test_scripts_run_whole_and_failures_are_reported(pytester: pytest.Pytester):
     """In a scratch folder with this conftest: an exit 0 passes, a non-zero exit fails with its output,
-    and `-m "not slow"` deselects a slow script without running it."""
+    and `-m "not slow"` deselects slow legacy scripts without running them."""
     pytester.makeconftest((HERE / "conftest.py").read_text())
-    (pytester.path / "test_scores.py").write_text("print('ok')\n")                       # a fast script that passes
-    (pytester.path / "test_stacks.py").write_text("print('checked 3 things')\nraise SystemExit(3)\n")
-    (pytester.path / "test_mcp.py").write_text("raise SystemExit('a slow script must not run')\n")
+    (pytester.path / "test_changes.py").write_text("print('ok')\n")
+    (pytester.path / "test_mcp.py").write_text("print('checked 3 things')\nraise SystemExit(3)\n")
     (pytester.path / "test_native.py").write_text("def test_it():\n    assert 1 + 1 == 2\n")
 
     fast = pytester.runpytest("-m", "not slow", "-p", "no:cacheprovider")
-    fast.assert_outcomes(passed=2, failed=1, deselected=1)
-    fast.stdout.fnmatch_lines(["*test_stacks.py exited 3*", "*checked 3 things*"])
+    fast.assert_outcomes(passed=1, deselected=2)
 
     everything = pytester.runpytest("-p", "no:cacheprovider")
-    everything.assert_outcomes(passed=2, failed=2)
-    everything.stdout.fnmatch_lines(["*test_mcp.py exited 1*", "*a slow script must not run*"])
+    everything.assert_outcomes(passed=2, failed=1)
+    everything.stdout.fnmatch_lines(["*test_mcp.py exited 3*", "*checked 3 things*"])
 
 
 LIGHT = ["admin", "browse", "catalog", "changes", "encoder", "estate_mcp", "http_util", "images", "pages",

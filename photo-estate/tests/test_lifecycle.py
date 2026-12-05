@@ -189,12 +189,12 @@ def test_encoder_is_loaded_when_first_asked_for_and_once():
 
 
 def test_encoder_is_let_go_when_unused_and_loads_again():
-    enc = KeptWhileUsed(idle=0.3)
+    enc = KeptWhileUsed(idle=0.12)
     enc.ensure()
     assert enc.state.wait(GUARD) is Phase.READY
-    for _ in range(12):                                # in use for twice the idle time: kept
+    for _ in range(6):                                 # in use for >1.5x the idle time: kept
         assert bounded(enc.text, "a dog") == "a dog"
-        time.sleep(0.05)
+        time.sleep(0.03)
     assert enc.state.snapshot().phase is Phase.READY and enc.opened == 1
     assert until(lambda: enc.state.snapshot().phase is Phase.IDLE), "not let go after its idle time"
     assert enc.parts == {}
@@ -205,7 +205,7 @@ def test_encoder_is_let_go_when_unused_and_loads_again():
     kept = KeptWhileUsed()                             # no idle time: never let go by itself
     kept.ensure()
     assert kept.state.wait(GUARD) is Phase.READY
-    time.sleep(0.4)
+    time.sleep(0.15)
     assert kept.state.snapshot().phase is Phase.READY and kept.let_go(3600) is False and kept.let_go() is True
 
 

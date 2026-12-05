@@ -5,14 +5,17 @@
 # ///
 """End-to-end test: build a synthetic Google Takeout with the real-world quirks, ingest it in two
 rolling batches, link sidecars, check de-dupe, tag through a mock OpenAI-compatible VLM, search."""
-import base64, importlib.util, io, json, os, random, shutil, sqlite3, subprocess, sys, tempfile, threading, zipfile
+import base64, contextlib, importlib.util, io, json, os, random, shutil, sqlite3, subprocess, sys, tempfile, threading, zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
+import pytest  # noqa: F401
 from PIL import Image, ImageDraw, ImageEnhance
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import estate  # noqa: E402
 ESTATE = HERE.parent / "estate.py"
 PLACES = HERE.parent / "places.py"
 GP = "Takeout/Google Photos"
@@ -132,7 +135,23 @@ class MockVLM(BaseHTTPRequestHandler):
 def run(*args, script=ESTATE):
     use_python = (script == ESTATE and not os.environ.get("PHOTO_ESTATE_LEGACY_UV")
                   and importlib.util.find_spec("pillow_heif") is not None)
-    cmd = [sys.executable, str(script), *args] if use_python else ["uv", "run", "--quiet", "--script", str(script), *args]
+    if use_python:
+        buf = io.StringIO()
+        old_argv = sys.argv
+        sys.argv = [str(script), *map(str, args)]
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                try:
+                    estate.main()
+                    rc = 0
+                except SystemExit as e:
+                    rc = int(e.code) if isinstance(e.code, int) else (1 if e.code else 0)
+        finally:
+            sys.argv = old_argv
+        out = buf.getvalue()
+        assert rc == 0, out
+        return out
+    cmd = ["uv", "run", "--quiet", "--script", str(script), *args]
     r = subprocess.run(cmd, capture_output=True, text=True)
     print(f"$ estate.py {' '.join(args[2:]) if args[0] == '--db' else ' '.join(args)}\n{r.stdout}{r.stderr}")
     assert r.returncode == 0, r.returncode
@@ -300,6 +319,10 @@ def main():
         run(*D, "run", script=PLACES)                          # idempotent
         assert q("SELECT count(*) FROM places")[0] == q("SELECT count(*) FROM assets WHERE taken_at IS NOT NULL")[0]
     print("ALL CHECKS PASSED")
+
+
+def test_poc():
+    main()
 
 
 if __name__ == "__main__":

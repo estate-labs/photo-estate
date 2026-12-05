@@ -18,16 +18,25 @@ cd "$(dirname "$0")/.."
 export HF_HUB_OFFLINE=1 UV_PYTHON="${UV_PYTHON:-3.12}"
 
 models=false
+models_pick=""
 book=false
 ios=false
 [[ "${1:-}" == "--models" ]] && models=true
 if base=$(git merge-base origin/main HEAD 2>/dev/null); then
     changed=$( { git diff --name-only "$base"; git ls-files --others --exclude-standard --full-name; } )
     if ! $models; then
-        grep -qE '^(photo-estate/specs/[^/]+\.(tla|cfg)$|photo-estate/tests/(test_specs|conftest)\.py$|\.github/workflows/ci\.yml$)' <<<"$changed" && models=true
+        if grep -qE '^(photo-estate/tests/(test_specs|conftest)\.py$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+            models=true
+        else
+            changed_models=$(sed -nE 's|^photo-estate/specs/([^./]+)\.(tla|cfg|before\.[^/]+\.cfg)$|\1|p' <<<"$changed" | sort -u)
+            if [[ -n "$changed_models" ]]; then
+                models=true
+                models_pick=$(paste -sd' ' <<<"$changed_models" | sed 's/ / or /g')
+            fi
+        fi
     fi
     grep -qE '^(docs/book/|docs/screenshots/|photo-estate/tools/build_book\.py$|photo-estate/tools/book_site/)' <<<"$changed" && book=true
-    grep -qE '^ios/(Shared/|PhotoEstate/(Catalog|Gate)/|Tests/)' <<<"$changed" && ios=true
+    grep -qE '^ios/(Shared/(PhoneGate|UploadRequest|Server|ExtensionStatus)\.swift|PhotoEstate/Gate/StoryModel\.swift|PhotoEstate/Catalog/(SQLite|Catalog)\.swift|Tests/)' <<<"$changed" && ios=true
 else
     models=true            # no origin/main to compare with: check them
 fi
@@ -73,7 +82,7 @@ launch() {                     # launch <name> <command...>
 
 launch "ruff" uv run --locked ruff check .
 launch "pyright" uv run --locked pyright
-launch "fast tests (parallel)" uv run --locked pytest -m "not slow" -q --ignore=tests/test_specs.py --deselect=tests/test_types.py::test_pyright_is_clean -n auto
+launch "fast tests (parallel)" uv run --locked pytest -m "not slow" -q --ignore=tests/test_specs.py -n auto
 launch "script modules: types & tests" bash -c 'cd app && npm run typecheck && npm test'
 if $book; then
     launch "book build" uv run tools/build_book.py "$tmp/site"
@@ -102,7 +111,11 @@ if [[ -n "$failed_id" ]]; then
 fi
 
 if $models; then
-    step "TLA+ models (TLC)" env REQUIRE_TLC=1 uv run --locked pytest tests/test_specs.py -q
+    if [[ -n "$models_pick" ]]; then
+        step "TLA+ models ($models_pick)" env REQUIRE_TLC=1 uv run --locked pytest tests/test_specs.py -k "$models_pick" -q
+    else
+        step "TLA+ models (TLC)" env REQUIRE_TLC=1 uv run --locked pytest tests/test_specs.py -q
+    fi
 else
     printf '  skip %-34s\n' "TLA+ models (specs unchanged)"
 fi

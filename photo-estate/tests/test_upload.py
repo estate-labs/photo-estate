@@ -9,6 +9,7 @@ second run (and the same photo under another name) adds nothing."""
 import hashlib, io, os, random, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 
+import pytest  # noqa: F401
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
@@ -143,12 +144,12 @@ def main():
         count = td / "runs"
         fake.write_text(f"#!/usr/bin/env bash\necho x >> {count}; sleep 0.25\necho '== 1 new assets and sidecars: link'\n"
                         + new_assets(1))
-        auto = IngestJob(fake, td, db, store, inbox, quiet=0.25, max_wait=5)
+        auto = IngestJob(fake, td, db, store, inbox, quiet=0.35, max_wait=5)
         told = []
         auto.on_added = lambda: told.append(1)
         for _ in range(4):
             auto.poke()
-            time.sleep(0.06)
+            time.sleep(0.05)
         assert not count.exists(), "still inside the quiet period"
         wait_until(count.exists)             # quiet ended: the run is going
         auto.poke()                          # an upload during the run
@@ -189,6 +190,10 @@ def main():
         faces_gate.touch()
         wait_until(lambda: events == [("catalog", True), ("faces", False)])
     print("ALL CHECKS PASSED")
+
+
+def test_upload():
+    main()
 
 
 if __name__ == "__main__":

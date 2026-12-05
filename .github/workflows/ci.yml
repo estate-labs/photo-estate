@@ -64,6 +64,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PULL: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
           import json, os, re, subprocess
@@ -77,6 +79,8 @@ jobs:
           event = os.environ["EVENT"]
           repo = os.environ["GITHUB_REPOSITORY"]
           pull = os.environ.get("PULL", "")
+          before = os.environ.get("BEFORE", "")
+          sha = os.environ.get("SHA", "")
 
           files = None
           if event == "pull_request" and pull:
@@ -86,9 +90,16 @@ jobs:
               )
               if r.returncode == 0:
                   files = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+          elif event == "push" and before and sha and before != "0" * 40:
+              r = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/compare/{before}...{sha}", "--jq", ".files[].filename"],
+                  capture_output=True, text=True,
+              )
+              if r.returncode == 0:
+                  files = [line.strip() for line in r.stdout.splitlines() if line.strip()]
 
           if files is None:
-              # Push to main, or file list unavailable: run every check as the backstop.
+              # File list unavailable (e.g. force-push): run every check as the safe backstop.
               out = {
                   "python": "true",
                   "web": "true",
@@ -99,10 +110,15 @@ jobs:
               }
           else:
               any_match = lambda pat: any(re.search(pat, f) for f in files)
-              python_run = any_match(r"^(photo-estate/|ios/(Shared/|PhotoEstate/(Catalog|Gate)/)|\.github/workflows/ci\.yml$)")
+              python_run = any_match(
+                  r"^(photo-estate/|ios/(Shared/|PhotoEstate/(Gate/|ForegroundUploader\.swift|Catalog/(Catalog|SyncEngine|API|Screenshots)\.swift)|UploadExtension/UploadExtension\.swift)|\.github/workflows/ci\.yml$)"
+              )
               web_run = any_match(r"^(photo-estate/app/|photo-estate/[^/]+\.html$|\.github/workflows/ci\.yml$)")
               book_run = any_match(r"^(docs/book/|docs/screenshots/|photo-estate/tools/build_book\.py$|photo-estate/tools/book_site/|\.github/workflows/(ci|book)\.yml$)")
-              ios_run = any_match(r"^(ios/(Shared/|PhotoEstate/(Catalog|Gate)/|Tests/)|\.github/workflows/ci\.yml$)")
+              # Only trigger macos-latest when files actually compiled by ios/Tests/run.sh or run-replica.sh change.
+              ios_run = any_match(
+                  r"^(ios/(Shared/(PhoneGate|UploadRequest|Server|ExtensionStatus)\.swift|PhotoEstate/Gate/StoryModel\.swift|PhotoEstate/Catalog/(SQLite|Catalog)\.swift|Tests/)|\.github/workflows/ci\.yml$)"
+              )
 
               # TLC reads only specs/*.tla and specs/*.cfg; harness changes re-run every model.
               if any_match(r"^(photo-estate/tests/(test_specs|conftest)\.py$|\.github/workflows/ci\.yml$)"):
@@ -152,18 +168,20 @@ jobs:
           version: "0.13.5"
           enable-cache: true
           cache-dependency-glob: photo-estate/uv.lock
-      - name: Install exiftool & dev env, check lockfile, lint (ruff), type check (pyright)
+      - name: Install exiftool & dev env, lint (ruff), type check (pyright), and fast tests in parallel
         run: |
-          # Install exiftool (used by test_poc and test_events) concurrently with uv/ruff/pyright.
+          # Install exiftool (used by test_poc and test_events) concurrently with uv sync, ruff and pyright.
           (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl) >"$RUNNER_TEMP/exiftool.log" 2>&1 &
           apt_pid=$!
           uv lock --check
           uv sync --locked --group dev
           uv run --locked ruff check .
-          uv run --locked pyright
+          uv run --locked pyright >"$RUNNER_TEMP/pyright.log" 2>&1 &
+          pyright_pid=$!
           wait "$apt_pid" || { cat "$RUNNER_TEMP/exiftool.log"; exit 1; }
-      - name: Fast tests (parallel; models are in `models`, pyright already ran above)
-        run: uv run --locked pytest -m "not slow" --ignore=tests/test_specs.py --deselect=tests/test_types.py::test_pyright_is_clean -n auto --durations=10
+          uv run --locked pytest -m "not slow" --ignore=tests/test_specs.py -n auto --durations=10
+          wait "$pyright_pid" || { cat "$RUNNER_TEMP/pyright.log"; exit 1; }
+          cat "$RUNNER_TEMP/pyright.log"
 
   web:
     needs: changes
@@ -240,8 +258,6 @@ jobs:
         with:
           path: ~/.local/share/tlaplus
           key: tla2tools-v1.7.4-936a2620
-      - name: Install the dev environment (dev group, from uv.lock)
-        run: uv sync --locked --group dev
       - name: TLC, the TLA+ model checker (Java is on the runner)
         run: |
           mkdir -p ~/.local/share/tlaplus
@@ -252,7 +268,7 @@ jobs:
       - name: Check the models
         env:
           PICK: ${{ matrix.pick }}
-        run: uv run --locked pytest tests/test_specs.py -k "$PICK" --durations=5
+        run: uv run --no-project --with pytest pytest tests/test_specs.py -k "$PICK" --durations=5
 
   ci:
     needs: [changes, tests, web, book, ios, models]

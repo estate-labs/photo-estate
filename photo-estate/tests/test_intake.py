@@ -13,10 +13,12 @@ The models (embed, faces) and exiftool are left out: they are covered elsewhere 
 import importlib.util, json, os, sqlite3, sys, tempfile, time, zipfile
 from pathlib import Path
 
+import pytest  # noqa: F401
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 os.environ["PHOTO_ESTATE_PRACTICE_FAST"] = "1"
-os.environ["PHOTO_ESTATE_CONFIG"] = str(Path(tempfile.mkdtemp()) / "library.json")
+import intake.api as intake_api  # noqa: E402
 from intake.api import IntakeAPI, Library  # noqa: E402
 from intake.engine import CatalogLock, Engine  # noqa: E402
 
@@ -62,6 +64,18 @@ def make(root, **kw):
 
 def main():
     with tempfile.TemporaryDirectory() as td:
+        old_cfg = intake_api.CONFIG
+        cfg = Path(td) / "library.json"
+        intake_api.CONFIG = cfg
+        os.environ["PHOTO_ESTATE_CONFIG"] = str(cfg)
+        try:
+            _run_main(td)
+        finally:
+            intake_api.CONFIG = old_cfg
+
+
+def _run_main(td: str):
+    if True:
         root = Path(td) / "lib"
         ready = []
         e = make(root, on_ready=ready.append)
@@ -77,6 +91,8 @@ def main():
         assert ready == [j1], ready
         assert all(s["state"] == "done" for s in v["stages"]), v["stages"]
         print("ok  takeout: 48 photos, dated and placed, ready once")
+        # places.py was exercised end-to-end on j1; skip it on subsequent jobs so we don't spawn 4 extra uv scripts
+        e.skip = SKIP | {"places"}
 
         # 2. Password, then code. A wrong one of each is asked again; the password is never kept.
         j2 = e.create("practice_icloud", {})
@@ -139,34 +155,39 @@ def main():
         print("ok  cancel and retry")
 
         # 6. A failure keeps its stage; a stop mid-pipeline resumes from that stage after a restart.
-        jf = e.create("folder", {"path": str(root / "store")})   # the store itself: it has photos
+        e.stop()                                                 # stop old worker before simulating crash & restart
+        jf = e.jobs.new("folder", {"path": str(root / "store")})
         crash = "UPDATE jobs SET state='running' WHERE id=?"    # as a crash would leave it (not a move the engine makes)
         e.jobs.set(jf, stage="link", paths=[str(root / "store")])
         e.jobs.q(crash, (jf,))
         e.cancel(jf)                                             # not current: just marked
         e.jobs.q(crash, (jf,))
         e2 = make(root)                                          # a second engine on the same library = a restart
-        v = wait(e2, jf)
-        assert v["state"] == "done", v
-        assert not any("ingest" in ev["text"] and "entries" in ev["text"] for ev in v["events"]), "ingest ran again"
-        assert any("resuming after a restart" in ev["text"] for ev in v["events"])
-        print("ok  a job stopped in `link` resumes there after a restart")
+        e2.skip = SKIP | {"places"}
+        try:
+            v = wait(e2, jf)
+            assert v["state"] == "done", v
+            assert not any("ingest" in ev["text"] and "entries" in ev["text"] for ev in v["events"]), "ingest ran again"
+            assert any("resuming after a restart" in ev["text"] for ev in v["events"])
+            print("ok  a job stopped in `link` resumes there after a restart")
 
-        # 7. The phone's ingest holds the lock (a directory with no owner): the job waits for it.
-        lock = root / "lock"
-        lock.mkdir()
-        z = Path(td) / "more"
-        z.mkdir()
-        with zipfile.ZipFile(z / "x.zip", "w") as zf:
-            zf.write(next((root / "store").rglob("*.jpg")), "a/copy.jpg")
-        j5 = e2.create("folder", {"path": str(z)})
-        t = time.time()
-        while "Waiting for the phone" not in (e2.jobs.get(j5)["detail"] or ""):
-            assert time.time() - t < 60, e2.jobs.get(j5)
-            time.sleep(0.1)
-        lock.rmdir()
-        assert wait(e2, j5)["state"] == "done"
-        print("ok  waits for ingest-iphone.sh's lock")
+            # 7. The phone's ingest holds the lock (a directory with no owner): the job waits for it.
+            lock = root / "lock"
+            lock.mkdir()
+            z = Path(td) / "more"
+            z.mkdir()
+            with zipfile.ZipFile(z / "x.zip", "w") as zf:
+                zf.write(next((root / "store").rglob("*.jpg")), "a/copy.jpg")
+            j5 = e2.create("folder", {"path": str(z)})
+            t = time.time()
+            while "Waiting for the phone" not in (e2.jobs.get(j5)["detail"] or ""):
+                assert time.time() - t < 60, e2.jobs.get(j5)
+                time.sleep(0.1)
+            lock.rmdir()
+            assert wait(e2, j5)["state"] == "done"
+            print("ok  waits for ingest-iphone.sh's lock")
+        finally:
+            e2.stop()
 
         # 8. The folder source's preview.
         from intake.base import SOURCES
@@ -234,6 +255,10 @@ def main():
         assert code == 200 and ctype.startswith("text/html")
         print("ok  API")
     print("ALL CHECKS PASSED")
+
+
+def test_intake():
+    main()
 
 
 if __name__ == "__main__":

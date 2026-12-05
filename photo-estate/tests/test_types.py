@@ -13,7 +13,6 @@ import json
 import re
 import shutil
 import sqlite3
-import subprocess
 import sys
 import typing
 from pathlib import Path
@@ -175,15 +174,3 @@ def test_modules_keep_their_tuples():
     moves = upload.IngestJob.MOVES
     assert set(moves) == set(states.IngestState) and all(set(v) <= set(states.IngestState) for v in moves.values())
     assert moves["idle"] == ("quiet", "running")    # str keys still find their enum members
-
-
-def test_pyright_is_clean():
-    if not shutil.which("pyright", path=str(Path(sys.executable).parent)):
-        pytest.skip("pyright is not in this environment (uv sync installs the dev group)")
-    r = subprocess.run([str(Path(sys.executable).parent / "pyright"), "--outputjson"], cwd=ROOT,
-                       capture_output=True, text=True, timeout=600)
-    out = json.loads(r.stdout)
-    bad = [f"{d['file']}:{d['range']['start']['line'] + 1}: {d['message']}" for d in out["generalDiagnostics"]
-           if d["severity"] == "error"]
-    assert not bad and r.returncode == 0, "\n".join(bad[:20])
-    assert out["summary"]["filesAnalyzed"] >= 30

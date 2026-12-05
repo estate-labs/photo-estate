@@ -237,6 +237,7 @@ class Engine:
         self.current: int | None = None
         self.stage_started: dict[int, float] = {}   # job id -> when its current stage began (the page shows it)
         self.thread: threading.Thread | None = None
+        self._stopping = False
 
     # -- what the API calls
 
@@ -328,22 +329,31 @@ class Engine:
     # -- running
 
     def start(self) -> None:
+        self._stopping = False
         for j in self.jobs.all():        # stopped mid-job last time (a restart): carry on where it was
             if self.jobs.move(j["id"], JobState.QUEUED, CLAIMED, prompt=None):
                 self.jobs.event(j["id"], "resuming after a restart")
         self.thread = threading.Thread(target=self._loop, daemon=True, name="intake")
         self.thread.start()
 
+    def stop(self, timeout: float = 5.0) -> None:
+        """Stop the worker loop cleanly (used by tests simulating a restart on the same intake.db)."""
+        self._stopping = True
+        self.poke()
+        if self.thread and self.thread.is_alive():
+            self.thread.join(timeout=timeout)
+
     def poke(self) -> None:
         with self.wake:
             self.wake.notify_all()
 
     def _loop(self) -> None:
-        while True:
+        while not self._stopping:
             nxt = self.jobs.q("SELECT id FROM jobs WHERE state='queued' ORDER BY id LIMIT 1")
             if not nxt:
                 with self.wake:
-                    self.wake.wait(5)
+                    if not self._stopping:
+                        self.wake.wait(5)
                 continue
             self._run(nxt[0][0])
 
