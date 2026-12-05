@@ -2,9 +2,14 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync required")
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKUP = ROOT / "deploy" / "backup-to-mini.sh"
