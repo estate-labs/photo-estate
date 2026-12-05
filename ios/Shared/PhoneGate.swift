@@ -50,6 +50,7 @@ struct GateState: Codable, Equatable {
     var member: Int?                        // members.id, from /api/me
     var name: String?
     var policy: UploadPolicy?               // nil: not known yet (no job is made)
+    var pendingPolicy: UploadPolicy?        // chosen offline on this iPhone; POST to /api/me before accepting server's policy
     var joined: Date?
     var candidates: [String] = []
     var batches: [UploadBatch] = []
@@ -72,6 +73,7 @@ struct GateState: Codable, Equatable {
         member = try c.decodeIfPresent(Int.self, forKey: .member)
         name = try c.decodeIfPresent(String.self, forKey: .name)
         policy = try? c.decodeIfPresent(UploadPolicy.self, forKey: .policy)
+        pendingPolicy = try? c.decodeIfPresent(UploadPolicy.self, forKey: .pendingPolicy)
         joined = try c.decodeIfPresent(Date.self, forKey: .joined)
         candidates = try c.decodeIfPresent([String].self, forKey: .candidates) ?? []
         batches = try c.decodeIfPresent([UploadBatch].self, forKey: .batches) ?? []
@@ -270,8 +272,21 @@ enum Gate {
         s.approved.removeAll { $0 == asset }
     }
 
+    /// Lift a single file hash (used when explicitly picking a photo via PhotosPicker without PhotoKit auth).
+    static func liftHash(_ sha: String, _ s: inout GateState) {
+        let h = sha.lowercased()
+        s.unsentAdd.removeAll { $0 == h }
+        if !s.unsentLift.contains(h) { s.unsentLift.append(h) }
+        s.serverTombstones.remove(h)
+        for (id, hs) in s.optedOut where hs.contains(h) {
+            let rem = hs.filter { $0 != h }
+            if rem.isEmpty { s.optedOut.removeValue(forKey: id) } else { s.optedOut[id] = rem }
+        }
+    }
+
     static func sent(_ asset: String, _ s: inout GateState) {
         s.approved.removeAll { $0 == asset }
+        s.lifting.removeValue(forKey: asset)
         if s.policy?.gated ?? true { s.shared.insert(asset) }
     }
 

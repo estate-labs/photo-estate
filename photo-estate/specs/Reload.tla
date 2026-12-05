@@ -18,8 +18,8 @@
        reload_catalog clears when its catalog is in (the /stats page's "restart needed");
      - `settling`, under settling_lock, which on_hidden_change counts up before it starts the thread that runs
        hidden_changed, and hidden_changed counts down when it is done: Changes' `busy`, with reload_state.
-   The views (Live.views, Live.shares) are let go in every swap and worked out again from cat and looks, so they are
-   what those are and are not variables here.
+   The views (Live.views, Live.shares, built single-flight by Live.visible_for and Live.shared_for) are let go in every
+   swap and worked out again from cat and looks, so they are what those are and are not variables here.
 
    The catalog is a few versions: X, Ben's phone upload, which the ingest script adds with its `new` row in one
    transaction (private.record_sharer) and `private.py check` then holds or lets go, both in a process of their own

@@ -117,6 +117,17 @@ final class GateModel: ObservableObject {
     }
 
     private func readMe() async {
+        // Flush any upload policy chosen while offline before reading /api/me so stale server policy
+        // (e.g. `everything`) can never overwrite a local switch to `manual`.
+        if let pending = GateStore.read().pendingPolicy {
+            if let j = try? await API.post("api/me", ["upload_policy": pending.rawValue]),
+               let raw = j["upload_policy"] as? String,
+               let applied = UploadPolicy(rawValue: raw) {
+                GateStore.update { $0.pendingPolicy = nil; $0.policy = applied }
+            } else {
+                return
+            }
+        }
         do {
             let j = try await API.get("api/me")
             let policy = UploadPolicy(rawValue: j["upload_policy"] as? String ?? "") ?? .review
@@ -125,7 +136,11 @@ final class GateModel: ObservableObject {
             let m = Me(id: (j["id"] as? NSNumber)?.intValue, name: j["name"] as? String ?? "?", role: role,
                        policy: policy, joined: (j["joined_at"] as? String).flatMap(Self.iso), defaultScope: defScope)
             me = m
-            GateStore.update { Gate.me(member: m.id, name: m.name, policy: m.policy, joined: m.joined, &$0) }
+            GateStore.update {
+                if $0.pendingPolicy == nil {
+                    Gate.me(member: m.id, name: m.name, policy: m.policy, joined: m.joined, &$0)
+                }
+            }
         } catch let e as APIError where e.code == 404 {
             // A server from before members: everything is shared, as it always was.
             GateStore.update { Gate.me(member: nil, name: "", policy: .everything, joined: nil, &$0) }
@@ -170,15 +185,23 @@ final class GateModel: ObservableObject {
 
     func setUploadPolicy(_ policy: UploadPolicy) async {
         if var m = me { m.policy = policy; me = m }
+        // Persist locally first with pendingPolicy so an offline switch to `manual` cannot revert on next refresh.
+        if let m = me {
+            GateStore.update {
+                $0.pendingPolicy = policy
+                Gate.me(member: m.id, name: m.name, policy: policy, joined: m.joined, &$0)
+            }
+        }
         if let j = try? await API.post("api/me", ["upload_policy": policy.rawValue]),
            let raw = j["upload_policy"] as? String,
            let applied = UploadPolicy(rawValue: raw),
            var m = me {
             m.policy = applied
             me = m
-            GateStore.update { Gate.me(member: m.id, name: m.name, policy: applied, joined: m.joined, &$0) }
-        } else if let m = me {
-            GateStore.update { Gate.me(member: m.id, name: m.name, policy: policy, joined: m.joined, &$0) }
+            GateStore.update {
+                $0.pendingPolicy = nil
+                Gate.me(member: m.id, name: m.name, policy: applied, joined: m.joined, &$0)
+            }
         }
         reload()
         LocalPhotos.shared.refresh()
@@ -275,7 +298,7 @@ final class GateModel: ObservableObject {
 
     /// POST /api/tombstones with what the server has not heard yet (kept for next time if it cannot be reached), and,
     /// for refresh (`read`), GET /api/tombstones after it. One at a time (ServerTurns): a call while one runs is left to it.
-    private func tellServer(read: Bool = false) async {
+    func tellServer(read: Bool = false) async {
         guard turns.begin(read: read) else { return }
         repeat {
             let wantsRead = turns.round()

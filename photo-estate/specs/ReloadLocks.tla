@@ -13,8 +13,9 @@
      gate (read side)   every request but UNGATED, the downloads, favourites, the lens and private writes; feed_update
                         and listen_env's find and refused take it as a request does; Admin.stats_job for its numbers
      gate (swap)        Live.install (reload_catalog), Live.relook (PhotoApp.relook), Live.update (set_favorites)
-     views_lock         inside the gate or a swap (Live.visible_for, shared_for, install, relook, forget_views); it is
-                        let go before a View is worked out, and nothing is waited for while it is held
+     views_lock         inside the gate or a swap (Live.visible_for, Live.shared_for, install, relook, forget_views);
+                        it is let go before a View is worked out (concurrent callers wait on a single-flight Event
+                        whose builder takes no other lock and always signals in finally)
      fav_write          set_favorites (then SQLite's write lock, let go; then the swap), relook (then the swap), and,
                         since the fix in Reload.tla, reload_catalog's install (then the swap)
      reload_lock, settling_lock, Browse.lru_lock, IngestJob.lock, the Lifecycle's lock: held only to read or set a
