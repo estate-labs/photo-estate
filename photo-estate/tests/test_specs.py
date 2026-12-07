@@ -72,12 +72,56 @@ _threads: list[threading.Thread] = []
 _tmp: Path | None = None
 
 
+def _jar() -> Path:
+    return Path(os.environ.get("TLA2TOOLS") or Path.home() / ".local/share/tlaplus/tla2tools.jar")
+
+
+def _missing_tlc() -> None:
+    why = "TLC needs Java and tla2tools.jar (see this file's docstring)"
+    if os.environ.get("REQUIRE_TLC"):
+        pytest.fail(f"REQUIRE_TLC is set, and {why}", pytrace=False)
+    pytest.skip(why)
+
+
+def _run_tlc(java: str, jar: Path, cfg: Path, w: int, base: Path) -> subprocess.CompletedProcess:
+    # Its own temporary folder: TLC unpacks Naturals.tla and the other standard modules there, and two
+    # runs starting at once in one folder read each other's half-written copies ("Fatal errors while parsing").
+    module, tmp = cfg.name.split(".")[0] + ".tla", base / cfg.name / "tmp"
+    tmp.mkdir(parents=True)
+    cmd = [java, f"-Djava.io.tmpdir={tmp}", "-cp", str(jar), "tlc2.TLC", "-workers", str(w),
+           "-metadir", str(base / cfg.name / "states"), "-config", cfg.name, module]
+    # Serialize Popen across worker threads (and retry once on transient Linux EFAULT from concurrent posix_spawn).
+    proc = None
+    for attempt in range(2):
+        try:
+            with _procs_lock:
+                proc = subprocess.Popen(cmd, cwd=SPECS, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                _procs.append(proc)
+            break
+        except OSError as exc:
+            if exc.errno != 14 or attempt == 1:
+                raise
+    assert proc is not None
+    try:
+        out, err = proc.communicate(timeout=900)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        raise
+    finally:
+        with _procs_lock:
+            if proc in _procs:
+                _procs.remove(proc)
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def start(items) -> None:
     """Start TLC on every config these collected tests ask for. Nothing is started twice, and nothing without
     Java or the jar. conftest.py calls it when a run's tests are collected; `tlc` calls it too, for a run
     that did not come through that hook."""
     global _started, _tmp
-    jar = Path(os.environ.get("TLA2TOOLS") or Path.home() / ".local/share/tlaplus/tla2tools.jar")
+    jar = _jar()
     here = Path(__file__).resolve()
     asked = {item.callspec.params["cfg"] for item in items
              if item.path == here and "cfg" in getattr(getattr(item, "callspec", None), "params", {})}
@@ -116,30 +160,7 @@ def start(items) -> None:
             if _stop.is_set():
                 fut.cancel()
                 return
-            # Its own temporary folder: TLC unpacks Naturals.tla and the other standard modules there, and two
-            # runs starting at once in one folder read each other's half-written copies ("Fatal errors while parsing").
-            module, tmp = cfg.name.split(".")[0] + ".tla", base / cfg.name / "tmp"
-            tmp.mkdir(parents=True)
-            cmd = [java, f"-Djava.io.tmpdir={tmp}", "-cp", str(jar), "tlc2.TLC", "-workers", str(w),
-                   "-metadir", str(base / cfg.name / "states"), "-config", cfg.name, module]
-            # Serialize Popen across worker threads (and retry once on transient Linux EFAULT from concurrent posix_spawn).
-            proc = None
-            for attempt in range(2):
-                try:
-                    with _procs_lock:
-                        proc = subprocess.Popen(cmd, cwd=SPECS, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                        _procs.append(proc)
-                    break
-                except OSError as exc:
-                    if exc.errno != 14 or attempt == 1:
-                        raise
-            assert proc is not None
-            try:
-                out, err = proc.communicate(timeout=900)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                raise
-            fut.set_result(subprocess.CompletedProcess(cmd, proc.returncode, out, err))
+            fut.set_result(_run_tlc(java, jar, cfg, w, base))
         except BaseException as exc:
             if not fut.done():
                 fut.set_exception(exc)
@@ -189,12 +210,24 @@ def stop() -> None:
 
 @pytest.fixture(scope="module")
 def tlc(request):
+    if workerinput := getattr(request.config, "workerinput", None):
+        # Under pytest-xdist each worker runs only the configs xdist assigns to it, budgeted to its share of cores.
+        jar = _jar()
+        if not jar.exists() or (java := _java()) is None:
+            _missing_tlc()
+        workers = max(1, int(workerinput.get("workercount", 1)))
+        heavy_w = min(4, max(1, (os.cpu_count() or 2) // workers))
+
+        def run_one(cfg: Path) -> subprocess.CompletedProcess:
+            with tempfile.TemporaryDirectory(prefix="tlc-") as d:
+                return _run_tlc(java, jar, cfg, heavy_w if cfg.name in HEAVY else 1, Path(d))
+
+        yield run_one
+        stop()
+        return
     start(request.session.items)
     if not _started:
-        why = "TLC needs Java and tla2tools.jar (see this file's docstring)"
-        if os.environ.get("REQUIRE_TLC"):
-            pytest.fail(f"REQUIRE_TLC is set, and {why}", pytrace=False)
-        pytest.skip(why)
+        _missing_tlc()
     yield lambda cfg: _runs[cfg].result()
     stop()
 
