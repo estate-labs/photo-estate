@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.jflam.photoestate.thumbs</string>
+	</array>
 	<key>BackgroundUploadURLBase</key>
 	<string>$(SERVER_BASE)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -31,6 +35,10 @@
 	<string>Photo Estate records you only when you tap Record, to keep a story you tell about your photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Photo Estate uploads the photos and videos you take to your own server.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
