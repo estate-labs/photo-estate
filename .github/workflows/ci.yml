@@ -180,6 +180,7 @@ jobs:
       - name: Install exiftool & dev env, lint (ruff), type check (pyright), and fast tests in parallel
         env:
           PYTEST_WORKERS: ${{ needs.changes.outputs.is_self_hosted == 'true' && '8' || 'auto' }}
+          TMPDIR: ${{ runner.temp }}
         run: |
           # Install exiftool (used by test_poc and test_events) concurrently with uv sync, ruff and pyright when missing.
           apt_pid=""
@@ -285,6 +286,7 @@ jobs:
       - name: Check the models
         env:
           PICK: ${{ matrix.pick }}
+          TMPDIR: ${{ runner.temp }}
         run: uv run --no-project --with pytest pytest tests/test_specs.py -k "$PICK" --durations=5
 
   ci:
