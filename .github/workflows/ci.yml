@@ -45,7 +45,7 @@ defaults:
 jobs:
   changes:
     name: what changed
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["estate", "home-compute"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -56,6 +56,9 @@ jobs:
       ios: ${{ steps.filter.outputs.ios }}
       run_models: ${{ steps.filter.outputs.run_models }}
       models_matrix: ${{ steps.filter.outputs.models_matrix }}
+      linux_runner: ${{ steps.filter.outputs.linux_runner }}
+      macos_runner: ${{ steps.filter.outputs.macos_runner }}
+      is_self_hosted: ${{ steps.filter.outputs.is_self_hosted }}
     steps:
       - name: Decide which jobs need to run
         id: filter
@@ -64,6 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PULL: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: |
@@ -79,8 +83,11 @@ jobs:
           event = os.environ["EVENT"]
           repo = os.environ["GITHUB_REPOSITORY"]
           pull = os.environ.get("PULL", "")
+          head_repo = os.environ.get("HEAD_REPO", "")
           before = os.environ.get("BEFORE", "")
           sha = os.environ.get("SHA", "")
+
+          same_repo = (event != "pull_request") or (head_repo == repo)
 
           files = None
           if event == "pull_request" and pull:
@@ -115,10 +122,8 @@ jobs:
               )
               web_run = any_match(r"^(photo-estate/app/|photo-estate/[^/]+\.html$|\.github/workflows/ci\.yml$)")
               book_run = any_match(r"^(docs/book/|docs/screenshots/|photo-estate/tools/build_book\.py$|photo-estate/tools/book_site/|\.github/workflows/(ci|book)\.yml$)")
-              # Only trigger macos-latest when files actually compiled by ios/Tests/run.sh or run-replica.sh change.
-              ios_run = any_match(
-                  r"^(ios/(Shared/(PhoneGate|UploadRequest|Server|ExtensionStatus)\.swift|PhotoEstate/Gate/StoryModel\.swift|PhotoEstate/Catalog/(SQLite|Catalog)\.swift|Tests/)|\.github/workflows/ci\.yml$)"
-              )
+              # Run iOS tests on johns-mac-mini whenever anything under ios/ (or ci.yml) changes.
+              ios_run = any_match(r"^(ios/|\.github/workflows/ci\.yml$)")
 
               # TLC reads only specs/*.tla and specs/*.cfg; harness changes re-run every model.
               if any_match(r"^(photo-estate/tests/(test_specs|conftest)\.py$|\.github/workflows/ci\.yml$)"):
@@ -150,6 +155,10 @@ jobs:
                   "models_matrix": json.dumps(shards or [{"name": "none", "pick": "none"}]),
               }
 
+          out["linux_runner"] = json.dumps(["estate", "home-compute"] if same_repo else "ubuntu-latest")
+          out["macos_runner"] = json.dumps(["estate", "mac-mini"] if same_repo else "macos-latest")
+          out["is_self_hosted"] = "true" if same_repo else "false"
+
           with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
               for k, v in out.items():
                   print(f"{k}={v}")
@@ -159,42 +168,49 @@ jobs:
   tests:
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson(needs.changes.outputs.linux_runner) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           version: "0.13.5"
-          enable-cache: true
+          enable-cache: ${{ needs.changes.outputs.is_self_hosted != 'true' }}
           cache-dependency-glob: photo-estate/uv.lock
       - name: Install exiftool & dev env, lint (ruff), type check (pyright), and fast tests in parallel
+        env:
+          PYTEST_WORKERS: ${{ needs.changes.outputs.is_self_hosted == 'true' && '8' || 'auto' }}
         run: |
-          # Install exiftool (used by test_poc and test_events) concurrently with uv sync, ruff and pyright.
-          (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl) >"$RUNNER_TEMP/exiftool.log" 2>&1 &
-          apt_pid=$!
+          # Install exiftool (used by test_poc and test_events) concurrently with uv sync, ruff and pyright when missing.
+          apt_pid=""
+          if ! command -v exiftool >/dev/null 2>&1; then
+            (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl) >"$RUNNER_TEMP/exiftool.log" 2>&1 &
+            apt_pid=$!
+          fi
           uv lock --check
           uv sync --locked --group dev
           uv run --locked ruff check .
           uv run --locked pyright >"$RUNNER_TEMP/pyright.log" 2>&1 &
           pyright_pid=$!
-          wait "$apt_pid" || { cat "$RUNNER_TEMP/exiftool.log"; exit 1; }
-          uv run --locked pytest -m "not slow" --ignore=tests/test_specs.py -n auto --durations=10
+          if [ -n "$apt_pid" ]; then
+            wait "$apt_pid" || { cat "$RUNNER_TEMP/exiftool.log"; exit 1; }
+          fi
+          uv run --locked pytest -m "not slow" --ignore=tests/test_specs.py -n "$PYTEST_WORKERS" --durations=10
           wait "$pyright_pid" || { cat "$RUNNER_TEMP/pyright.log"; exit 1; }
           cat "$RUNNER_TEMP/pyright.log"
 
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson(needs.changes.outputs.linux_runner) }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: photo-estate/app/package-lock.json
+          cache: ${{ needs.changes.outputs.is_self_hosted != 'true' && 'npm' || '' }}
+          cache-dependency-path: ${{ needs.changes.outputs.is_self_hosted != 'true' && 'photo-estate/app/package-lock.json' || '' }}
       - name: Install TypeScript (from app/package-lock.json)
         working-directory: photo-estate/app
         run: npm ci
@@ -208,14 +224,14 @@ jobs:
   book:
     needs: changes
     if: needs.changes.outputs.book == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson(needs.changes.outputs.linux_runner) }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           version: "0.13.5"
-          enable-cache: true
+          enable-cache: ${{ needs.changes.outputs.is_self_hosted != 'true' }}
           cache-dependency-glob: photo-estate/tools/build_book.py
       - name: Build the book (dry run)
         run: uv run tools/build_book.py "$RUNNER_TEMP/site"
@@ -223,7 +239,7 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ fromJson(needs.changes.outputs.macos_runner) }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -238,7 +254,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run_models == 'true'
     name: models (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson(needs.changes.outputs.linux_runner) }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -251,9 +267,10 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           version: "0.13.5"
-          enable-cache: true
+          enable-cache: ${{ needs.changes.outputs.is_self_hosted != 'true' }}
           cache-dependency-glob: photo-estate/uv.lock
       - uses: actions/cache@v4
+        if: needs.changes.outputs.is_self_hosted != 'true'
         id: tlc-cache
         with:
           path: ~/.local/share/tlaplus
@@ -273,7 +290,7 @@ jobs:
   ci:
     needs: [changes, tests, web, book, ios, models]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["estate", "home-compute"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Every required check passed or was skipped
