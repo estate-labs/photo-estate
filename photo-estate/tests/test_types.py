@@ -138,6 +138,47 @@ def test_catalog_with_scorers(tmp_path):
     assert len(c.browse_order(v.combine({}), "best-month")) == int(v.visible.sum())
 
 
+def test_source_album_covers(tmp_path):
+    db = demo_copy(tmp_path)
+    con = sqlite3.connect(db)
+    dim = con.execute("SELECT dim FROM embeddings WHERE model=? LIMIT 1", (MODEL,)).fetchone()[0]
+    rng = np.random.default_rng(7)
+    scores.save(con, "quality", MODEL, rng.normal(size=dim), 5.0)
+    scores.save(con, "taste", MODEL, rng.normal(size=dim), 0.0)
+    # Assign four photos to a synthetic source album so we can verify taste-ranking, landscape preference,
+    # favourite override, and hidden-photo exclusion deterministically.
+    shas = [r[0] for r in con.execute("SELECT sha256 FROM embeddings WHERE model=? ORDER BY sha256 LIMIT 4", (MODEL,))]
+    for s in shas:
+        con.execute("UPDATE occurrences SET album=? WHERE sha256=?", ("Synthetic Cover Test", s))
+    con.commit()
+    con.close()
+    c = load(db, tmp_path)
+    assert c.rank is not None
+    v = c.view(None, np.zeros(c.N, bool), np.zeros(c.N, bool))
+    covers = v.info["album_covers"]
+    assert set(covers) == {name for name, _ in v.info["facets"]["album"]}
+    run = np.array([c.index[s] for s in shas], np.int64)
+    expected = c.shas[v.cover_of(run, np.arange(len(run)))]
+    assert covers["Synthetic Cover Test"] == expected
+    # Favouriting another photo in the album updates its cover in place, and unfavouriting restores it.
+    other = next(s for s in shas if s != expected)
+    v.show_favorites([(other, True)])
+    assert v.info["album_covers"]["Synthetic Cover Test"] == other
+    v.show_favorites([(other, False)])
+    assert v.info["album_covers"]["Synthetic Cover Test"] == expected
+    # Hiding the winning cover photo forces the next-best visible photo to take over; hiding all omits the album.
+    hide_one = np.zeros(c.N, bool)
+    hide_one[c.index[expected]] = True
+    v_one = c.view(None, hide_one, np.zeros(c.N, bool))
+    assert v_one.info["album_covers"]["Synthetic Cover Test"] != expected
+    assert v_one.info["album_covers"]["Synthetic Cover Test"] in shas
+    hide_all = np.zeros(c.N, bool)
+    for s in shas:
+        hide_all[c.index[s]] = True
+    v_all = c.view(None, hide_all, np.zeros(c.N, bool))
+    assert "Synthetic Cover Test" not in v_all.info["album_covers"]
+
+
 def test_enum_values_are_the_legacy_strings():
     legacy = {
         states.ChangeOp: ("hide", "view"),

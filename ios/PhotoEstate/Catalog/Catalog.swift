@@ -155,6 +155,13 @@ struct Trip: Identifiable, Equatable {
     let cover: String
 }
 
+struct SourceAlbum: Identifiable, Equatable {
+    let name: String
+    let count: Int
+    let cover: String
+    var id: String { name }
+}
+
 /// The phone's own copy of the catalog: one SQLite file, filled by `SyncEngine`, read by everything else.
 /// It is a replica (the server is the only writer), so it can always be thrown away and fetched again.
 final class Catalog {
@@ -379,5 +386,35 @@ final class Catalog {
             return Trip(id: id, title: t["title"] as? String ?? "Trip", start: t["start"] as? String ?? "", end: t["end"] as? String ?? "",
                         n: (t["n"] as? NSNumber)?.intValue ?? 0, cover: t["cover"] as? String ?? "")
         }
+    }
+
+    /// Source albums (imported with the photos), each with its photo count and cover photo chosen the same way
+    /// as the server's `View.source_album_covers`: a favourite if it has one, a landscape photo if not; among
+    /// those, the highest taste/quality score (`best`), or the earliest photo when no scorers exist.
+    static func sourceAlbums(_ db: SQLite) throws -> [SourceAlbum] {
+        let q = """
+            WITH ranked AS (
+                SELECT t.name, p.sha,
+                       COUNT(*) OVER (PARTITION BY t.name) AS n,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY t.name
+                           ORDER BY p.fav DESC,
+                                    (p.ar >= 1.2 AND p.ar <= 1.9) DESC,
+                                    p.best IS NULL ASC,
+                                    p.best DESC,
+                                    p.whenk ASC,
+                                    p.sha ASC
+                       ) AS rn
+                FROM tags t
+                JOIN photos p ON p.id = t.id
+                WHERE t.kind = 'album'
+            )
+            SELECT name, n, sha FROM ranked WHERE rn = 1 ORDER BY n DESC, name ASC
+            """
+        return try db.query(q) { SourceAlbum(name: $0.text(0), count: Int($0.int(1)), cover: $0.text(2)) }
+    }
+
+    func sourceAlbums() async -> [SourceAlbum] {
+        (try? await store.read { try Catalog.sourceAlbums($0) }) ?? []
     }
 }

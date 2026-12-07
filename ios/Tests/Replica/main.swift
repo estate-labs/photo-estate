@@ -108,5 +108,29 @@ do {
     check(releasedTile?.isPrivate == false, "release updates priv to NULL in replica")
 }
 
+// Source album covers: taste/quality score (best), landscape preference, favourite override, and no-scorer fallback.
+do {
+    let s = try replica("source-albums")
+    let a = String(repeating: "1", count: 64)   // landscape, lower taste
+    let b = String(repeating: "2", count: 64)   // landscape, highest taste -> wins among non-favourites
+    let c = String(repeating: "3", count: 64)   // portrait, even higher taste -> loses to landscape
+    let d = String(repeating: "4", count: 64)   // un-scored fallback album
+    var ra = row(a); ra["albums"] = ["Trip"]; ra["ar"] = 1.5;  ra["best"] = 1001.2; ra["taken"] = "2024-01-01T10:00:00"
+    var rb = row(b); rb["albums"] = ["Trip"]; rb["ar"] = 1.33; rb["best"] = 1004.8; ra["taken"] = "2024-01-02T10:00:00"
+    var rc = row(c); rc["albums"] = ["Trip"]; rc["ar"] = 0.75; rc["best"] = 1009.5; rc["taken"] = "2024-01-03T10:00:00"
+    var rd = row(d); rd["albums"] = ["Old"];  rd["ar"] = 1.33;                      rd["taken"] = "2020-05-01T10:00:00"
+    _ = try await sync(s, page([ra, rb, rc, rd], since: 1))
+    let first = try await s.read { try Catalog.sourceAlbums($0) }
+    check(first == [SourceAlbum(name: "Trip", count: 3, cover: b), SourceAlbum(name: "Old", count: 1, cover: d)],
+          "sourceAlbums picks highest taste-scored landscape cover and orders by count")
+    // Favouriting a portrait photo overrides non-favourites immediately.
+    try await s.write { try Catalog.keep($0, [c], true) }
+    let afterFav = try await s.read { try Catalog.sourceAlbums($0) }
+    check(afterFav.first?.cover == c, "sourceAlbums promotes a favourite to the album cover")
+    try await s.write { try Catalog.keep($0, [c], false) }
+    let afterUnfav = try await s.read { try Catalog.sourceAlbums($0) }
+    check(afterUnfav.first?.cover == b, "sourceAlbums falls back to taste-scored cover when unfavourited")
+}
+
 print(failures == 0 ? "replica: ok" : "replica: \(failures) failed")
 exit(failures == 0 ? 0 : 1)

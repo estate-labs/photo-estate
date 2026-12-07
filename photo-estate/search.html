@@ -150,7 +150,12 @@ main { padding: 0 0 calc(var(--tabs) + 40px); overflow-x: clip; }
 .menu .mk label.grow { display: flex; gap: 10px; align-items: flex-start; padding: 4px 6px; font-size: 14px; cursor: pointer; }
 .menu .mk label.grow input { width: auto; flex: none; margin-top: 3px; accent-color: var(--sun); }
 .menu .mk label.grow small { display: block; color: var(--muted); font-size: 12.5px; }
-.srcs { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 var(--cpad); }
+.cards.srcs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.cards.srcs .card { height: 170px; }
+.cards.srcs .card::after { background: linear-gradient(transparent 35%, rgba(0,0,0,.68)); }
+.cards.srcs .card .ct { top: auto; bottom: 12px; left: 14px; right: 14px; }
+.cards.srcs .card b { font-size: 18px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cards.srcs .card small { font-size: 13px; }
 .periods .bt { margin-top: 34px; }
 .t .hid { position: absolute; left: 6px; bottom: 6px; padding: 1px 8px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 600; }
 /* a photo private to the member: a lock where the favourite's heart sits (beside it, when it is one too) */
@@ -1787,8 +1792,9 @@ async function albList() {
   const el = $("#albList");
   if (!el.childElementCount) el.innerHTML = `<div class="head"><h1>Albums</h1><p class="num">&nbsp;</p></div>`;
   scrollTo(0, L.y.albums || 0);
-  const [how] = await Promise.all([ALB.load(), LENS.load()]);   // (asked again before this answer came: that asking draws)
+  const [how, , info] = await Promise.all([ALB.load(), LENS.load(), api("/api/info").catch(() => null)]);   // (asked again before this answer came: that asking draws)
   if (how === STALE) return;
+  if (info) INFO = info;
   if (how === "failed") { el.innerHTML = `<div class="head"><h1>Albums</h1></div><div class="blank">${MARK}<h3>Couldn’t load the albums</h3><p>${esc(ALB.listing.data.error.message)}</p><button class="btn" id="albRetry">Try again</button></div>`; return; }
   albDraw();
   scrollTo(0, L.y.albums || 0);
@@ -1804,11 +1810,16 @@ function albDraw() {
   const cards = d.sets.filter(s => s.op !== "hide" && (s.mine || series(s)?.subscription === "live"));
   const hideSets = d.sets.filter(s => s.op === "hide" && s.mine);
   const own = cards.filter(s => s.mine).length, subs = cards.length - own;
-  const from = INFO?.facets.album || [];
+  const from = INFO?.facets.album || [], covers = INFO?.album_covers || {};
   const badge = s => !s.mine ? `${esc(series(s)?.owner.name || "Someone")}’s`
     : [s.published ? "Published" : "", s.kind === "live" ? "Live" : ""].filter(Boolean).join(" · ");
   const card = s => `<button class="card" data-album="${s.id}" aria-label="${esc(s.title)}">${s.cover[0] ? `<img alt="" loading="lazy" src="/thumb/${s.cover[0]}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${s.cover[0]}" onload="this.classList.add('in')">` : ""}
     <span class="ct"><b>${esc(s.title)}</b><small>${photos(s.n)}</small></span>${badge(s) ? `<span class="badge">${badge(s)}</span>` : ""}</button>`;
+  const srcCard = ([v, n]) => {
+    const cov = covers[v];
+    return `<button class="card" data-src="${esc(v)}" aria-label="${esc(v)}">${cov ? `<img alt="" loading="lazy" src="/thumb/${cov}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${cov}" onload="this.classList.add('in')">` : ""}
+      <span class="ct"><b>${esc(v)}</b><small>${photos(n)}</small></span></button>`;
+  };
   const busy = x => LENS.page.is("saving") && LENS.page.data.key === `lens:${x.id}`;
   const row = x => {
     const set = x.kind === "series" ? d.sets.find(s => s.id === x.set_id) : null;
@@ -1838,8 +1849,7 @@ function albDraw() {
     + (cards.length ? `<div class="cards months">${cards.map(card).join("")}</div>`
       : `<div class="blank">${MARK}<h3>No albums yet</h3><p>Search for some photos and make an album of what it finds, or ask for one in a chat connected to this library: “the best five pictures of Ben for every year”, “our trips to the coast”. It appears here when it is made.</p></div>`)
     + lensHtml
-    + (from.length ? `<div class="bt"><h2>From your sources</h2></div><div class="srcs">${from.map(([v, n]) =>
-        `<button class="th" data-src="${esc(v)}">${esc(v)}<small>${fmt(n)}</small></button>`).join("")}</div>` : "");
+    + (from.length ? `<div class="bt"><h2>From your sources</h2></div><div class="cards srcs">${from.map(srcCard).join("")}</div>` : "");
 }
 // A lens's offer, done (app/lens-flow.js: one at a time, and the lenses asked for again after it). What the member
 // sees changes with a filter: the Library and Search are asked for again, and the albums with a series or a copy.

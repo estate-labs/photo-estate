@@ -38,7 +38,11 @@ Albums are made in three places:
 - **The HTTP API** directly, for a script. A live album is made by giving `POST /api/albums` a `query`
   (an agent's `create_album` with a `search` does the same).
 
-An album's cover is a favourite from it, if it has one, as a month's is ([chapter 25](25-best-photos.md)).
+An album's cover is a favourite from it, if it has one, and otherwise its best landscape photo by the
+taste and quality scorers, as a month's is ([chapter 25](25-best-photos.md)). Pre-existing albums brought
+in from sources ("From your sources") use the exact same cover selection on both the server (`/api/info`'s
+`album_covers`) and the iPhone replica (`Catalog.sourceAlbums`), so every source album also shows a cover
+card.
 
 **Whose it is.** Every album and change set is its owner's (`change_sets.owner`; those from before members
 are the first sysadmin's). A member lists and opens their own, and the albums others have **published**

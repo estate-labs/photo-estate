@@ -9,6 +9,7 @@ struct FilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var facet = Facet.country
     @State private var counts: [(value: String, count: Int)] = []
+    @State private var albumCovers: [String: String] = [:]
     @State private var months: [(ym: Int, count: Int)] = []
     @State private var filter = ""
     @State private var open: Int?
@@ -45,6 +46,10 @@ struct FilterSheet: View {
         let plan = Reader.plan(model.query, model.vocab)
         if pill == .dates { months = await Catalog.shared.months(plan) }
         else { counts = await Catalog.shared.counts(pill == .trips ? .trip : facet, plan) }
+        if pill == .albums {
+            let found = await Catalog.shared.sourceAlbums()
+            albumCovers = Dictionary(uniqueKeysWithValues: found.map { ($0.name, $0.cover) })
+        }
     }
 
     // MARK: a facet's values
@@ -65,7 +70,10 @@ struct FilterSheet: View {
             }
             ForEach(Array(shown), id: \.value) { row in
                 Button { Haptics.tick(); model.toggle(facet, row.value) } label: {
-                    HStack {
+                    HStack(spacing: 12) {
+                        if pill == .albums, let cover = albumCovers[row.value] {
+                            Thumb(sha: cover).frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
                         let parts = row.value.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(pill == .place ? parts.first ?? row.value : row.value).font(.title(17, .medium)).foregroundStyle(.primary)
