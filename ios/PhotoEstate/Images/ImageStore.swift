@@ -90,6 +90,16 @@ final class ImageStore {
         c.waitsForConnectivity = false
         return URLSession(configuration: c)
     }()
+    /// Small pool of independent foreground sessions for bulk pack sweeps so multiple TCP connections
+    /// can fill high-bandwidth Wi-Fi across Tailscale's 1280-byte MTU tunnel without single-stream H2 limits.
+    private let packSessions: [URLSession] = (0..<3).map { _ in
+        let c = URLSessionConfiguration.default
+        c.httpMaximumConnectionsPerHost = 4
+        c.urlCache = nil
+        c.timeoutIntervalForRequest = 60
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }
 
     private init() {
         LaunchPerf.mark("imagestore.init.start")
@@ -264,6 +274,42 @@ final class ImageStore {
             return added
         }) ?? 0
         return (stored, unavailable)
+    }
+
+    /// Fetch a 500-thumbnail pack via GET /api/thumbs/pack?offset=N&limit=500 using the interactive foreground
+    /// session pool (no nsurlsessiond throttling or extra disk copy) and bulk-insert in one SQLite transaction.
+    /// Returns nil on 404 so callers can fall back to single-thumb fetch.
+    func fetchThumbPackGet(offset: Int, limit: Int, allowCellular: Bool, lane: Int) async -> (outcome: FetchOutcome, stored: Int, unavailable: Int)? {
+        guard reachable else { return (.offline, 0, 0) }
+        var comps = URLComponents(url: Server.baseURL.appendingPathComponent("api/thumbs/pack"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        var req = URLRequest(url: comps.url!)
+        req.allowsExpensiveNetworkAccess = allowCellular
+        req.timeoutInterval = 60
+        let s = packSessions[abs(lane) % packSessions.count]
+        do {
+            let (data, resp) = try await s.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 404 { return nil }
+            if !wasOnline {
+                wasOnline = true
+                Task { @MainActor in SyncEngine.shared.markOnline(true) }
+            }
+            guard code == 200, let entries = ThumbPack.decode(data) else {
+                return (.unavailable, 0, limit)
+            }
+            let (stored, unavailable) = await storeThumbs(entries)
+            return (.ok, stored, unavailable)
+        } catch {
+            if (error as? URLError)?.code != .cancelled {
+                lock.lock(); quietUntil = Date().addingTimeInterval(8); wasOnline = false; lock.unlock()
+                Task { @MainActor in SyncEngine.shared.markOnline(false) }
+            }
+            return (.offline, 0, 0)
+        }
     }
 
     /// Fetch a batch of up to 500 thumbnails via POST /api/thumbs/pack and bulk-insert into thumbs.db.
