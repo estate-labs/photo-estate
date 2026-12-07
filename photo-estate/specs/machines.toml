@@ -175,7 +175,7 @@ model = "PhoneGate.tla"
 # Type.func, by tests/test_machines.py's swift_defs. estate.py writes tombstones only in purge (member 0, why purged, by
 # hand), which the model leaves out)
 code = { "../ios/Shared/PhoneGate.swift" = ["Gate.known", "Gate.held", "Gate.localExcluded", "Gate.route", "Gate.queued", "Gate.gather", "Gate.toggle", "Gate.markAll", "Gate.pick", "Gate.apply", "Gate.shareAfterAll", "Gate.refused", "Gate.keptBack", "Gate.liftHash", "Gate.sent", "Gate.me", "Gate.told", "ServerTurns.begin", "ServerTurns.round", "ServerTurns.end", "GateStore.update"], "../ios/PhotoEstate/Gate/GateModel.swift" = ["GateModel.refresh", "GateModel.readMe", "GateModel.setUploadPolicy", "GateModel.pick", "GateModel.gather", "GateModel.toggle", "GateModel.markAll", "GateModel.apply", "GateModel.shareAfterAll", "GateModel.tellServer", "GateModel.hashes"], "../ios/PhotoEstate/ForegroundUploader.swift" = ["ForegroundUploader.send", "ForegroundUploader.sendPicked", "ForegroundUploader.start", "ForegroundUploader.run", "ForegroundUploader.upload", "ForegroundUploader.runPicked", "ForegroundUploader.uploadPicked"], "../ios/UploadExtension/UploadExtension.swift" = ["UploadExtension.run", "UploadExtension.queue"], "private.py" = ["tombstones", "change_tombstones", "refused_upload"], "admin.py" = ["Admin.refused", "Admin.upload"] }
-stamp = "039acf0604647ffd"
+stamp = "539376d2de3b232f"
 
 [[machine]]
 name = "a tombstone's reason"

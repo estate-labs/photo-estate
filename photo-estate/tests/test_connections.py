@@ -76,6 +76,11 @@ try:
     s.close()
 
     s = connect()
+    assert request(s, "POST", "/api/upload/2026/11/15/A0002.JPG", BODY).endswith("200 OK")
+    assert closed(s), "an existing upload (200 exists) leaves its body unread, so the connection must close"
+    s.close()
+
+    s = connect()
     assert request(s, "POST", "/api/upload/../escape.JPG", BODY).split()[1] == "400"
     assert closed(s), "a refused upload leaves its body on the wire, so the connection must close"
     s.close()
