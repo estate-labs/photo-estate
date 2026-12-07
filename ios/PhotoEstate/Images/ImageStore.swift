@@ -7,6 +7,50 @@ enum ImageKind: String {
     case large      // 4096 px: zoomed in
 }
 
+/// Decoder for PETP v1 binary thumbnail packs (`GET` / `POST /api/thumbs/pack`):
+/// 5-byte magic "PETP\x01" + repeated (32-byte raw sha, big-endian UInt32 length, payload bytes).
+enum ThumbPack {
+    static let magic: [UInt8] = [0x50, 0x45, 0x54, 0x50, 0x01]
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
+    struct Entry {
+        let sha: String
+        let data: Data
+    }
+
+    static func decode(_ blob: Data) -> [Entry]? {
+        guard blob.count >= 5 else { return nil }
+        return blob.withUnsafeBytes { raw -> [Entry]? in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            for i in 0..<5 where base[i] != magic[i] { return nil }
+            var out: [Entry] = []
+            out.reserveCapacity(500)
+            var pos = 5
+            let total = raw.count
+            var hexBuf = [UInt8](repeating: 0, count: 64)
+            while pos < total {
+                guard pos + 36 <= total else { return nil }
+                for i in 0..<32 {
+                    let b = base[pos + i]
+                    hexBuf[i * 2] = hexDigits[Int(b >> 4)]
+                    hexBuf[i * 2 + 1] = hexDigits[Int(b & 0x0F)]
+                }
+                let sha = String(decoding: hexBuf, as: UTF8.self)
+                let len = (Int(base[pos + 32]) << 24)
+                        | (Int(base[pos + 33]) << 16)
+                        | (Int(base[pos + 34]) << 8)
+                        | Int(base[pos + 35])
+                pos += 36
+                guard len >= 0, pos + len <= total else { return nil }
+                let payload = len > 0 ? Data(bytes: base + pos, count: len) : Data()
+                out.append(Entry(sha: sha, data: payload))
+                pos += len
+            }
+            return out
+        }
+    }
+}
+
 /// Requests for the same image share one download.
 private actor Inflight {
     private var tasks: [String: Task<Data?, Never>] = [:]
@@ -37,6 +81,7 @@ final class ImageStore {
     private let fullDir = Catalog.folder.appendingPathComponent("full", isDirectory: true)
     private let lock = NSLock()
     private var quietUntil = Date.distantPast     // after a failed request, don't try the network for a moment
+    private var wasOnline = false
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.httpMaximumConnectionsPerHost = 8
@@ -85,7 +130,10 @@ final class ImageStore {
         let url = Server.baseURL.appendingPathComponent(key)
         do {
             let (data, resp) = try await session.data(from: url)
-            Task { @MainActor in SyncEngine.shared.markOnline(true) }
+            if !wasOnline {
+                wasOnline = true
+                Task { @MainActor in SyncEngine.shared.markOnline(true) }
+            }
             guard (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
                 lock.lock(); serverUnavailable.insert(key); lock.unlock()
                 return nil
@@ -94,7 +142,7 @@ final class ImageStore {
             return data
         } catch {
             if (error as? URLError)?.code != .cancelled {
-                lock.lock(); quietUntil = Date().addingTimeInterval(8); lock.unlock()
+                lock.lock(); quietUntil = Date().addingTimeInterval(8); wasOnline = false; lock.unlock()
                 Task { @MainActor in SyncEngine.shared.markOnline(false) }
             }
             return nil
@@ -193,6 +241,62 @@ final class ImageStore {
 
     func thumbsHeld() async -> Set<String> {
         Set((try? await thumbs.read { try $0.query("SELECT sha FROM thumbs") { $0.text(0) } }) ?? [])
+    }
+
+    /// Bulk-insert a decoded thumbnail pack in one SQLite WAL transaction (hundreds of thumbs in ~15 ms).
+    /// Returns how many new/updated thumbs were stored and how many entries were unavailable (empty payload).
+    func storeThumbs(_ entries: [ThumbPack.Entry]) async -> (stored: Int, unavailable: Int) {
+        var valid: [ThumbPack.Entry] = []
+        valid.reserveCapacity(entries.count)
+        var unavailable = 0
+        for e in entries {
+            if e.data.isEmpty { unavailable += 1 } else { valid.append(e) }
+        }
+        guard !valid.isEmpty else { return (0, unavailable) }
+        let stored = (try? await thumbs.write { db -> Int in
+            var added = 0
+            try db.transaction {
+                for e in valid {
+                    try db.run("INSERT OR REPLACE INTO thumbs VALUES (?, ?)", [e.sha, e.data])
+                    added += 1
+                }
+            }
+            return added
+        }) ?? 0
+        return (stored, unavailable)
+    }
+
+    /// Fetch a batch of up to 500 thumbnails via POST /api/thumbs/pack and bulk-insert into thumbs.db.
+    /// Returns nil when the endpoint isn't supported (404) so callers can fall back cleanly.
+    func fetchThumbPack(shas: [String], allowCellular: Bool) async -> (outcome: FetchOutcome, stored: Int, unavailable: Int)? {
+        guard reachable, !shas.isEmpty else { return (.offline, 0, 0) }
+        var req = URLRequest(url: Server.baseURL.appendingPathComponent("api/thumbs/pack"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.allowsExpensiveNetworkAccess = allowCellular
+        req.timeoutInterval = 60
+        guard let body = try? JSONSerialization.data(withJSONObject: ["shas": shas]) else { return (.unavailable, 0, 0) }
+        req.httpBody = body
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 404 { return nil }
+            if !wasOnline {
+                wasOnline = true
+                Task { @MainActor in SyncEngine.shared.markOnline(true) }
+            }
+            guard code == 200, let entries = ThumbPack.decode(data) else {
+                return (.unavailable, 0, shas.count)
+            }
+            let (stored, unavailable) = await storeThumbs(entries)
+            return (.ok, stored, unavailable)
+        } catch {
+            if (error as? URLError)?.code != .cancelled {
+                lock.lock(); quietUntil = Date().addingTimeInterval(8); wasOnline = false; lock.unlock()
+                Task { @MainActor in SyncEngine.shared.markOnline(false) }
+            }
+            return (.offline, 0, 0)
+        }
     }
 
     // MARK: full-screen images

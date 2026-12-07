@@ -35,6 +35,8 @@ targets:
         NSMicrophoneUsageDescription: Photo Estate records you only when you tap Record, to keep a story you tell about your photos.
         BackgroundUploadURLBase: $(SERVER_BASE)
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        UIBackgroundModes: [processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.jflam.photoestate.thumbs]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jflam.photoestate

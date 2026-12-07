@@ -30,6 +30,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import threading
 import time
 from pathlib import Path
@@ -55,6 +56,8 @@ FOREVER = "public, max-age=2592000, immutable"
 # a JPEG: it is served until the background job has made the WebP.
 THUMB_EXT, THUMB_QUALITY = ".webp", 78
 TYPES = {".webp": "image/webp", ".jpg": "image/jpeg"}
+PACK_MAGIC = b"PETP\x01"
+PACK_MAX = 500
 
 
 WORKERS = max(1, (os.cpu_count() or 4) - 2)   # at nice 10: the app's own work comes first
@@ -150,6 +153,37 @@ class Images:
             except Exception:
                 return None
         return dest.read_bytes(), TYPES[dest.suffix]
+
+    def pack(self, shas: list[str], member: int | None = None) -> bytes:
+        """Pack up to PACK_MAX thumbnails into one binary response (PETP v1):
+        5-byte magic + repeated (32-byte raw sha, big-endian uint32 length, payload bytes).
+        A photo missing or private to someone else gets length 0 (indistinguishable from nonexistent)."""
+        meta = self.live.cat.meta
+        thumbs_dir = self.cache / "thumbs"
+        out = bytearray(PACK_MAGIC)
+        for sha in shas[:PACK_MAX]:
+            if not sha_re.match(sha):
+                continue
+            raw_sha = bytes.fromhex(sha)
+            if sha not in meta or not self.may_see(sha, member):
+                out += raw_sha
+                out += b"\x00\x00\x00\x00"
+                continue
+            fast = thumbs_dir / f"{sha}{THUMB_EXT}"
+            data: bytes | None = None
+            try:
+                data = fast.read_bytes()
+            except OSError:
+                got = self.image(sha, "thumbs", 360)
+                if got is not None:
+                    data = got[0]
+            out += raw_sha
+            if data:
+                out += struct.pack(">I", len(data))
+                out += data
+            else:
+                out += b"\x00\x00\x00\x00"
+        return bytes(out)
 
     def video_file(self, sha: str, original: bool = False, member: int | None = None) -> tuple[Path, str, str] | None:
         """(the file to send, the type to send it as, its name) for a video in the catalog or a Live Photo's

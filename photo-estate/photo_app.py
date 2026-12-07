@@ -146,7 +146,7 @@ from encoder import Encoder
 from estate_mcp import TOKEN_HEADER, AppFacade, Server as MCPServer
 from http_util import (FORBIDDEN, MAX_BODY, NOT_FOUND, Auth, HTTPError, Request, Response, byte_range, int_param,
                        json_response, parse_json, read_body)
-from images import Images
+from images import PACK_MAX, Images
 from intake.server import is_local
 from members import Member
 from sync import Feed
@@ -1021,6 +1021,8 @@ class PhotoApp:
         if (got := self.stories_route("POST", path, qs, req, m)) is not None:   # (a recording is its own body, not JSON)
             return got
         body = parse_json(req.body)
+        if path == "/api/thumbs/pack":
+            return self.thumb_pack_post(body, m.id if m else None)
         if path == "/api/me":
             return self.update_me(body, m)
         if (mid := re.fullmatch(r"/api/members/(\d+)", path)) is not None:
@@ -1114,12 +1116,39 @@ class PhotoApp:
             return json_response({**v.info, **extra})
         if path == "/api/sync":   # what changed since a device last asked (sync.py), in the member's own feed
             return self.sync_route(qs, viewer, v)
+        if path == "/api/thumbs/pack":
+            return self.thumb_pack_get(qs, viewer, v)
         if path in self.app_files:
             f = self.app_files[path]
             return _etagged(f.read_bytes(), APP_TYPES[f.suffix])
         if (mod := pages.module(path)) is not None:   # a script module a page imports; revalidated like the page
             return _etagged(mod, pages.MODULE_TYPE)
         return NOT_FOUND
+
+    def thumb_pack_get(self, qs: dict, viewer: int | None, v: catalog.View) -> Response:
+        """GET /api/thumbs/pack?offset=0&limit=500 -> PETP v1 binary pack of newest-first thumbnails
+        the member may be shown (v.shared), suitable for iOS background URLSession download tasks."""
+        offset = int_param(qs, "offset", 0, min=0)
+        limit = int_param(qs, "limit", PACK_MAX, min=1, max=PACK_MAX)
+        newest = v.cat.newest
+        idx = newest[v.shared[newest]]
+        total = len(idx)
+        page = idx[offset:offset + limit]
+        shas = [v.cat.shas[int(i)] for i in page]
+        body = self.images.pack(shas, viewer)
+        return Response(200, body, "application/octet-stream", "private, no-store",
+                        {"X-Pack-Total": str(total), "X-Pack-Count": str(len(shas))})
+
+    def thumb_pack_post(self, body, viewer: int | None) -> Response:
+        """POST /api/thumbs/pack {shas: [...]} -> PETP v1 binary pack for up to PACK_MAX requested shas."""
+        if not isinstance(body, dict) or not isinstance(body.get("shas"), list):
+            return json_response({"error": "expected {\"shas\": [...]}"}, 400)
+        shas = body["shas"]
+        if len(shas) > PACK_MAX or not all(isinstance(s, str) for s in shas):
+            return json_response({"error": f"shas must be a list of at most {PACK_MAX} strings"}, 400)
+        packed = self.images.pack(shas, viewer)
+        return Response(200, packed, "application/octet-stream", "private, no-store",
+                        {"X-Pack-Count": str(len(shas))})
 
     def people_page(self, method: str, path: str, qs: dict, body, actor: int | None = None,
                     viewer: int | None = None) -> Response | None:

@@ -383,6 +383,8 @@ protect, has no rule of its own.
 | Path | Returns |
 |---|---|
 | `GET /thumb/<sha>` | 360 px WebP (`image/webp`); a JPEG if it was made before 2026-11-20 and not yet redone |
+| `GET /api/thumbs/pack?offset=0&limit=500` | Binary thumbnail pack (`application/octet-stream`, `PETP\x01` + repeated 32-byte raw sha, big-endian `uint32` length, payload) for newest-first photos the member may be shown (`X-Pack-Total`, `X-Pack-Count`) |
+| `POST /api/thumbs/pack` | `{shas: [...]}` (up to 500) → same binary `PETP\x01` pack; missing or private photos carry length `0` |
 | `GET /preview/<sha>` | 1600 px JPEG |
 | `GET /large/<sha>` | 4096 px JPEG |
 | `GET /original/<sha>` | The stored file, for the stills a phone can save (`.jpg`, `.jpeg`, `.png`, `.heic`, `.heif`, `.gif`, `.webp`, `.tif`, `.tiff`, `.avif`; `ORIGINAL_TYPES` in [core/media.py](../../photo-estate/core/media.py)), with that type's `Content-Type` and `Content-Disposition: inline; filename*=UTF-8''<original name>`; 404 for RAW, BMP and video |
