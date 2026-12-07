@@ -628,7 +628,8 @@ class Catalog:
         v.trip_list = v.trip_cards()
         v.info = {"total": int(visible.sum()), "videos": int((visible & self.video).sum()),
                   "model": self.model, "m0": self.m0, "months": self.nmonths,
-                  "trips": v.trip_list, "demo": bool(self.demo), "faces": self.has_faces, "best": self.best is not None,
+                  "trips": v.trip_list, "album_covers": v.source_album_covers(),
+                  "demo": bool(self.demo), "faces": self.has_faces, "best": self.best is not None,
                   "private_count": len(v.mine),
                   **v.facet_counts({})}
         return v
@@ -908,6 +909,26 @@ class View:
         run = np.array([self.cat.index[s] for s in ids if s in self.cat.index], np.int64)
         return self.cat.shas[self.cover_of(run, np.arange(len(run)))] if len(run) else None
 
+    def source_album_covers(self) -> dict[str, str]:
+        """Each visible source album's cover photo sha: chosen by cover_of (favourite, then landscape,
+        then best by the taste/quality scorers, or earliest in time without scorers)."""
+        f = self.cat.multi["album"]
+        if not len(f["rows"]):
+            return {}
+        vis = self.visible[f["rows"]]
+        rows, codes = f["rows"][vis], f["codes"][vis]
+        if not len(rows):
+            return {}
+        shas = np.asarray(self.cat.shas)
+        order = np.lexsort((shas[rows], self.cat.when[rows], codes))
+        rows, codes = rows[order], codes[order]
+        cuts = np.flatnonzero(np.diff(codes)) + 1
+        starts = np.concatenate([[0], cuts])
+        ends = np.concatenate([cuts, [len(codes)]])
+        labels = f["labels"]
+        return {labels[int(codes[a])]: self.cat.shas[self.cover_of(rows[a:b], np.arange(b - a))]
+                for a, b in zip(starts.tolist(), ends.tolist())}
+
     def periods(self, order) -> dict:
         """The photos in `order` (by time), as a card a year and a card a month, as the iPhone's Library
         has them: each with its key ("2019", "2019-07"), how many, where it starts in `order`, the photo on
@@ -959,12 +980,27 @@ class View:
         return rows, hidden, pos if pos < len(order) else None
 
     def show_favorites(self, pairs) -> None:
-        """Show favourites set since this view was worked out: in the mask and the count."""
+        """Show favourites set since this view was worked out: in the mask, the count, and affected album covers."""
+        touched: set[str] = set()
         for sha, on in pairs:
             i = self.cat.index.get(sha)
             if i is not None:
                 self.fav[i] = on
+                touched.update(self.cat.meta[sha]["albums"])
         self.info["fav"] = int((self.combine({}) & self.fav).sum())
+        if touched and "album_covers" in self.info:
+            f = self.cat.multi["album"]
+            covers = dict(self.info["album_covers"])
+            shas = np.asarray(self.cat.shas)
+            for name in touched:
+                code = f["ix"].get(name)
+                if code is None:
+                    continue
+                run = f["rows"][(f["codes"] == code) & self.visible[f["rows"]]]
+                if len(run):
+                    run = run[np.lexsort((shas[run], self.cat.when[run]))]
+                    covers[name] = self.cat.shas[self.cover_of(run, np.arange(len(run)))]
+            self.info["album_covers"] = covers
 
 
 # What load() works out: a Catalog's fields but the bookkeeping (raw, model, demo).

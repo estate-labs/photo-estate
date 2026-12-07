@@ -54,7 +54,7 @@ final class AlbumsModel: ObservableObject {
     @Published private(set) var albums: [Album] = []
     @Published private(set) var phase = Phase.loading
     @Published private(set) var kept = false                 // showing what was last heard, not what the server says now
-    @Published private(set) var sources: [(name: String, count: Int)] = []   // albums that came with the photos
+    @Published private(set) var sources: [SourceAlbum] = []   // albums that came with the photos, each with its cover
     @Published private(set) var open: Album?
     @Published private(set) var grid = GridData()
     @Published private(set) var stories: [Story] = []
@@ -81,9 +81,9 @@ final class AlbumsModel: ObservableObject {
     func load() async {
         listGen += 1
         let g = listGen
-        let counts = await Catalog.shared.counts(.album, Plan())
+        let found = await Catalog.shared.sourceAlbums()
         guard g == listGen else { return }
-        sources = counts.map { ($0.value, $0.count) }
+        sources = found
         do {
             let j = try await API.get("api/albums")
             guard g == listGen else { return }
@@ -206,8 +206,7 @@ final class AlbumsModel: ObservableObject {
     func catalogChanged() {
         Task {
             guard open != nil else { return await load() }
-            let counts = await Catalog.shared.counts(.album, Plan())
-            sources = counts.map { ($0.value, $0.count) }
+            sources = await Catalog.shared.sourceAlbums()
             if !members.isEmpty { await redraw(gen) }
         }
     }
@@ -377,24 +376,13 @@ private struct AlbumList: View {
 
                 if !model.sources.isEmpty {
                     Text("From your sources").font(.title(22, .bold)).padding(.horizontal, 2).padding(.top, 18)
-                    VStack(spacing: 0) {
-                        ForEach(Array(model.sources.enumerated()), id: \.element.name) { i, s in
-                            if i > 0 { Divider().padding(.leading, 16) }
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        ForEach(model.sources) { s in
                             // An album that came with the photos: those photos, in Search.
-                            Button { router.find(Query(picks: [.album: [s.name]])) } label: {
-                                HStack {
-                                    Text(s.name).font(.title(17, .medium)).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                                    Spacer()
-                                    Text(s.count.formatted()).foregroundStyle(.secondary).monospacedDigit()
-                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 16).padding(.vertical, 13)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            Button { router.find(Query(picks: [.album: [s.name]])) } label: { SourceAlbumCard(album: s) }
+                                .buttonStyle(CardPress())
                         }
                     }
-                    .background(Color.well, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
             }
             .padding(.horizontal, 14)
@@ -457,6 +445,36 @@ private struct AlbumCard: View {
             .contentShape(shape)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([album.title, Album.photos(album.n), album.badge ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A source album's card: its taste-scored cover photo (a favourite if it has one, landscape preferred),
+/// with its title and photo count over a bottom scrim so faces in the upper frame stay clear.
+private struct SourceAlbumCard: View {
+    let album: SourceAlbum
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        Cover(sha: album.cover)
+            .frame(height: 150)
+            .overlay(alignment: .bottomLeading) {
+                LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(album.name).font(.title(16, .bold)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(Album.photos(album.count)).font(.caption.weight(.medium)).opacity(0.9)
+                }
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.4), radius: 2)
+                .padding(12)
+            }
+            .clipShape(shape)
+            .contentShape(shape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(album.name), \(Album.photos(album.count))")
             .accessibilityAddTraits(.isButton)
     }
 }
