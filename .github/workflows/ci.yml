@@ -173,9 +173,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           version: "0.13.5"
-          enable-cache: ${{ needs.changes.outputs.is_self_hosted != 'true' }}
+          enable-cache: true
           cache-dependency-glob: photo-estate/uv.lock
       - name: Install exiftool & dev env, lint (ruff), type check (pyright), and fast tests in parallel
         env:
@@ -208,10 +209,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           node-version: 22
-          cache: ${{ needs.changes.outputs.is_self_hosted != 'true' && 'npm' || '' }}
-          cache-dependency-path: ${{ needs.changes.outputs.is_self_hosted != 'true' && 'photo-estate/app/package-lock.json' || '' }}
+          cache: npm
+          cache-dependency-path: photo-estate/app/package-lock.json
       - name: Install TypeScript (from app/package-lock.json)
         working-directory: photo-estate/app
         run: npm ci
@@ -230,9 +232,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           version: "0.13.5"
-          enable-cache: ${{ needs.changes.outputs.is_self_hosted != 'true' }}
+          enable-cache: true
           cache-dependency-glob: photo-estate/tools/build_book.py
       - name: Build the book (dry run)
         run: uv run tools/build_book.py "$RUNNER_TEMP/site"
@@ -266,9 +269,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           version: "0.13.5"
-          enable-cache: ${{ needs.changes.outputs.is_self_hosted != 'true' }}
+          enable-cache: true
           cache-dependency-glob: photo-estate/uv.lock
       - uses: actions/cache@v4
         if: needs.changes.outputs.is_self_hosted != 'true'

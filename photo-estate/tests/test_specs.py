@@ -88,8 +88,23 @@ def _run_tlc(java: str, jar: Path, cfg: Path, w: int, base: Path) -> subprocess.
     # runs starting at once in one folder read each other's half-written copies ("Fatal errors while parsing").
     module, tmp = cfg.name.split(".")[0] + ".tla", base / cfg.name / "tmp"
     tmp.mkdir(parents=True)
-    cmd = [java, f"-Djava.io.tmpdir={tmp}", "-cp", str(jar), "tlc2.TLC", "-workers", str(w),
-           "-metadir", str(base / cfg.name / "states"), "-config", cfg.name, module]
+    jvm_flags = ["-XX:+UseParallelGC", f"-Djava.io.tmpdir={tmp}"]
+    tlc_flags = ["-workers", str(w), "-checkpoint", "0"]
+    if cfg.name in HEAVY:
+        jvm_flags.append("-Xmx4g")
+        tlc_flags.extend(["-fpmem", "0.4"])
+    else:
+        jvm_flags.append("-Xmx1g")
+    cmd = [
+        java,
+        *jvm_flags,
+        "-cp", str(jar),
+        "tlc2.TLC",
+        *tlc_flags,
+        "-metadir", str(base / cfg.name / "states"),
+        "-config", cfg.name,
+        module,
+    ]
     # Serialize Popen across worker threads (and retry once on transient Linux EFAULT from concurrent posix_spawn).
     proc = None
     for attempt in range(2):
