@@ -30,7 +30,7 @@ struct UploadsView: View {
                     }
                 } header: { Text("New photos") } footer: {
                     Text(gate.isManual
-                         ? "Your sharing posture is Private by default: nothing leaves this iPhone until you pick it. Turn on background upload only if you switch to Review or Share everything."
+                         ? "Your sharing posture is Private by default: nothing leaves this \(Estate.deviceName) until you pick it. Turn on background upload only if you switch to Review or Share everything."
                          : gate.gated
                          ? "Once on, iOS hands each new photo to this app in the background, and it waits in your Inbox for you to look over: nothing is sent until you have. Older photos are offered in the Inbox a year at a time."
                          : "Once on, iOS sends each new photo to your server in the background, even with this app closed. Photos taken before you turn it on are not sent: use the button below for those.")

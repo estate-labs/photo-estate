@@ -153,6 +153,7 @@ struct VideoBar: View {
     @ObservedObject var playback: Playback
     let sha: String
     var dur: Float          // the length the catalog gives, until the player knows
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         let mine = playback.sha == sha
@@ -174,7 +175,7 @@ struct VideoBar: View {
         }
         .disabled(!mine || !playback.ready)
         .padding(.horizontal, 12)
-        .frame(width: 340, height: 46)
+        .frame(width: sizeClass == .regular ? 440 : 340, height: 46)
         .glassEffect(.regular.interactive(), in: .capsule)
         .foregroundStyle(.white)
     }

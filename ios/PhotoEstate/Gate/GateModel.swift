@@ -22,7 +22,7 @@ final class GateModel: ObservableObject {
             case .manual: "Private by default — only photos you pick are shared"
             case .review: "Looks over new photos before they are shared"
             case .review_flagged: "Looks over what may be private; the rest is shared"
-            case .everything: "Shares everything from this iPhone"
+            case .everything: "Shares everything from this \(Estate.deviceName)"
             }
         }
     }

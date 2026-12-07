@@ -95,7 +95,7 @@ final class Downloader: ObservableObject {
         thumbsHave = thumbsWant - thumbsTodo.count
         fullWant = wantFull.count
         fullHave = fullWant - fullTodo.count
-        guard !thumbsTodo.isEmpty || !fullTodo.isEmpty else { status = all.isEmpty ? "" : "Everything is on this iPhone."; return }
+        guard !thumbsTodo.isEmpty || !fullTodo.isEmpty else { status = all.isEmpty ? "" : "Everything is on this \(Estate.deviceName)."; return }
         guard connected else { status = "No network: will carry on when there is one."; return }
         guard !expensive || cellular else { status = "Waiting for Wi-Fi."; return }
 
@@ -115,7 +115,7 @@ final class Downloader: ObservableObject {
         } else if skipped > 0 {
             status = "\(skipped.formatted()) \(skipped == 1 ? "item" : "items") unavailable on the server."
         } else {
-            status = "Everything is on this iPhone."
+            status = "Everything is on this \(Estate.deviceName)."
         }
     }
 

@@ -42,7 +42,7 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Your photos stay yours")
                             .font(.title(28, .bold))
-                        Text("Nothing leaves this iPhone until you say so. Choose how you want to share with the family — you can change this anytime.")
+                        Text("Nothing leaves this \(Estate.deviceName) until you say so. Choose how you want to share with the family — you can change this anytime.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -74,7 +74,7 @@ struct OnboardingView: View {
                             icon: "photo.on.rectangle.angled",
                             title: "Share everything",
                             badge: nil,
-                            detail: "Every new photo on this iPhone joins the family library automatically."
+                            detail: "Every new photo on this \(Estate.deviceName) joins the family library automatically."
                         )
                     }
 
@@ -103,7 +103,7 @@ struct OnboardingView: View {
                             .foregroundStyle(Color.sun)
                             .font(.callout)
                             .padding(.top, 1)
-                        Text("Photos you don't share stay on this iPhone only. Photo Estate never keeps a separate private copy on the server.")
+                        Text("Photos you don't share stay on this \(Estate.deviceName) only. Photo Estate never keeps a separate private copy on the server.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -112,6 +112,8 @@ struct OnboardingView: View {
                     .background(Color.well.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .padding(20)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
             .background(Color.paper)
             .safeAreaInset(edge: .bottom) {
@@ -125,7 +127,9 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(saving)
+                .frame(maxWidth: 460)
                 .padding(16)
+                .frame(maxWidth: .infinity)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

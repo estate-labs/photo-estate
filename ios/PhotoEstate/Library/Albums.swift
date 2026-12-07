@@ -62,7 +62,7 @@ final class AlbumsModel: ObservableObject {
     @Published private(set) var working = false              // something asked of the server has not answered yet
     @Published var problem: String?                          // what it said when it would not
     @Published var notice: String?                           // what it did, said briefly
-    @Published var rowHeight = UserDefaults.standard.object(forKey: "view.rowHeight") as? Double ?? 128 {
+    @Published var rowHeight = UserDefaults.standard.object(forKey: "view.rowHeight") as? Double ?? Estate.defaultRowHeight {
         didSet { UserDefaults.standard.set(rowHeight, forKey: "view.rowHeight") }
     }
 
@@ -352,10 +352,15 @@ struct AlbumsView: View {
 private struct AlbumList: View {
     @ObservedObject var model: AlbumsModel
     @EnvironmentObject private var router: Router
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        let regular = sizeClass == .regular
+        let sourceColumns = regular
+            ? [GridItem(.adaptive(minimum: 185, maximum: 260), spacing: 14)]
+            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: regular ? 16 : 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Albums").font(.title(28, .bold))
                     Text(count).font(.subheadline).foregroundStyle(.secondary)
@@ -369,23 +374,32 @@ private struct AlbumList: View {
                 } else if model.albums.isEmpty && model.phase == .ready {
                     blank("No albums yet", "Search for some photos and make an album of what it finds, or ask for one in a chat connected to this library: “the best five pictures of Ben for every year”, “our trips to the coast”. It appears here when it is made.") { EmptyView() }
                 }
-                ForEach(model.albums) { album in
-                    Button { model.show(album) } label: { AlbumCard(album: album) }
-                        .buttonStyle(CardPress())
+                if regular {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 480), spacing: 16)], spacing: 16) {
+                        ForEach(model.albums) { album in
+                            Button { model.show(album) } label: { AlbumCard(album: album, height: 230) }
+                                .buttonStyle(CardPress())
+                        }
+                    }
+                } else {
+                    ForEach(model.albums) { album in
+                        Button { model.show(album) } label: { AlbumCard(album: album) }
+                            .buttonStyle(CardPress())
+                    }
                 }
 
                 if !model.sources.isEmpty {
                     Text("From your sources").font(.title(22, .bold)).padding(.horizontal, 2).padding(.top, 18)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: sourceColumns, spacing: regular ? 14 : 12) {
                         ForEach(model.sources) { s in
                             // An album that came with the photos: those photos, in Search.
-                            Button { router.find(Query(picks: [.album: [s.name]])) } label: { SourceAlbumCard(album: s) }
+                            Button { router.find(Query(picks: [.album: [s.name]])) } label: { SourceAlbumCard(album: s, height: regular ? 170 : 150) }
                                 .buttonStyle(CardPress())
                         }
                     }
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, regular ? 24 : 14)
             .padding(.bottom, 24)
         }
         .refreshable { await model.load() }
@@ -403,7 +417,7 @@ private struct AlbumList: View {
         VStack(spacing: 12) {
             EstateMark(progress: 0.1).frame(width: 110).opacity(0.5)
             Text(title).font(.title(22, .bold))
-            Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
             more()
         }
         .padding(.horizontal, 22)
@@ -416,11 +430,12 @@ private struct AlbumList: View {
 /// title and how many over it.
 private struct AlbumCard: View {
     let album: Album
+    var height: CGFloat = 210
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         Cover(sha: album.cover.first ?? "")
-            .frame(height: 210)
+            .frame(height: height)
             .overlay(alignment: .topLeading) {
                 LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .center).allowsHitTesting(false)
             }
@@ -453,11 +468,12 @@ private struct AlbumCard: View {
 /// with its title and photo count over a bottom scrim so faces in the upper frame stay clear.
 private struct SourceAlbumCard: View {
     let album: SourceAlbum
+    var height: CGFloat = 150
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         Cover(sha: album.cover)
-            .frame(height: 150)
+            .frame(height: height)
             .overlay(alignment: .bottomLeading) {
                 LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
                     .allowsHitTesting(false)
@@ -485,6 +501,7 @@ private struct AlbumPage: View {
     @EnvironmentObject private var router: Router
     @ObservedObject private var sync = SyncEngine.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var barHeight: CGFloat = 0
     @State private var reviewing = false
     @State private var deleting = false
@@ -646,7 +663,7 @@ private struct AlbumPage: View {
             .padding(.horizontal, 2)
             .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, sizeClass == .regular ? 20 : 14)
         .padding(.vertical, 4)
     }
 
@@ -684,7 +701,7 @@ private struct AlbumPage: View {
             case .failed(let why):
                 EstateMark(progress: 0.1).frame(width: 110).opacity(0.5)
                 Text("Couldn’t open this album").font(.title(22, .bold))
-                Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
                 Button("Try again") { Task { await model.fetch() } }.buttonStyle(.glassProminent)
             case .ready:
                 EstateMark(progress: 0.1).frame(width: 110).opacity(0.5)

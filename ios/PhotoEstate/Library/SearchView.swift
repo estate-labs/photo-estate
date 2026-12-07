@@ -8,6 +8,7 @@ struct SearchView: View {
     @ObservedObject var model: LibraryModel
     @EnvironmentObject private var router: Router
     @ObservedObject private var sync = SyncEngine.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var draft = ""
     @State private var sheet: Pill?
     @State private var barHeight: CGFloat = 0
@@ -133,7 +134,7 @@ struct SearchView: View {
                     ViewMenu(model: model, width: 40)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, sizeClass == .regular ? 24 : 14)
             .animation(.snappy(duration: 0.2), value: typing)
 
             // The scope bar, as under a search field in Mail or Files: what kind of thing is looked for. It is there
@@ -148,19 +149,20 @@ struct SearchView: View {
                     ForEach(Query.Scope.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .padding(.horizontal, 14)
+                .frame(maxWidth: sizeClass == .regular ? 360 : .infinity)
+                .padding(.horizontal, sizeClass == .regular ? 24 : 14)
             }
             if !model.query.isEmpty && !suggesting {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) { ForEach(Pill.allCases.sorted { a, b in (a.value(model.query, trips: model.trips) != nil ? 0 : 1) < (b.value(model.query, trips: model.trips) != nil ? 0 : 1) }) { chip($0) } }
-                        .padding(.horizontal, 14).animation(.snappy, value: model.query)
+                        .padding(.horizontal, sizeClass == .regular ? 24 : 14).animation(.snappy, value: model.query)
                 }
                 if !sync.online || model.notice != nil || (model.plan.couldRead && model.query.similar == nil) {
                     VStack(alignment: .leading, spacing: 4) {
                         if let notice = model.notice {
                             Label(notice, systemImage: "wifi.slash").fixedSize(horizontal: false, vertical: true)
                         } else if !sync.online {
-                            Label("Offline: from what is on this iPhone", systemImage: "wifi.slash").foregroundStyle(Color.sun)
+                            Label("Offline: from what is on this \(Estate.deviceName)", systemImage: "wifi.slash").foregroundStyle(Color.sun)
                         }
                         if model.plan.couldRead && model.query.similar == nil {
                             Button(model.query.plain ? "Read the names and places in it instead" : "Search for the words instead") {
@@ -173,7 +175,7 @@ struct SearchView: View {
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, sizeClass == .regular ? 26 : 16)
                 }
             }
         }
@@ -228,7 +230,7 @@ struct SearchView: View {
             } else {
                 Text("Nothing found").font(.title(22, .bold))
                 Text(model.plan.text.isEmpty ? "No photo matches these filters."
-                     : model.notice != nil ? "Nothing on this iPhone mentions “\(model.plan.text)”." : "No photo looks like “\(model.plan.text)”.")
+                     : model.notice != nil ? "Nothing on this \(Estate.deviceName) mentions “\(model.plan.text)”." : "No photo looks like “\(model.plan.text)”.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             Button("Start again") { draft = ""; model.clear() }.buttonStyle(.glass).padding(.top, 4)
@@ -285,14 +287,18 @@ struct BrowseView: View {
     var top: CGFloat = 0            // the search bar drawn over the top
     var search: (String) -> Void
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var years: [(year: Int, count: Int)] = []
     @State private var favourites = 0
     @State private var videos = 0
     private static let ideas = ["sunset over water", "dog on the beach", "birthday cake", "snowy mountains", "city at night", "a child laughing"]
 
+    private var hPad: CGFloat { sizeClass == .regular ? 24 : 16 }
+
     var body: some View {
+        let regular = sizeClass == .regular
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: regular ? 34 : 30) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(Self.ideas, id: \.self) { idea in
@@ -304,13 +310,21 @@ struct BrowseView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, hPad)
                 }
 
                 if !model.trips.isEmpty { trips }
                 if years.count > 1 { timeline }
-                if favourites > 0 { card("heart.fill", "Favourites", "\(favourites.formatted()) photos") { model.go(Query(fav: true)) } }
-                if videos > 0 { card("play.rectangle.fill", "Videos", "\(videos.formatted()) \(videos == 1 ? "video" : "videos")") { model.go(Query(videos: true)) } }
+                if regular && favourites > 0 && videos > 0 {
+                    HStack(spacing: 14) {
+                        cardButton("heart.fill", "Favourites", "\(favourites.formatted()) photos") { model.go(Query(fav: true)) }
+                        cardButton("play.rectangle.fill", "Videos", "\(videos.formatted()) \(videos == 1 ? "video" : "videos")") { model.go(Query(videos: true)) }
+                    }
+                    .padding(.horizontal, hPad)
+                } else {
+                    if favourites > 0 { card("heart.fill", "Favourites", "\(favourites.formatted()) photos") { model.go(Query(fav: true)) } }
+                    if videos > 0 { card("play.rectangle.fill", "Videos", "\(videos.formatted()) \(videos == 1 ? "video" : "videos")") { model.go(Query(videos: true)) } }
+                }
                 threads("Places", .place, .country)
                 threads("People", .people, .person)
                 threads("Albums", .albums, .album)
@@ -328,8 +342,7 @@ struct BrowseView: View {
         }
     }
 
-    /// A way into one set of photos, as a wide card: Favourites, Videos.
-    private func card(_ symbol: String, _ title: String, _ detail: String, _ go: @escaping () -> Void) -> some View {
+    private func cardButton(_ symbol: String, _ title: String, _ detail: String, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
             HStack(spacing: 14) {
                 Image(systemName: symbol).font(.title3).foregroundStyle(Color.sun).frame(width: 30)
@@ -344,7 +357,12 @@ struct BrowseView: View {
             .background(Color.well, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
+    }
+
+    /// A way into one set of photos, as a wide card: Favourites, Videos.
+    private func card(_ symbol: String, _ title: String, _ detail: String, _ go: @escaping () -> Void) -> some View {
+        cardButton(symbol, title, detail, go)
+            .padding(.horizontal, hPad)
     }
 
     private func title(_ text: String, all: Pill? = nil) -> some View {
@@ -353,19 +371,20 @@ struct BrowseView: View {
             Spacer()
             if let all { Button("See all") { sheet = all }.font(.subheadline) }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, hPad)
     }
 
     // Trips, as prints laid on a table: the cover, and its caption over the bottom of it.
     private var trips: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let regular = sizeClass == .regular
+        return VStack(alignment: .leading, spacing: 12) {
             title("Trips", all: model.trips.count > 6 ? .trips : nil)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: regular ? 16 : 12) {
                     ForEach(model.trips.prefix(24)) { trip in
                         Button { model.go(Query(picks: [.trip: [String(trip.id)]])) } label: {
                             Cover(sha: trip.cover)
-                                .frame(width: 220, height: 290)
+                                .frame(width: regular ? 250 : 220, height: regular ? 330 : 290)
                                 .overlay(alignment: .bottomLeading) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(trip.title.replacingOccurrences(of: "Trip to ", with: "")).font(.title(19)).lineLimit(3).multilineTextAlignment(.leading)
@@ -381,7 +400,7 @@ struct BrowseView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, hPad)
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
@@ -390,6 +409,8 @@ struct BrowseView: View {
 
     // The library's whole life as one line of bars: a year each, as tall as it was busy.
     private var timeline: some View {
+        let regular = sizeClass == .regular
+        let barMax: Double = regular ? 122 : 96
         let most = Double(years.map(\.count).max() ?? 1)
         let step = years.count > 24 ? 5 : years.count > 10 ? 2 : 1
         return VStack(alignment: .leading, spacing: 14) {
@@ -403,7 +424,7 @@ struct BrowseView: View {
                         VStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .fill(Color.sun.opacity(0.35 + 0.65 * sqrt(Double(y.count) / most)))
-                                .frame(height: max(4, 96 * sqrt(Double(y.count) / most)))
+                                .frame(height: max(4, barMax * sqrt(Double(y.count) / most)))
                             Text(y.year % step == 0 ? (years.count > 14 ? "’" + String(format: "%02d", y.year % 100) : String(y.year)) : " ")
                                 .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).fixedSize()
                                 .frame(height: 12)
@@ -415,8 +436,8 @@ struct BrowseView: View {
                     .accessibilityLabel("\(y.year), \(y.count) photos")
                 }
             }
-            .frame(height: 118, alignment: .bottom)
-            .padding(.horizontal, 16)
+            .frame(height: regular ? 144 : 118, alignment: .bottom)
+            .padding(.horizontal, hPad)
         }
     }
 
@@ -440,7 +461,7 @@ struct BrowseView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, hPad)
                 }
             }
         }

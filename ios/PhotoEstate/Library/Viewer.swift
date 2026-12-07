@@ -30,7 +30,9 @@ struct ViewerScreen: View {
     @State private var privBusy = false
     @State private var stories: [Story] = []  // stories told about this photo (StoriesSheet & InfoView share it)
     @State private var showingStories = false
+    @State private var viewerWidth: CGFloat = 400
     @ObservedObject private var gate = GateModel.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var isFav: Bool { favs[tile.sha] ?? tile.fav }
 
@@ -42,12 +44,20 @@ struct ViewerScreen: View {
             Color.black.ignoresSafeArea()
             PagerView(session: session, lookup: lookup, playback: playback,
                       onTap: { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } },
-                      onInfo: { info = photo }, onZoomedIn: { withAnimation(.easeOut(duration: 0.2)) { chrome = false } }, visible: chrome,
+                      onInfo: { info = info == nil ? photo : nil },
+                      onClose: { session.close() },
+                      onFavour: { if !tile.isLocal { favour() } },
+                      onSpace: {
+                          if tile.video { playback.toggle() }
+                          else { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }
+                      },
+                      onZoomedIn: { withAnimation(.easeOut(duration: 0.2)) { chrome = false } }, visible: chrome,
                       shown: picked, shownAt: session.index,
                       top: AnyView(caption.environment(\.colorScheme, .dark)),
                       bottom: AnyView(VStack(spacing: 2) { strip; controls; actions }.environment(\.colorScheme, .dark).tint(.sunLit)))
                 .ignoresSafeArea()
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewerWidth = max($0, 1) }
         .task(id: session.index) {
             // Another photo of the list: its own stack, from the top. Left and right go from stack to stack;
             // the strip is how to look through one.
@@ -173,7 +183,7 @@ struct ViewerScreen: View {
             .opacity(tile.isLocal ? 0 : 1).disabled(tile.isLocal)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, sizeClass == .regular ? 22 : 14)
         .padding(.top, 6)
         .padding(.bottom, 10)
     }
@@ -205,9 +215,9 @@ struct ViewerScreen: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .frame(minWidth: UIScreen.main.bounds.width)      // a short stack sits in the middle
+                    .frame(minWidth: viewerWidth)      // a short stack sits in the middle
                 }
-                .frame(width: UIScreen.main.bounds.width, height: 58)
+                .frame(width: viewerWidth, height: 58)
                 .animation(.snappy(duration: 0.2), value: tile.sha)
             }
         }
@@ -355,7 +365,11 @@ struct ViewerScreen: View {
             }
             guard let file, let top = UIApplication.shared.topController else { return }
             let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            sheet.popoverPresentationController?.sourceView = top.view
+            if let pop = sheet.popoverPresentationController {
+                pop.sourceView = top.view
+                pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 88, width: 1, height: 1)
+                pop.permittedArrowDirections = [.down, .any]
+            }
             top.present(sheet, animated: true)
         }
     }
@@ -396,7 +410,7 @@ struct InfoView: View {
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
                     }
                     if LocalPhotos.id(photo.sha) != nil {
-                        Label("On this iPhone, not yet on your server. Places, people and the rest come once it is.", systemImage: "arrow.up.circle")
+                        Label("On this \(Estate.deviceName), not yet on your server. Places, people and the rest come once it is.", systemImage: "arrow.up.circle")
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
                     }
                 }
@@ -593,6 +607,9 @@ struct PagerView: UIViewControllerRepresentable {
     var playback: Playback
     var onTap: () -> Void
     var onInfo: () -> Void
+    var onClose: () -> Void
+    var onFavour: () -> Void
+    var onSpace: () -> Void
     var onZoomedIn: () -> Void  // looking closer: the caption and controls get out of the way
     var visible: Bool           // the caption and the controls; a tap on the photo hides them
     var shown: Tile? = nil      // a photo of the stack to show in place of the one on top
@@ -617,6 +634,9 @@ struct PagerView: UIViewControllerRepresentable {
         context.coordinator.zoomedIn = onZoomedIn
         c.onTap = onTap
         c.onInfo = onInfo
+        c.onClose = onClose
+        c.onFavour = onFavour
+        c.onSpace = onSpace
         c.top.rootView = top
         c.bottom.rootView = bottom
         c.setChrome(visible)
@@ -629,6 +649,9 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
     var onTap: () -> Void = {}
     var onZoom: (Bool) -> Void = { _ in }
     var onInfo: () -> Void = {}
+    var onClose: () -> Void = {}
+    var onFavour: () -> Void = {}
+    var onSpace: () -> Void = {}
     // Two small bars, not one sheet over the photo: whatever they don't cover belongs to the photo's gestures.
     let top = UIHostingController(rootView: AnyView(EmptyView()))
     let bottom = UIHostingController(rootView: AnyView(EmptyView()))
@@ -668,6 +691,46 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
             bottom.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
             bottom.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
         ])
+    }
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        becomeFirstResponder()
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let prev = UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(keyPrevious))
+        prev.discoverabilityTitle = "Previous Photo"
+        prev.wantsPriorityOverSystemBehavior = true
+        let next = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(keyNext))
+        next.discoverabilityTitle = "Next Photo"
+        next.wantsPriorityOverSystemBehavior = true
+        let close = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(keyClose))
+        close.discoverabilityTitle = "Close"
+        let info = UIKeyCommand(input: "i", modifierFlags: [], action: #selector(keyInfo))
+        info.discoverabilityTitle = "Photo Details"
+        let fav = UIKeyCommand(input: "f", modifierFlags: [], action: #selector(keyFavour))
+        fav.discoverabilityTitle = "Favourite"
+        let space = UIKeyCommand(input: " ", modifierFlags: [], action: #selector(keySpace))
+        space.discoverabilityTitle = "Play / Pause"
+        return [prev, next, close, info, fav, space]
+    }
+
+    @objc private func keyPrevious() { step(-1) }
+    @objc private func keyNext() { step(1) }
+    @objc private func keyClose() { onClose() }
+    @objc private func keyInfo() { onInfo() }
+    @objc private func keyFavour() { onFavour() }
+    @objc private func keySpace() { onSpace() }
+
+    private func step(_ delta: Int) {
+        guard let c = current, !c.isZoomed else { return }
+        let target = c.index + delta
+        guard let next = page(target) else { return }
+        setViewControllers([next], direction: delta > 0 ? .forward : .reverse, animated: true)
+        onIndex(target)
     }
 
     func setChrome(_ visible: Bool) {

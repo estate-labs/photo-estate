@@ -112,6 +112,7 @@ struct TopBar: View {
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var downloads = Downloader.shared
     @ObservedObject private var gate = GateModel.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var initial: String? {
         guard let raw = gate.me?.name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -121,6 +122,17 @@ struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            if !model.trail.isEmpty {
+                Button {
+                    Haptics.tick()
+                    model.retrace()
+                } label: {
+                    Image(systemName: "chevron.backward").modifier(GlassCircle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .transition(.scale.combined(with: .opacity))
+            }
             ScalePicker(model: model)
             Spacer(minLength: 0)
             // Two buttons side by side: each is a full finger wide and answers anywhere in its own half, with a
@@ -156,7 +168,8 @@ struct TopBar: View {
             .padding(.horizontal, 2)
             .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .padding(.horizontal, 14)
+        .animation(.snappy(duration: 0.2), value: model.trail.isEmpty)
+        .padding(.horizontal, sizeClass == .regular ? 20 : 14)
         .padding(.vertical, 4)
     }
 }
@@ -278,10 +291,11 @@ struct EmptyScopeView: View {
                 .font(.title(22, .bold))
             Text(model.query.libScope == .private
                  ? "Photos you hold back or withdraw from the family show up here, visible only to you."
-                 : "Photos you share from this iPhone will appear here. You can look through the family estate anytime.")
+                 : "Photos you share from this \(Estate.deviceName) will appear here. You can look through the family estate anytime.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
             Button("See Everyone’s photos") {
                 Haptics.tick()
                 model.setScope(.everyone)
@@ -337,10 +351,25 @@ struct PeriodsView: View {
     var anchor: String? = nil          // start at the first card whose key starts with this
     let topInset: CGFloat
     @ObservedObject private var gate = GateModel.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var monthGroups: [(year: String, months: [Period])] {
+        var out: [(String, [Period])] = []
+        for p in model.months {
+            let y = String(p.key.prefix(4))
+            if out.last?.0 == y {
+                out[out.count - 1].1.append(p)
+            } else {
+                out.append((y, [p]))
+            }
+        }
+        return out
+    }
 
     var body: some View {
         let periods = scale == .years ? model.years : model.months
         let showScope = gate.members.count > 1 || gate.privateCount > 0
+        let regular = sizeClass == .regular
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: scale == .years ? 16 : 12) {
@@ -353,20 +382,44 @@ struct PeriodsView: View {
                     }
                     .padding(.top, 12)
                     .padding(.bottom, 4)
-                    ForEach(Array(periods.enumerated()), id: \.element.id) { i, p in
-                        // A year's months are under that year.
-                        if scale == .months, i == 0 || periods[i - 1].key.prefix(4) != p.key.prefix(4) {
-                            Text(String(p.key.prefix(4))).font(.title(24, .bold))
-                                .padding(.horizontal, 2).padding(.top, i == 0 ? 0 : 12)
-                                .accessibilityAddTraits(.isHeader)
-                                .id("year " + p.key.prefix(4))
+                    if regular && scale == .years {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 540), spacing: 18)], spacing: 18) {
+                            ForEach(periods) { p in
+                                Button { model.open(p) } label: { PeriodCard(period: p, big: true) }
+                                    .buttonStyle(CardPress())
+                                    .id(p.key)
+                            }
                         }
-                        Button { model.open(p) } label: { PeriodCard(period: p, big: scale == .years) }
-                            .buttonStyle(CardPress())
-                            .id(p.key)
+                    } else if regular && scale == .months {
+                        ForEach(Array(monthGroups.enumerated()), id: \.element.year) { i, group in
+                            Text(group.year).font(.title(24, .bold))
+                                .padding(.horizontal, 2).padding(.top, i == 0 ? 0 : 14)
+                                .accessibilityAddTraits(.isHeader)
+                                .id("year " + group.year)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 400), spacing: 14)], spacing: 14) {
+                                ForEach(group.months) { p in
+                                    Button { model.open(p) } label: { PeriodCard(period: p, big: false) }
+                                        .buttonStyle(CardPress())
+                                        .id(p.key)
+                                }
+                            }
+                        }
+                    } else {
+                        ForEach(Array(periods.enumerated()), id: \.element.id) { i, p in
+                            // A year's months are under that year.
+                            if scale == .months, i == 0 || periods[i - 1].key.prefix(4) != p.key.prefix(4) {
+                                Text(String(p.key.prefix(4))).font(.title(24, .bold))
+                                    .padding(.horizontal, 2).padding(.top, i == 0 ? 0 : 12)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .id("year " + p.key.prefix(4))
+                            }
+                            Button { model.open(p) } label: { PeriodCard(period: p, big: scale == .years) }
+                                .buttonStyle(CardPress())
+                                .id(p.key)
+                        }
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, regular ? 24 : 14)
                 .padding(.bottom, 24)
             }
             .safeAreaPadding(.top, topInset + 6)           // under the bar, and where a tapped year scrolls to
@@ -535,7 +588,7 @@ struct ViewMenu: View {
             PhotoSizePicker(rowHeight: $model.rowHeight)
             Toggle("Stack near-identical shots", systemImage: "square.stack", isOn: $model.hideDups)
             Toggle("Hide screenshots", systemImage: "rectangle.portrait.slash", isOn: $model.hideShots)
-            Toggle("Show photos not yet on the server", systemImage: "iphone", isOn: $local.show)
+            Toggle("Show photos not yet on the server", systemImage: Estate.deviceSymbol, isOn: $local.show)
         } label: {
             // The whole box is the button, not just the glyph in it. A dot says the order is not the usual one.
             Image(systemName: "line.3.horizontal.decrease").foregroundStyle(Color.primary)
@@ -562,8 +615,9 @@ struct Welcome: View {
                 .padding(.bottom, 6)
             if let failed {
                 Text("Can't reach your library").font(.title(24, .bold))
-                Text("\(failed)\nYour photos appear here once this iPhone has fetched the catalog from \(Server.baseURL.host() ?? "your server").")
+                Text("\(failed)\nYour photos appear here once this \(Estate.deviceName) has fetched the catalog from \(Server.baseURL.host() ?? "your server").")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
                 Button("Try again") { Task { await sync.sync() } }
                     .buttonStyle(.glassProminent).padding(.top, 4)
             } else {
