@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-device=${1:-$(xcrun devicectl list devices | grep physical | grep iPhone | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' | head -1)}
-[[ -n "$device" ]] || { echo "no iPhone found (xcrun devicectl list devices)"; exit 1; }
+device=${1:-$(xcrun devicectl list devices | grep physical | grep -E 'iPhone|iPad' | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' | head -1)}
+[[ -n "$device" ]] || { echo "no iPhone or iPad found (xcrun devicectl list devices)"; exit 1; }
 n=$(( $(cat build-number 2>/dev/null || echo 0) + 1 ))
 
 xcodegen --quiet

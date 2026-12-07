@@ -190,7 +190,7 @@ final class LibraryModel: ObservableObject {
         anchor = p.key
         scale = p.back
     }
-    @Published var rowHeight = UserDefaults.standard.object(forKey: "view.rowHeight") as? Double ?? 128 {
+    @Published var rowHeight = UserDefaults.standard.object(forKey: "view.rowHeight") as? Double ?? Estate.defaultRowHeight {
         didSet { UserDefaults.standard.set(rowHeight, forKey: "view.rowHeight") }
     }
 

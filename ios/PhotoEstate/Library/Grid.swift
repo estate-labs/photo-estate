@@ -152,13 +152,20 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if abs(collection.bounds.width - width) > 0.5 {
+            let anchor = width > 0 ? topPhoto() : nil
             LaunchPerf.mark("grid.firstLayout (w=\(Int(collection.bounds.width)), tiles=\(data.tiles.count))", onlyOnce: true)
             width = collection.bounds.width
             layout()
             collection.reloadData()
             placeHeading()
+            if let anchor, let path = path(ofPhoto: anchor.sha) {
+                collection.layoutIfNeeded()
+                if let attr = collection.layoutAttributesForItem(at: path) {
+                    collection.setContentOffset(CGPoint(x: 0, y: max(-collection.adjustedContentInset.top, attr.frame.minY - anchor.offset)), animated: false)
+                }
+            }
         }
-        let bar = view.window?.safeAreaInsets.top ?? 0
+        let bar = max(view.safeAreaInsets.top, view.window?.safeAreaInsets.top ?? 0)
         scrim.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: bar + 26)
         scrimMask.frame = scrim.bounds
         scrimMask.locations = [0, NSNumber(value: Double(bar * 0.7 / max(bar + 26, 1))), 1]

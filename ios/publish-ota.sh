@@ -82,4 +82,4 @@ scp -q "$WORK/meta.json" "${HOST}:estate-data/ota/$SLUG/meta.json.tmp"
 ssh -o BatchMode=yes "$HOST" "mv ~/estate-data/ota/$SLUG/$SLUG.ipa.tmp ~/estate-data/ota/$SLUG/$SLUG.ipa && mv ~/estate-data/ota/$SLUG/meta.json.tmp ~/estate-data/ota/$SLUG/meta.json"
 
 echo "$n" > build-number
-echo "Published Build $n! Open https://home.iunknown.com/install/ in Safari on your iPhone."
+echo "Published Build $n! Open https://home.iunknown.com/install/ in Safari on your iPhone or iPad."

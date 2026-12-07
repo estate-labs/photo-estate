@@ -291,7 +291,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					0851487B5B964CEDE924A83F = {
 						DevelopmentTeam = M52ASUK669;
@@ -304,7 +304,6 @@
 				};
 			};
 			buildConfigurationList = 297BC851C5CFB11711C47205 /* Build configuration list for PBXProject "PhotoEstate" */;
-			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -314,6 +313,7 @@
 			mainGroup = C4A7309D54CDA677D45CDA52;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
+			productRefGroup = 47D5DB2143C9210C7AE35EBE /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -416,7 +416,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.jflam.photoestate;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -498,7 +498,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.jflam.photoestate.upload;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -513,7 +513,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.jflam.photoestate.upload;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -530,7 +530,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.jflam.photoestate;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};

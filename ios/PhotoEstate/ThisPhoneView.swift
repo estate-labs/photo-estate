@@ -30,7 +30,7 @@ struct ThisPhoneView: View {
                                 .rotationEffect(.degrees(-90)).animation(.easeOut(duration: 0.5), value: held)
                             VStack(spacing: 0) {
                                 Text(held, format: .percent.precision(.fractionLength(0))).font(.title(34, .bold)).monospacedDigit().contentTransition(.numericText())
-                                Text("on this iPhone").font(.caption).foregroundStyle(.secondary)
+                                Text("on this \(Estate.deviceName)").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .frame(width: 150, height: 150)
@@ -112,13 +112,13 @@ struct ThisPhoneView: View {
 
                 Section {
                     if LocalPhotos.shared.allowed {
-                        LabeledContent("Only on this iPhone", value: "\(LocalPhotos.shared.pending.count.formatted()) photos")
+                        LabeledContent("Only on this \(Estate.deviceName)", value: "\(LocalPhotos.shared.pending.count.formatted()) photos")
                     }
                     LabeledContent("Last synced", value: sync.lastSynced.map { $0.formatted(.relative(presentation: .named)) } ?? "Never")
                     Button(sync.state == .syncing ? "Syncing…" : "Sync now") { Task { ImageStore.shared.retryNetwork(); await sync.sync(); downloads.restart() } }
                         .disabled(sync.state == .syncing)
                     #if !NO_BACKGROUND_UPLOAD
-                    NavigationLink("Uploads from this iPhone") { UploadsView(uploader: uploader) }
+                    NavigationLink("Uploads from this \(Estate.deviceName)") { UploadsView(uploader: uploader) }
                     #endif
                     NavigationLink("Name people") { web("people", "People") }
                     NavigationLink("Library info") { web("stats", "Library info") }
@@ -132,7 +132,7 @@ struct ThisPhoneView: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
             .task(id: "\(downloads.thumbsHave)/\(downloads.fullHave)/\(downloads.running)") { usage = await ImageStore.shared.usage() }
             .sheet(isPresented: $showPosture) { OnboardingView() }
-            .confirmationDialog("Remove the full-screen copies kept on this iPhone?", isPresented: $confirmClear, titleVisibility: .visible) {
+            .confirmationDialog("Remove the full-screen copies kept on this \(Estate.deviceName)?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Remove \(bytes(usage.fullBytes))", role: .destructive) {
                     Task { downloads.stop(); await ImageStore.shared.clearFull(); usage = await ImageStore.shared.usage(); downloads.restart() }
                 }

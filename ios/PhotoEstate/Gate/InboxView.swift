@@ -13,7 +13,7 @@ struct SharePickedRow: View {
     @State private var pending: [PhotosPickerItem] = []
     @State private var asking = false
 
-    var title = "Share photos from this iPhone"
+    var title = "Share photos from this \(Estate.deviceName)"
     var subtitle: String? = nil
 
     var body: some View {
@@ -96,7 +96,7 @@ struct InboxView: View {
                     Section {
                         SharePickedRow(
                             subtitle: gate.isManual
-                                ? "Pick photos or videos to share — nothing else leaves this iPhone."
+                                ? "Pick photos or videos to share — nothing else leaves this \(Estate.deviceName)."
                                 : "Pick specific photos or videos to share right now."
                         )
                         if gate.batchesNew && gate.state.batches.isEmpty {
@@ -115,7 +115,7 @@ struct InboxView: View {
                                 }
                             }
                         }
-                    } header: { Text("On this iPhone") } footer: {
+                    } header: { Text("On this \(Estate.deviceName)") } footer: {
                         if let p = gate.problem { Text(p) }
                     }
                 }
@@ -152,13 +152,13 @@ struct InboxView: View {
                             }
                         }
                     } header: { Text("Older photos") } footer: {
-                        Text("Photos taken before you joined are offered a year at a time. Share… puts them here to look over first; Skip leaves them on this iPhone and offers them no more.")
+                        Text("Photos taken before you joined are offered a year at a time. Share… puts them here to look over first; Skip leaves them on this \(Estate.deviceName) and offers them no more.")
                     }
                 }
                 if gate.gated && (gate.batchesNew || !gate.state.optedOut.isEmpty) {
                     Section {
                         NavigationLink { KeptBackView() } label: {
-                            LabeledContent("Kept back on this iPhone", value: "\(gate.state.optedOut.count)")
+                            LabeledContent("Kept back on this \(Estate.deviceName)", value: "\(gate.state.optedOut.count)")
                         }
                     }
                 }
@@ -244,7 +244,7 @@ struct ReviewView: View {
                                             Button("Inspect full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
                                                 inspecting = InspectPhoto(id: id)
                                             }
-                                            Button(b.marked.contains(id) ? "Share with family" : "Keep on this iPhone",
+                                            Button(b.marked.contains(id) ? "Share with family" : "Keep on this \(Estate.deviceName)",
                                                    systemImage: b.marked.contains(id) ? "checkmark.circle" : "eye.slash") {
                                                 gate.toggle(id, in: b.id)
                                             }
@@ -298,17 +298,17 @@ struct ReviewView: View {
 
     private func reviewNote(_ b: UploadBatch) -> String {
         if optInMode {
-            return "Everything here stays private on this iPhone unless you tap it to share. Tap the expand icon on any photo to inspect it full screen."
+            return "Everything here stays private on this \(Estate.deviceName) unless you tap it to share. Tap the expand icon on any photo to inspect it full screen."
         }
         if gate.state.told && gate.state.policy == .review_flagged {
             return "These may be private (a screenshot, a document, text). Everything else was shared. Tap a photo to keep it back."
         }
-        return "Everything here is shared with the family unless you tap it to keep it back. What you keep back stays on this iPhone and is never sent."
+        return "Everything here is shared with the family unless you tap it to keep it back. What you keep back stays on this \(Estate.deviceName) and is never sent."
     }
 
     private func ctaTitle(_ b: UploadBatch) -> String {
         if b.marked.isEmpty { return "Share all \(b.assets.count)" }
-        if b.sharing == 0 { return "Keep all \(b.assets.count) on this iPhone" }
+        if b.sharing == 0 { return "Keep all \(b.assets.count) on this \(Estate.deviceName)" }
         return "Share \(b.sharing), keep \(b.marked.count) back"
     }
 
@@ -411,13 +411,14 @@ private struct ReviewZoomView: View {
                             Haptics.tick()
                             gate.toggle(current, in: b.id)
                         } label: {
-                            Label(off ? "Kept private on iPhone — tap to share" : "Sharing with family — tap to keep back",
+                            Label(off ? "Kept private on \(Estate.deviceName) — tap to share" : "Sharing with family — tap to keep back",
                                   systemImage: off ? "eye.slash.fill" : "checkmark.circle.fill")
                                 .font(.callout.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
                                 .background(off ? Color.white.opacity(0.22) : Color.sun, in: Capsule())
                                 .foregroundStyle(.white)
+                                .frame(maxWidth: 480)
                         }
                         .buttonStyle(.plain)
                     }
@@ -482,7 +483,7 @@ struct KeptBackView: View {
             ForEach(ids, id: \.self) { id in
                 HStack(spacing: 12) {
                     LocalThumb(id: id).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
-                    Text((gate.state.optedOut[id] ?? []).isEmpty ? "Not sent: on this iPhone only" : "Not sent, and refused from your other phones")
+                    Text((gate.state.optedOut[id] ?? []).isEmpty ? "Not sent: on this \(Estate.deviceName) only" : "Not sent, and refused from your other devices")
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
                     Button("Share after all") { Task { await gate.shareAfterAll(id) } }.buttonStyle(.borderless).fontWeight(.semibold)
@@ -494,7 +495,7 @@ struct KeptBackView: View {
         .navigationTitle("Kept back")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            Text("A photo kept back is never sent from this iPhone, and your server refuses it from any phone of yours. Only you can take that back, here.")
+            Text("A photo kept back is never sent from this \(Estate.deviceName), and your server refuses it from any device of yours. Only you can take that back, here.")
                 .font(.footnote).foregroundStyle(.secondary).padding(16)
         }
     }

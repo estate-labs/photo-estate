@@ -42,6 +42,8 @@ struct QuestionsView: View {
                 }
             }
             .padding(16)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.paper)

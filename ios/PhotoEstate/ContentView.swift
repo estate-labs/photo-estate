@@ -28,8 +28,20 @@ struct ContentView: View {
                 SearchView(model: router.search)
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .tint(.sun)
         .environmentObject(router)
+        .background {
+            Group {
+                Button("") { router.tab = .library }.keyboardShortcut("1", modifiers: .command)
+                Button("") { router.tab = .albums }.keyboardShortcut("2", modifiers: .command)
+                Button("") { router.tab = .inbox }.keyboardShortcut("3", modifiers: .command)
+                Button("") { router.tab = .search }.keyboardShortcut("f", modifiers: .command)
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
         .sheet(isPresented: $showOnboarding) { OnboardingView() }
         .onChange(of: gate.me, initial: true) { _, newMe in
             if OnboardingView.shouldAutoPresent(me: newMe) { showOnboarding = true }

@@ -17,6 +17,10 @@ enum Estate {
     static let sunLit = UIColor(red: 1, green: 0.69, blue: 0.38, alpha: 1)      // the sun itself, on any ground
     static let gap: CGFloat = 3
     static let densities: [Double] = [64, 96, 128, 180, 260]                   // row heights, pinch steps between them
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    static var deviceName: String { isPad ? "iPad" : "iPhone" }
+    static var deviceSymbol: String { isPad ? "ipad" : "iphone" }
+    static var defaultRowHeight: Double { isPad ? 180 : 128 }
 
     /// The face for words that name a time or a place (a month, a trip, a date): the system's, set heavier.
     static func title(_ size: CGFloat, _ weight: UIFont.Weight = .semibold) -> UIFont { .systemFont(ofSize: size, weight: weight) }
