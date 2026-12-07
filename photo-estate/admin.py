@@ -167,7 +167,7 @@ class Admin:
                                         refuse=lambda sha: self.refused(sha, member))
                 if stored and stored["path"].suffix.lower() in DECODABLE_EXT:   # an upload's stills, less DNG
                     self.arrivals.put((stored["sha256"], stored["path"]))
-                close = code >= 400   # a refused body may still be on the wire
+                close = code >= 400 or msg == "exists"   # early answers (exists, errors) leave the body unread on the wire
         except OSError as e:
             code, msg = 500, f"could not write: {e.strerror}"
         if code == 201:

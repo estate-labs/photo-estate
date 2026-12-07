@@ -1786,6 +1786,8 @@ def make_handler(app: PhotoApp):
             for k, val in r.headers.items():
                 if k != "ETag":
                     self.send_header(k, val)
+            if self.close_connection and "Connection" not in r.headers:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
