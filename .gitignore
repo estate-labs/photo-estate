@@ -15,6 +15,8 @@ ios/*.xcodeproj/xcuserdata/
 ios/build/
 ios/build-device/
 ios/build-sim/
+ios/build-ota/
+ios/build-spm/
 ios/PhotoEstateSim.xcodeproj/
 
 # TypeScript, for checking the pages' script modules (photo-estate/app: npm ci)
