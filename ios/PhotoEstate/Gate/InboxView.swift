@@ -205,9 +205,11 @@ struct ReviewView: View {
     let batchID: String
     @ObservedObject private var gate = GateModel.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var asking = false
     @State private var optInMode = false
     @State private var inspecting: InspectPhoto?
+    @State private var selectedID: String?
 
     private struct InspectPhoto: Identifiable { let id: String }
 
@@ -216,84 +218,231 @@ struct ReviewView: View {
     var body: some View {
         Group {
             if let b = batch {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Picker("Review mode", selection: Binding(
-                            get: { optInMode },
-                            set: { newMode in
-                                optInMode = newMode
-                                Haptics.tick()
-                                gate.markAll(b.id, kept: newMode)
-                            }
-                        )) {
-                            Text("Share all · tap to keep").tag(false)
-                            Text("Keep all · tap to share").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-
-                        Text(reviewNote(b))
-                            .font(.callout).foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 4)], spacing: 4) {
-                            ForEach(b.assets, id: \.self) { id in
-                                ZStack(alignment: .topLeading) {
-                                    Button { Haptics.tick(); gate.toggle(id, in: b.id) } label: { cell(id, b) }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel(b.marked.contains(id) ? "Kept back" : "Shared")
-                                        .accessibilityHint(b.flagged[id] ?? "")
-                                        .contextMenu {
-                                            Button("Inspect full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
-                                                inspecting = InspectPhoto(id: id)
-                                            }
-                                            Button(b.marked.contains(id) ? "Share with family" : "Keep on this \(Estate.deviceName)",
-                                                   systemImage: b.marked.contains(id) ? "checkmark.circle" : "eye.slash") {
-                                                gate.toggle(id, in: b.id)
-                                            }
-                                        }
-                                    Button {
-                                        inspecting = InspectPhoto(id: id)
-                                    } label: {
-                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.white)
-                                            .padding(6)
-                                            .background(.black.opacity(0.55), in: Circle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(5)
-                                    .accessibilityLabel("Inspect full screen")
-                                }
-                            }
-                        }
-                    }
-                    .padding(16)
-                }
-                .safeAreaInset(edge: .bottom) {
-                    Button {
-                        if b.sharing == 0 || gate.state.told { go(b) } else { asking = true }
-                    } label: {
-                        Text(ctaTitle(b))
-                            .fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glassProminent).padding(16).disabled(gate.working != nil)
-                }
-                .navigationTitle(b.title).navigationBarTitleDisplayMode(.inline)
-                .onAppear {
-                    optInMode = !b.assets.isEmpty && b.marked.count == b.assets.count
-                }
-                .fullScreenCover(item: $inspecting) { item in
-                    ReviewZoomView(batchID: b.id, initialID: item.id)
-                }
-                .alert("Before you share", isPresented: $asking) {
-                    Button("Share") { go(b) }
-                    Button("Not yet", role: .cancel) {}
-                } message: {
-                    Text("Shared photos become part of the family estate. You can withdraw one from view later, but not erase it.")
+                if sizeClass == .regular {
+                    splitReview(b)
+                } else {
+                    compactGrid(b)
                 }
             } else {
                 ContentUnavailableView("Done", systemImage: "checkmark.circle", description: Text("This batch has been reviewed."))
             }
         }
         .background(Color.paper)
+        .navigationTitle(batch?.title ?? "Review").navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if let b = batch {
+                optInMode = !b.assets.isEmpty && b.marked.count == b.assets.count
+                if selectedID == nil { selectedID = b.assets.first }
+            }
+        }
+        .fullScreenCover(item: $inspecting) { item in
+            ReviewZoomView(batchID: batchID, initialID: item.id)
+        }
+        .alert("Before you share", isPresented: $asking) {
+            if let b = batch {
+                Button("Share") { go(b) }
+            }
+            Button("Not yet", role: .cancel) {}
+        } message: {
+            Text("Shared photos become part of the family estate. You can withdraw one from view later, but not erase it.")
+        }
+    }
+
+    @ViewBuilder
+    private func splitReview(_ b: UploadBatch) -> some View {
+        if #available(iOS 27.1, *) {
+            ArrangementView {
+                compactGrid(b)
+            } secondary: {
+                previewPane(b)
+            }
+            .arrangementViewStyle(.split)
+        } else {
+            HStack(spacing: 0) {
+                compactGrid(b)
+                Divider()
+                previewPane(b)
+            }
+        }
+    }
+
+    private func compactGrid(_ b: UploadBatch) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Review mode", selection: Binding(
+                    get: { optInMode },
+                    set: { newMode in
+                        optInMode = newMode
+                        Haptics.tick()
+                        gate.markAll(b.id, kept: newMode)
+                    }
+                )) {
+                    Text("Share all · tap to keep").tag(false)
+                    Text("Keep all · tap to share").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                Text(reviewNote(b))
+                    .font(.callout).foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 4)], spacing: 4) {
+                    ForEach(b.assets, id: \.self) { id in
+                        let isSelected = sizeClass == .regular && selectedID == id
+                        ZStack(alignment: .topLeading) {
+                            Button {
+                                Haptics.tick()
+                                selectedID = id
+                                gate.toggle(id, in: b.id)
+                            } label: {
+                                cell(id, b)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(isSelected ? Color.sun : Color.clear, lineWidth: 2.5)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(b.marked.contains(id) ? "Kept back" : "Shared")
+                            .accessibilityHint(b.flagged[id] ?? "")
+                            .contextMenu {
+                                Button("Inspect full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                                    inspecting = InspectPhoto(id: id)
+                                }
+                                Button(b.marked.contains(id) ? "Share with family" : "Keep on this \(Estate.deviceName)",
+                                       systemImage: b.marked.contains(id) ? "checkmark.circle" : "eye.slash") {
+                                    gate.toggle(id, in: b.id)
+                                }
+                            }
+                            Button {
+                                if sizeClass == .regular {
+                                    Haptics.tick()
+                                    selectedID = id
+                                } else {
+                                    inspecting = InspectPhoto(id: id)
+                                }
+                            } label: {
+                                Image(systemName: sizeClass == .regular ? "eye" : "arrow.up.left.and.arrow.down.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(6)
+                                    .background(.black.opacity(0.55), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(5)
+                            .accessibilityLabel(sizeClass == .regular ? "Preview photo" : "Inspect full screen")
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                if b.sharing == 0 || gate.state.told { go(b) } else { asking = true }
+            } label: {
+                Text(ctaTitle(b))
+                    .fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent).padding(16).disabled(gate.working != nil)
+        }
+    }
+
+    /// Live zoomable triage inspector on the right half of an unfolded iPhone Duo: lets you inspect
+    /// faces/documents closely and toggle keep vs. share without leaving the batch grid.
+    @ViewBuilder
+    private func previewPane(_ b: UploadBatch) -> some View {
+        let activeID = selectedID.flatMap { b.assets.contains($0) ? $0 : nil } ?? b.assets.first
+        if let id = activeID, let idx = b.assets.firstIndex(of: id) {
+            let off = b.marked.contains(id)
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text("\(idx + 1) of \(b.assets.count)")
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                    if let why = b.flagged[id] {
+                        Label(why, systemImage: "text.viewfinder")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Color.sunLit, in: Capsule())
+                            .foregroundStyle(.black)
+                    }
+                    Spacer()
+                    Button {
+                        Haptics.tick()
+                        selectedID = b.assets[max(0, idx - 1)]
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(idx <= 0)
+                    .opacity(idx <= 0 ? 0.35 : 1)
+
+                    Button {
+                        Haptics.tick()
+                        selectedID = b.assets[min(b.assets.count - 1, idx + 1)]
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(idx >= b.assets.count - 1)
+                    .opacity(idx >= b.assets.count - 1 ? 0.35 : 1)
+
+                    Button {
+                        inspecting = InspectPhoto(id: id)
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Inspect full screen")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color(white: 0.08))
+
+                ZoomableLocalPhoto(id: id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+
+                VStack(spacing: 8) {
+                    if let date = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject?.creationDate {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    Button {
+                        Haptics.tick()
+                        gate.toggle(id, in: b.id)
+                    } label: {
+                        Label(off ? "Kept private on \(Estate.deviceName) — tap to share" : "Sharing with family — tap to keep back",
+                              systemImage: off ? "eye.slash.fill" : "checkmark.circle.fill")
+                            .font(.callout.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(off ? Color.white.opacity(0.2) : Color.sun, in: Capsule())
+                            .foregroundStyle(off ? Color.white : Color.black)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(14)
+                .background(Color(white: 0.08))
+            }
+            .background(Color.black)
+        } else {
+            ContentUnavailableView("Select a photo", systemImage: "photo")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.paper)
+        }
     }
 
     private func reviewNote(_ b: UploadBatch) -> String {

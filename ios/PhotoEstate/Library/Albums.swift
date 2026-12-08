@@ -62,8 +62,21 @@ final class AlbumsModel: ObservableObject {
     @Published private(set) var working = false              // something asked of the server has not answered yet
     @Published var problem: String?                          // what it said when it would not
     @Published var notice: String?                           // what it did, said briefly
-    @Published var rowHeight = UserDefaults.standard.object(forKey: "view.rowHeight") as? Double ?? Estate.defaultRowHeight {
-        didSet { UserDefaults.standard.set(rowHeight, forKey: "view.rowHeight") }
+    @Published var compactRowHeight = Estate.savedRowHeight(regular: false) {
+        didSet { Estate.saveRowHeight(compactRowHeight, regular: false) }
+    }
+    @Published var regularRowHeight = Estate.savedRowHeight(regular: true) {
+        didSet { Estate.saveRowHeight(regularRowHeight, regular: true) }
+    }
+
+    func rowHeight(regular: Bool) -> Double { regular ? regularRowHeight : compactRowHeight }
+
+    func setRowHeight(_ h: Double, regular: Bool) {
+        if regular { regularRowHeight = h } else { compactRowHeight = h }
+    }
+
+    func rowHeightBinding(regular: Bool) -> Binding<Double> {
+        Binding(get: { self.rowHeight(regular: regular) }, set: { self.setRowHeight($0, regular: regular) })
     }
 
     private struct Member {
@@ -511,14 +524,15 @@ private struct AlbumPage: View {
     @State private var playingStory: Story?
 
     var body: some View {
+        let regular = sizeClass == .regular
         let canStory = model.open?.hiding == false && !model.shas.isEmpty
         ZStack(alignment: .top) {
-            GridView(data: model.grid, rowHeight: model.rowHeight, title: model.open?.title ?? "", subtitle: model.subtitle,
+            GridView(data: model.grid, rowHeight: model.rowHeight(regular: regular), title: model.open?.title ?? "", subtitle: model.subtitle,
                      headerAccessory: canStory ? AnyView(storyBar) : nil,
                      headerAccessoryHeight: canStory ? 44 : 0,
                      topInset: barHeight,
                      onRefresh: { await model.fetch() },
-                     onRowHeight: { model.rowHeight = $0 },
+                     onRowHeight: { model.setRowHeight($0, regular: regular) },
                      viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, reason: model.reason, route: router.find)) })
                 .ignoresSafeArea()
             if model.grid.tiles.isEmpty { empty }
@@ -646,7 +660,7 @@ private struct AlbumPage: View {
             Spacer(minLength: 0)
             HStack(spacing: 6) {
                 Menu {
-                    PhotoSizePicker(rowHeight: $model.rowHeight)
+                    PhotoSizePicker(rowHeight: model.rowHeightBinding(regular: sizeClass == .regular))
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease").foregroundStyle(Color.primary).frame(width: 46, height: 44).contentShape(Rectangle())
                 }
