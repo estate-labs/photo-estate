@@ -157,4 +157,5 @@ input::placeholder { color: var(--muted); }
 .story .clip .clock { color: var(--muted); font-size: 13.5px; font-weight: 600; }
 @keyframes beat { 50% { opacity: .35; } }
 
+@media (min-width: 760px) { html.estate-rail-ready .lbar { left: var(--estate-rail-w, 52px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
