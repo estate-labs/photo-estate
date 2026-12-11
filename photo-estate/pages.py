@@ -22,6 +22,7 @@ says about caching, and would go on showing the old one.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -30,11 +31,19 @@ MARK = b"/*@estate.css*/"
 MODULE = re.compile(r"/app/([a-z][a-z0-9-]*\.js)")
 MODULE_TYPE = "text/javascript; charset=utf-8"     # browsers refuse a module sent as anything but JavaScript
 NOT_MODULES = {"sw.js"}                            # the service worker: served from the site root, not imported
+RAIL_URL = os.environ.get("ESTATE_RAIL_URL", "https://home.iunknown.com/_estate/rail.js").strip()
+RAIL_TAG = (
+    f'<script defer src="{RAIL_URL}" data-estate-active="photos"></script>\n'.encode()
+    if RAIL_URL
+    else b""
+)
 
 
 def page(name: str) -> bytes:
     """The page's bytes with the shared stylesheet in place. Read each time, so edits show up on reload."""
     body = (HERE / name).read_bytes().replace(MARK, (HERE / "app" / "estate.css").read_bytes(), 1)
+    if RAIL_TAG and b"</body>" in body:
+        body = body.replace(b"</body>", RAIL_TAG + b"</body>", 1)
     return re.sub(rb'href="/(icon-\d+\.png)"', _versioned, body)
 
 
