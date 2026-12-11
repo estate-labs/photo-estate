@@ -10,32 +10,46 @@
    pages.py puts this file into each page where the page has its estate.css marker, so a page is still one request. */
 :root {
   color-scheme: light dark;
-  --paper: #f8f6f1; --raised: #fffdf9; --tile: #ebe8df;
-  --ink: #1b1915; --ink-2: #57534a; --muted: #8a8578; --faint: #cbc6b9;
-  --well: rgba(51,38,13,.06); --well-2: rgba(51,38,13,.11); --line: rgba(51,38,13,.1); --line-2: rgba(51,38,13,.2);
-  --sun: #c76914; --sun-lit: #ffb061; --on-sun: #2b1904; --sun-wash: rgba(199,105,20,.13);
-  --yes: #2f7d4f; --no: #c8402f;
-  --shadow: 0 1px 2px rgba(51,38,13,.08), 0 14px 40px rgba(51,38,13,.16);
-  --pad: 36px; --gap: 3px; --r: 20px;
+  --paper: #f5f3f7; --raised: #ffffff; --tile: #eae7f0;
+  --ink: #171926; --ink-2: #4e556c; --muted: #6c738b; --faint: #c4c8d6;
+  --well: rgba(20,24,42,.05); --well-2: rgba(20,24,42,.095); --line: rgba(20,24,42,.09); --line-2: rgba(20,24,42,.18);
+  --sun: #d96b38; --sun-lit: #f08a5d; --on-sun: #ffffff; --sun-wash: rgba(240,138,93,.15);
+  --yes: #0f9d58; --no: #dc2626;
+  --glow-1: rgba(240,138,93,.16); --glow-2: rgba(155,130,243,.13); --glow-3: rgba(38,198,218,.12);
+  --shadow: 0 1px 2px rgba(15,20,40,.06), 0 14px 36px -18px rgba(15,20,40,.18);
+  --pad: 36px; --gap: 3px; --r: 18px;
   --ease: cubic-bezier(.2,.7,.2,1);
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #09090a; --raised: #1a1a1c; --tile: #151517;
-    --ink: #f4f2ee; --ink-2: #bab7b0; --muted: #86837c; --faint: #45443f;
-    --well: rgba(255,255,255,.065); --well-2: rgba(255,255,255,.115); --line: rgba(255,255,255,.085); --line-2: rgba(255,255,255,.17);
-    --sun: #ffb061; --sun-wash: rgba(255,176,97,.15);
-    --yes: #4cc37f; --no: #ff7a63;
-    --shadow: 0 0 0 1px rgba(255,255,255,.06), 0 18px 50px rgba(0,0,0,.6);
+    --paper: #090c16; --raised: #111626; --tile: #141a2c;
+    --ink: #f4f2ee; --ink-2: #b8bfd6; --muted: #8e96b0; --faint: #4c546e;
+    --well: rgba(255,255,255,.055); --well-2: rgba(255,255,255,.105); --line: rgba(255,255,255,.085); --line-2: rgba(255,255,255,.16);
+    --sun: #f08a5d; --sun-lit: #f59c72; --on-sun: #1a0d06; --sun-wash: rgba(240,138,93,.17);
+    --yes: #34c77b; --no: #f87171;
+    --glow-1: rgba(240,138,93,.14); --glow-2: rgba(155,130,243,.14); --glow-3: rgba(38,198,218,.11);
+    --shadow: 0 2px 6px rgba(0,0,0,.32), 0 18px 44px -18px rgba(0,0,0,.68);
   }
 }
 @media (max-width: 760px) { :root { --pad: 16px; } }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--paper); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
-body { margin: 0; color: var(--ink); font: 15px/1.45 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(620px 300px at 12% -6%, var(--glow-1), transparent 70%),
+    radial-gradient(680px 340px at 52% -10%, var(--glow-2), transparent 72%),
+    radial-gradient(600px 300px at 90% -2%, var(--glow-3), transparent 70%),
+    var(--paper);
+  color: var(--ink);
+  font: 15px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
 button, input { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 a { color: inherit; text-decoration: none; }
@@ -90,7 +104,7 @@ input::placeholder { color: var(--muted); }
 .sw.on::after { transform: translateX(16px); }
 
 /* things that hold content */
-.well { background: var(--well); border-radius: var(--r); }
+.well { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
 .mark { width: 120px; color: var(--ink); margin: 0 auto; }               /* hills under a low sun: where there is nothing to show */
 .mark .s { fill: var(--sun-lit); }
 .blank { padding: 88px 0; text-align: center; color: var(--muted); }
