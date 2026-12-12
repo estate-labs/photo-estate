@@ -10,23 +10,22 @@ struct AlbumStoryStudioView: View {
     var onSaved: (Story) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @StateObject private var studio = StudioRecorder()
     @State private var index = 0
     @State private var guestName = ""
     @State private var editingGuest = false
+    @State private var hingePartiallyOpen = false
 
     private var limitedShas: [String] { Array(shas.prefix(60)) }
+    private var useSplit: Bool { sizeClass == .regular || hingePartiallyOpen }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 0) {
-                topBar
-                stage
-                filmstrip
-                controls
-            }
+            studioLayout
         }
+        .modifier(StudioHingeObserver(partiallyOpen: $hingePartiallyOpen))
         .tint(.sun)
         .onDisappear { studio.teardown() }
         .alert("Recording as (Kitchen Table Mode)", isPresented: $editingGuest) {
@@ -35,6 +34,104 @@ struct AlbumStoryStudioView: View {
             Button("Clear", role: .destructive) { guestName = "" }
         } message: {
             Text("Hand your iPhone or iPad to a family member. Their name is saved alongside yours.")
+        }
+    }
+
+    @ViewBuilder
+    private var studioLayout: some View {
+        if useSplit {
+            if #available(iOS 27.1, *) {
+                ArrangementView {
+                    stageWithCounter
+                } secondary: {
+                    SplitStudioDeck(
+                        topBar: topBar,
+                        filmstrip: filmstrip,
+                        photoGrid: photoGrid,
+                        controls: controls,
+                        hingePartiallyOpen: hingePartiallyOpen
+                    )
+                }
+                .arrangementViewStyle(.split)
+            } else {
+                HStack(spacing: 0) {
+                    stageWithCounter
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Divider().overlay(Color.white.opacity(0.12))
+                    VStack(spacing: 0) {
+                        topBar
+                        photoGrid
+                        controls
+                    }
+                    .frame(width: 340)
+                    .background(Color(white: 0.06))
+                }
+            }
+        } else {
+            VStack(spacing: 0) {
+                topBar
+                stage
+                filmstrip
+                controls
+            }
+        }
+    }
+
+    private var stageWithCounter: some View {
+        ZStack(alignment: .topLeading) {
+            stage
+            if studio.state == .recording {
+                HStack(spacing: 6) {
+                    Circle().fill(.red).frame(width: 8, height: 8)
+                    Text("REC · \(StoryText.clock(studio.seconds))")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.black.opacity(0.6), in: Capsule())
+                .padding(14)
+            }
+        }
+        .background(Color.black)
+    }
+
+    private var photoGrid: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) {
+                    ForEach(Array(limitedShas.enumerated()), id: \.offset) { i, sha in
+                        Button {
+                            Haptics.tick()
+                            withAnimation(.snappy(duration: 0.2)) { index = i }
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                Thumb(sha: sha)
+                                    .aspectRatio(1, contentMode: .fill)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Text("\(i + 1)")
+                                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(i == index ? Color.black : Color.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(i == index ? Color.sun : Color.black.opacity(0.6), in: Capsule())
+                                    .padding(4)
+                            }
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(i == index ? Color.sun : Color.clear, lineWidth: 2.5)
+                            )
+                            .opacity(i == index ? 1 : 0.72)
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                    }
+                }
+                .padding(14)
+            }
+            .onChange(of: index) { _, i in
+                withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(i, anchor: .center) }
+            }
         }
     }
 
@@ -375,133 +472,20 @@ struct NarratedAlbumPlayerView: View {
     var initialSeek: Double = 0
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @StateObject private var player = SyncChapterPlayer()
     @State private var currentIdx = 0
+    @State private var hingePartiallyOpen = false
 
     private var chapters: [StoryChapter] { story.chapters }
+    private var useSplit: Bool { sizeClass == .regular || hingePartiallyOpen }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 0) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(StoryText.speaker(story))
-                            .font(.title(18, .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if chapters.indices.contains(currentIdx) {
-                            Text("Chapter \(currentIdx + 1) of \(chapters.count) · \(StoryText.clock(chapters[currentIdx].startSec))")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                    }
-                    Spacer()
-                    Button {
-                        player.stop()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.callout.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(9)
-                            .background(Color.white.opacity(0.16), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-
-                ZStack {
-                    if chapters.indices.contains(currentIdx) {
-                        StudioPhoto(sha: chapters[currentIdx].sha)
-                            .id(chapters[currentIdx].sha)
-                            .transition(.opacity)
-                    } else {
-                        ProgressView().tint(.white)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(.easeInOut(duration: 0.35), value: currentIdx)
-
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(chapters.enumerated()), id: \.offset) { i, ch in
-                                Button {
-                                    Haptics.tick()
-                                    player.seek(to: ch.startSec)
-                                    currentIdx = i
-                                } label: {
-                                    ZStack(alignment: .bottom) {
-                                        Thumb(sha: ch.sha)
-                                            .frame(width: 52, height: 52)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                        Text(StoryText.clock(ch.startSec))
-                                            .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 4)
-                                            .background(.black.opacity(0.68), in: Capsule())
-                                            .padding(.bottom, 3)
-                                    }
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(i == currentIdx ? Color.sun : Color.clear, lineWidth: 2)
-                                    )
-                                    .opacity(i == currentIdx ? 1 : 0.62)
-                                }
-                                .buttonStyle(.plain)
-                                .id(i)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                    }
-                    .onChange(of: currentIdx) { _, i in
-                        withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(i, anchor: .center) }
-                    }
-                }
-                .background(Color.white.opacity(0.05))
-
-                VStack(spacing: 10) {
-                    if let t = StoryText.transcript(story) {
-                        Text(t.text)
-                            .font(.callout)
-                            .foregroundStyle(.white.opacity(t.final ? 0.92 : 0.65))
-                            .lineLimit(3)
-                            .multilineTextAlignment(.center)
-                    }
-                    HStack(spacing: 12) {
-                        Button {
-                            player.toggle()
-                        } label: {
-                            Image(systemName: player.playing ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 36))
-                                .foregroundStyle(Color.sun)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(player.loading)
-
-                        Text(StoryText.clock(player.currentTime))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.75))
-
-                        Slider(value: Binding(
-                            get: { player.currentTime },
-                            set: { player.seek(to: $0) }
-                        ), in: 0...max(player.duration, 1))
-                        .tint(.sun)
-
-                        Text(StoryText.clock(player.duration))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .background(Color.white.opacity(0.06))
-            }
+            playerLayout
         }
+        .modifier(StudioHingeObserver(partiallyOpen: $hingePartiallyOpen))
         .task {
             if let idx = StoryText.chapterAt(chapters, seconds: initialSeek) { currentIdx = idx }
             if let url = story.recording {
@@ -514,6 +498,179 @@ struct NarratedAlbumPlayerView: View {
             }
         }
         .onDisappear { player.stop() }
+    }
+
+    @ViewBuilder
+    private var playerLayout: some View {
+        if useSplit {
+            if #available(iOS 27.1, *) {
+                ArrangementView {
+                    photoStage
+                } secondary: {
+                    VStack(spacing: 0) {
+                        playerHeader
+                        Divider().overlay(Color.white.opacity(0.1))
+                        chapterStrip
+                        if let t = StoryText.transcript(story) {
+                            ScrollView {
+                                Text(t.text)
+                                    .font(.body)
+                                    .foregroundStyle(.white.opacity(t.final ? 0.92 : 0.68))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(16)
+                            }
+                        } else {
+                            Spacer(minLength: 0)
+                        }
+                        scrubberBar
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .background(Color.white.opacity(0.06))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(white: 0.06))
+                }
+                .arrangementViewStyle(.split)
+            } else {
+                compactPlayer
+            }
+        } else {
+            compactPlayer
+        }
+    }
+
+    private var compactPlayer: some View {
+        VStack(spacing: 0) {
+            playerHeader
+            photoStage
+            chapterStrip
+            VStack(spacing: 10) {
+                if let t = StoryText.transcript(story) {
+                    Text(t.text)
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(t.final ? 0.92 : 0.65))
+                        .lineLimit(3)
+                        .multilineTextAlignment(.center)
+                }
+                scrubberBar
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Color.white.opacity(0.06))
+        }
+    }
+
+    private var playerHeader: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(StoryText.speaker(story))
+                    .font(.title(18, .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if chapters.indices.contains(currentIdx) {
+                    Text("Chapter \(currentIdx + 1) of \(chapters.count) · \(StoryText.clock(chapters[currentIdx].startSec))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            Spacer()
+            Button {
+                player.stop()
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(9)
+                    .background(Color.white.opacity(0.16), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var photoStage: some View {
+        ZStack {
+            if chapters.indices.contains(currentIdx) {
+                StudioPhoto(sha: chapters[currentIdx].sha)
+                    .id(chapters[currentIdx].sha)
+                    .transition(.opacity)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.35), value: currentIdx)
+    }
+
+    private var chapterStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(chapters.enumerated()), id: \.offset) { i, ch in
+                        Button {
+                            Haptics.tick()
+                            player.seek(to: ch.startSec)
+                            currentIdx = i
+                        } label: {
+                            ZStack(alignment: .bottom) {
+                                Thumb(sha: ch.sha)
+                                    .frame(width: 52, height: 52)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                Text(StoryText.clock(ch.startSec))
+                                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 4)
+                                    .background(.black.opacity(0.68), in: Capsule())
+                                    .padding(.bottom, 3)
+                            }
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(i == currentIdx ? Color.sun : Color.clear, lineWidth: 2)
+                            )
+                            .opacity(i == currentIdx ? 1 : 0.62)
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .onChange(of: currentIdx) { _, i in
+                withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(i, anchor: .center) }
+            }
+        }
+        .background(Color.white.opacity(0.05))
+    }
+
+    private var scrubberBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                player.toggle()
+            } label: {
+                Image(systemName: player.playing ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(Color.sun)
+            }
+            .buttonStyle(.plain)
+            .disabled(player.loading)
+
+            Text(StoryText.clock(player.currentTime))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.75))
+
+            Slider(value: Binding(
+                get: { player.currentTime },
+                set: { player.seek(to: $0) }
+            ), in: 0...max(player.duration, 1))
+            .tint(.sun)
+
+            Text(StoryText.clock(player.duration))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.75))
+        }
     }
 }
 
@@ -731,6 +888,54 @@ private struct StudioPhoto: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: sha) {
             image = await ImageStore.shared.image(.preview, sha)
+        }
+    }
+}
+
+/// Adapts the secondary studio pane between a horizontal multi-column contact sheet (when unfolded side-by-side)
+/// and a flat tabletop deck with horizontal filmstrip (when half-folded on a kitchen table).
+@available(iOS 27.1, *)
+private struct SplitStudioDeck<TopBar: View, Filmstrip: View, PhotoGrid: View, Controls: View>: View {
+    let topBar: TopBar
+    let filmstrip: Filmstrip
+    let photoGrid: PhotoGrid
+    let controls: Controls
+    let hingePartiallyOpen: Bool
+    @Environment(\.splitArrangementAxis) private var splitAxis
+
+    private var isTabletop: Bool { splitAxis == .vertical || hingePartiallyOpen }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            Divider().overlay(Color.white.opacity(0.1))
+            if isTabletop {
+                Spacer(minLength: 0)
+                filmstrip
+                controls
+            } else {
+                photoGrid
+                controls
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(white: 0.06))
+    }
+}
+
+private struct StudioHingeObserver: ViewModifier {
+    @Binding var partiallyOpen: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.onHingeChange { _, newContext in
+                let half = newContext.hinge?.status == .partiallyOpen
+                if half != partiallyOpen {
+                    withAnimation(.snappy(duration: 0.25)) { partiallyOpen = half }
+                }
+            }
+        } else {
+            content
         }
     }
 }
