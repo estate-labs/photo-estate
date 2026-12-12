@@ -22,6 +22,24 @@ enum Estate {
     static var deviceSymbol: String { isPad ? "ipad" : "iphone" }
     static var defaultRowHeight: Double { isPad ? 180 : 128 }
 
+    /// Independent grid density per horizontal size class so unfolding iPhone Duo uses larger tiles
+    /// without making the folded 5.4" outer display oversized when closed again.
+    static func defaultRowHeight(regular: Bool) -> Double { regular ? 180 : 128 }
+
+    static func savedRowHeight(regular: Bool) -> Double {
+        let d = UserDefaults.standard
+        let key = regular ? "view.rowHeight.regular" : "view.rowHeight.compact"
+        if let v = d.object(forKey: key) as? Double { return v }
+        if !regular, let legacy = d.object(forKey: "view.rowHeight") as? Double { return legacy }
+        if regular && isPad, let legacy = d.object(forKey: "view.rowHeight") as? Double { return legacy }
+        return defaultRowHeight(regular: regular)
+    }
+
+    static func saveRowHeight(_ h: Double, regular: Bool) {
+        let key = regular ? "view.rowHeight.regular" : "view.rowHeight.compact"
+        UserDefaults.standard.set(h, forKey: key)
+    }
+
     /// The face for words that name a time or a place (a month, a trip, a date): the system's, set heavier.
     static func title(_ size: CGFloat, _ weight: UIFont.Weight = .semibold) -> UIFont { .systemFont(ofSize: size, weight: weight) }
 }

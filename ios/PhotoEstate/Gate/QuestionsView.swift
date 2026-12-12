@@ -7,6 +7,7 @@ import SwiftUI
 struct QuestionsView: View {
     let group: String
     var onDone: () -> Void = {}
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var item: QuestionItem?
     @State private var loaded = false
     @State private var problem: String?
@@ -16,8 +17,38 @@ struct QuestionsView: View {
 
     private var questions: [Question] { (item?.questions ?? []).filter { !gone.contains($0.id) } }
     private var waiting: Int { questions.filter { answered[$0.id] == nil }.count }
+    private var splitLook: Bool { sizeClass == .regular && looking != nil }
 
     var body: some View {
+        Group {
+            if splitLook, let sha = looking {
+                if #available(iOS 27.1, *) {
+                    ArrangementView {
+                        questionScroll
+                    } secondary: {
+                        QuestionPhotoPane(sha: sha, onClose: { withAnimation(.snappy(duration: 0.25)) { looking = nil } })
+                    }
+                    .arrangementViewStyle(.split)
+                } else {
+                    HStack(spacing: 0) {
+                        questionScroll
+                        Divider()
+                        QuestionPhotoPane(sha: sha, onClose: { withAnimation(.snappy(duration: 0.25)) { looking = nil } })
+                    }
+                }
+            } else {
+                questionScroll
+            }
+        }
+        .background(Color.paper)
+        .navigationTitle(StoryText.heading(item))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .sheet(item: Binding(get: { sizeClass == .regular ? nil : looking.map(Look.init) }, set: { looking = $0?.sha })) { PhotoLook(sha: $0.sha) }
+        .tint(.sun)
+    }
+
+    private var questionScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if !loaded {
@@ -31,7 +62,9 @@ struct QuestionsView: View {
                     Text("Answer in your own words, typed or spoken. Your answer is kept as a story about these photos, with your name and the day.")
                         .font(.callout).foregroundStyle(.secondary)
                     ForEach(questions) { q in
-                        QuestionCard(question: q, answer: answered[q.id], look: { looking = $0 },
+                        QuestionCard(question: q, answer: answered[q.id], look: { sha in
+                            withAnimation(.snappy(duration: 0.25)) { looking = sha }
+                        },
                                      onAnswered: { answered[q.id] = $0; if waiting == 0 { onDone() } },
                                      onGone: { gone.insert(q.id); if waiting == 0 { onDone() } })
                     }
@@ -46,13 +79,7 @@ struct QuestionsView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.paper)
-        .navigationTitle(StoryText.heading(item))
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
         .refreshable { await load() }
-        .sheet(item: Binding(get: { looking.map(Look.init) }, set: { looking = $0?.sha })) { PhotoLook(sha: $0.sha) }
-        .tint(.sun)
     }
 
     private func load() async {
@@ -162,5 +189,54 @@ struct PhotoLook: View {
                 .foregroundStyle(.white).padding(16).accessibilityLabel("Close")
         }
         .task { image = await ImageStore.shared.image(.preview, sha) }
+    }
+}
+
+/// Companion zoomable photo pane shown beside a question on unfolded iPhone Duo so you can study faces
+/// and details while typing or recording your answer.
+private struct QuestionPhotoPane: View {
+    let sha: String
+    var onClose: () -> Void
+    @State private var image: UIImage?
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .scaleEffect(scale)
+                    .gesture(
+                        MagnifyGesture()
+                            .onChanged { scale = max(1, min(5, lastScale * $0.magnification)) }
+                            .onEnded { _ in lastScale = scale }
+                    )
+                    .onTapGesture(count: 2) {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            scale = scale > 1.2 ? 1 : 2.5
+                            lastScale = scale
+                        }
+                    }
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .overlay(alignment: .topTrailing) {
+            Button { Haptics.tick(); onClose() } label: { Image(systemName: "xmark").modifier(GlassCircle()) }
+                .foregroundStyle(.white)
+                .padding(14)
+                .accessibilityLabel("Close photo preview")
+        }
+        .task(id: sha) {
+            scale = 1; lastScale = 1
+            image = ImageStore.shared.ready(sha)
+            if image == nil { image = await ImageStore.shared.thumb(sha) }
+            if let sharp = await ImageStore.shared.image(.preview, sha), !Task.isCancelled { image = sharp }
+        }
     }
 }

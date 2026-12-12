@@ -155,13 +155,35 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
             let anchor = width > 0 ? topPhoto() : nil
             LaunchPerf.mark("grid.firstLayout (w=\(Int(collection.bounds.width)), tiles=\(data.tiles.count))", onlyOnce: true)
             width = collection.bounds.width
-            layout()
-            collection.reloadData()
             placeHeading()
-            if let anchor, let path = path(ofPhoto: anchor.sha) {
-                collection.layoutIfNeeded()
-                if let attr = collection.layoutAttributesForItem(at: path) {
-                    collection.setContentOffset(CGPoint(x: 0, y: max(-collection.adjustedContentInset.top, attr.frame.minY - anchor.offset)), animated: false)
+            if data.tiles.count > 2000 {
+                layoutGen += 1
+                let gen = layoutGen
+                let tiles = data.tiles, grain = data.grain, runs = data.runs, W = width, h = rowHeight
+                Task.detached(priority: .userInitiated) {
+                    let built = GridController.buildSections(tiles: tiles, grain: grain, runs: runs, width: W, rowHeight: h)
+                    await MainActor.run { [weak self] in
+                        guard let self, self.layoutGen == gen else { return }
+                        self.sections = built
+                        self.collection.reloadData()
+                        if let anchor, let path = self.path(ofPhoto: anchor.sha) {
+                            self.collection.layoutIfNeeded()
+                            if let attr = self.collection.layoutAttributesForItem(at: path) {
+                                self.collection.setContentOffset(CGPoint(x: 0, y: max(-self.collection.adjustedContentInset.top, attr.frame.minY - anchor.offset)), animated: false)
+                            }
+                        }
+                        self.placeFooter()
+                        self.placeScrubber()
+                    }
+                }
+            } else {
+                layout()
+                collection.reloadData()
+                if let anchor, let path = path(ofPhoto: anchor.sha) {
+                    collection.layoutIfNeeded()
+                    if let attr = collection.layoutAttributesForItem(at: path) {
+                        collection.setContentOffset(CGPoint(x: 0, y: max(-collection.adjustedContentInset.top, attr.frame.minY - anchor.offset)), animated: false)
+                    }
                 }
             }
         }
@@ -456,7 +478,7 @@ final class GridController: UIViewController, UICollectionViewDataSource, UIColl
         let size = scrubber.sizeThatFits(.zero)
         let fraction = scrollable > 0 ? min(max((collection.contentOffset.y + collection.adjustedContentInset.top) / scrollable, 0), 1) : 0
         scrubber.bounds.size = size
-        scrubber.center = CGPoint(x: view.bounds.width - size.width / 2 - 6, y: track.top + track.height * fraction + size.height / 2)
+        scrubber.center = CGPoint(x: view.bounds.width - view.safeAreaInsets.right - size.width / 2 - 6, y: track.top + track.height * fraction + size.height / 2)
     }
 
     private func showScrubber() {
