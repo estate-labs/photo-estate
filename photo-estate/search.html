@@ -48,7 +48,8 @@ body { min-height: 100dvh; }
 
 /* ── the Library's bar, floating over the photos ────────────────────── */
 .lbar { position: fixed; z-index: 15; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left)); pointer-events: none; }
+  min-height: calc(48px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); pointer-events: none; }
 .lbar::before { content: ""; position: absolute; inset: 0 0 -18px; z-index: -1; pointer-events: none;
   background: linear-gradient(var(--paper), color-mix(in srgb, var(--paper) 85%, transparent) 60%, transparent); }
 .lbar > * { pointer-events: auto; }
@@ -226,7 +227,7 @@ main { padding: 0 0 calc(var(--tabs) + 40px); overflow-x: clip; }
 /* ── Search: the field, always at the top; under it, the filters of whatever is showing ── */
 .sbar { position: sticky; top: 0; z-index: 15; padding: calc(8px + env(safe-area-inset-top)) 0 10px;
   background: color-mix(in srgb, var(--paper) 88%, transparent); -webkit-backdrop-filter: saturate(1.5) blur(20px); backdrop-filter: saturate(1.5) blur(20px); }
-.srow { display: flex; align-items: center; gap: 8px; padding: 0 calc(var(--cpad) + env(safe-area-inset-right)) 0 calc(var(--cpad) + env(safe-area-inset-left)); }
+.srow { display: flex; align-items: center; gap: 8px; padding: 0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); }
 .srow .round { width: 38px; height: 44px; border-radius: 12px; color: var(--ink); flex: none; }
 .search { position: relative; flex: 1 1 0; min-width: 0; height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 15px;
   border-radius: 999px; background: var(--well); transition: box-shadow .18s, background .18s; cursor: text; }
