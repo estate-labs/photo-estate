@@ -210,7 +210,7 @@ $("#main").addEventListener("click", async e => {
 });
 
 if (ASKED) {
-  $(".crumb").innerHTML = `<a href="/inbox">Inbox</a><i>/</i>Questions`;
+  $(".crumb").innerHTML = `<a href="/inbox">Inbox</a><i>›</i>Questions`;
   $(".topbar a.round").href = "/inbox";
   drawAsk();
   ask.load(ASKED);
