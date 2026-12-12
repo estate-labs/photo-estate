@@ -16,8 +16,12 @@ struct ViewerScreen: View {
     @ObservedObject private var sync = SyncEngine.shared
     var route: (Query) -> Void              // a link out of the viewer: show these photos instead
 
+    private enum SidePane: Equatable {
+        case info, stories, map, compare
+    }
+
     @State private var chrome = true
-    @State private var info: Photo?           // the photo whose details are showing
+    @State private var info: Photo?           // compact-mode sheet: the photo whose details are showing
     @State private var photo: Photo?
     @State private var sharing = false
     @State private var stack: [Tile] = []     // the photos of this one's stack, best first; empty for a photo on its own
@@ -30,6 +34,10 @@ struct ViewerScreen: View {
     @State private var privBusy = false
     @State private var stories: [Story] = []  // stories told about this photo (StoriesSheet & InfoView share it)
     @State private var showingStories = false
+    @State private var sidePane: SidePane? = nil
+    @State private var fullMap = false
+    @State private var compareTile: Tile? = nil
+    @State private var hingePartiallyOpen = false
     @State private var viewerWidth: CGFloat = 400
     @ObservedObject private var gate = GateModel.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -39,37 +47,90 @@ struct ViewerScreen: View {
     /// The photo on screen: the list's own, or the one picked from its stack.
     private var tile: Tile { picked ?? session.tile }
 
+    /// True when unfolded on iPhone Duo / iPad (`.regular`) or half-folded in tabletop/book pose.
+    private var supportsSplit: Bool { sizeClass == .regular || hingePartiallyOpen }
+
+    private var hasLocation: Bool { photo?.lat != nil && photo?.lon != nil }
+
+    private func togglePane(_ pane: SidePane) {
+        Haptics.tick()
+        if supportsSplit {
+            withAnimation(.snappy(duration: 0.28)) {
+                if sidePane == pane {
+                    sidePane = nil
+                } else {
+                    if pane == .compare {
+                        compareTile = stack.first(where: { $0.sha != tile.sha }) ?? stack.first
+                    }
+                    sidePane = pane
+                }
+            }
+        } else {
+            switch pane {
+            case .info: info = info == nil ? photo : nil
+            case .stories: showingStories.toggle()
+            case .map: fullMap = true
+            case .compare: break
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pagerCanvas(showChrome: Bool) -> some View {
+        PagerView(session: session, lookup: lookup, playback: playback,
+                  onTap: { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } },
+                  onInfo: { togglePane(.info) },
+                  onClose: { session.close() },
+                  onFavour: { if !tile.isLocal { favour() } },
+                  onSpace: {
+                      if tile.video { playback.toggle() }
+                      else { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }
+                  },
+                  onZoomedIn: { withAnimation(.easeOut(duration: 0.2)) { chrome = false } },
+                  visible: showChrome && chrome,
+                  shown: picked, shownAt: session.index,
+                  top: AnyView(caption.environment(\.colorScheme, .dark)),
+                  bottom: AnyView(VStack(spacing: 2) { strip; controls; actions }.environment(\.colorScheme, .dark).tint(.sunLit)))
+            .ignoresSafeArea()
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PagerView(session: session, lookup: lookup, playback: playback,
-                      onTap: { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } },
-                      onInfo: { info = info == nil ? photo : nil },
-                      onClose: { session.close() },
-                      onFavour: { if !tile.isLocal { favour() } },
-                      onSpace: {
-                          if tile.video { playback.toggle() }
-                          else { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }
-                      },
-                      onZoomedIn: { withAnimation(.easeOut(duration: 0.2)) { chrome = false } }, visible: chrome,
-                      shown: picked, shownAt: session.index,
-                      top: AnyView(caption.environment(\.colorScheme, .dark)),
-                      bottom: AnyView(VStack(spacing: 2) { strip; controls; actions }.environment(\.colorScheme, .dark).tint(.sunLit)))
-                .ignoresSafeArea()
+            viewerContent
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewerWidth = max($0, 1) }
+        .modifier(ViewerHingeObserver(partiallyOpen: $hingePartiallyOpen))
+        .onChange(of: supportsSplit) { _, canSplit in
+            if canSplit {
+                if info != nil { info = nil; sidePane = .info }
+                else if showingStories { showingStories = false; sidePane = .stories }
+            } else if let open = sidePane {
+                sidePane = nil
+                if open == .info, let p = photo { info = p }
+                else if open == .stories { showingStories = true }
+                else if open == .map && hasLocation { fullMap = true }
+            }
+        }
         .task(id: session.index) {
             // Another photo of the list: its own stack, from the top. Left and right go from stack to stack;
             // the strip is how to look through one.
             picked = nil
             stack = []
+            compareTile = nil
             let top = session.tile
             note = nil
             let p = await lookup(top.sha)
             photo = p
             if top.stack > 1, let id = p?.stackOf {
                 let members = await Catalog.shared.stackTiles(id)
-                if !Task.isCancelled, session.tile.sha == top.sha, members.count > 1 { stack = members }
+                if !Task.isCancelled, session.tile.sha == top.sha, members.count > 1 {
+                    stack = members
+                    compareTile = members.first(where: { $0.sha != top.sha })
+                }
+            }
+            if sidePane == .compare && stack.count <= 1 {
+                sidePane = nil
             }
         }
         .task(id: picked?.sha) { photo = await lookup(tile.sha) }
@@ -87,7 +148,14 @@ struct ViewerScreen: View {
             if !Task.isCancelled, tile.sha == sha { priv = p; stories = s }
         }
         .sheet(item: $info) { shown in
-            InfoView(photo: shown, reason: reason(shown.sha), priv: $priv, stories: $stories) { q in
+            InfoView(photo: shown, reason: reason(shown.sha), priv: $priv, stories: $stories, onExpandMap: {
+                info = nil
+                if supportsSplit {
+                    sidePane = .map
+                } else {
+                    fullMap = true
+                }
+            }) { q in
                 info = nil
                 session.close()
                 route(q)
@@ -102,7 +170,223 @@ struct ViewerScreen: View {
                 .presentationBackground(.regularMaterial)
                 .presentationCornerRadius(28)
         }
+        .fullScreenCover(isPresented: $fullMap) {
+            PhotoMapView(
+                photo: photo,
+                isHalfScreen: false,
+                onToggleFullScreen: { fullMap = false },
+                onCity: { city in
+                    fullMap = false
+                    sidePane = nil
+                    session.close()
+                    route(Query(picks: [.city: [city]]))
+                },
+                onClose: { fullMap = false }
+            )
+        }
         .statusBarHidden(!chrome)
+        .environment(\.colorScheme, .dark)
+        .tint(.sunLit)
+    }
+
+    @ViewBuilder
+    private var viewerContent: some View {
+        if supportsSplit, let activePane = sidePane {
+            if #available(iOS 27.1, *) {
+                ArrangementView {
+                    pagerCanvas(showChrome: true)
+                } secondary: {
+                    companionPane(activePane)
+                }
+                .arrangementViewStyle(.split)
+            } else {
+                HStack(spacing: 0) {
+                    pagerCanvas(showChrome: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Divider()
+                    companionPane(activePane)
+                        .frame(width: min(max(viewerWidth * 0.42, 320), 440))
+                }
+            }
+        } else if hingePartiallyOpen {
+            if #available(iOS 27.1, *) {
+                ArrangementView {
+                    pagerCanvas(showChrome: false)
+                } secondary: {
+                    tabletopDeck
+                }
+                .arrangementViewStyle(.split)
+            } else {
+                pagerCanvas(showChrome: true)
+            }
+        } else {
+            pagerCanvas(showChrome: true)
+        }
+    }
+
+    /// Companion half-screen pane on unfolded / half-folded iPhone Duo (and iPad): switch live between
+    /// Details, Stories, Half-Screen Map, and Stack Compare while swiping through photos.
+    @ViewBuilder
+    private func companionPane(_ pane: SidePane) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        paneTab(.info, "Details", "info.circle")
+                        if !tile.isLocal {
+                            paneTab(.stories, stories.isEmpty ? "Stories" : "Stories (\(stories.count))", "text.bubble")
+                        }
+                        if hasLocation {
+                            paneTab(.map, "Map", "map")
+                        }
+                        if stack.count > 1 {
+                            paneTab(.compare, "Compare", "rectangle.split.2x1")
+                        }
+                    }
+                }
+                Spacer(minLength: 4)
+                Button {
+                    Haptics.tick()
+                    withAnimation(.snappy(duration: 0.25)) { sidePane = nil }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close panel")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color(white: 0.08))
+
+            Divider().overlay(Color.white.opacity(0.12))
+
+            Group {
+                switch pane {
+                case .info:
+                    if let p = photo {
+                        InfoView(photo: p, reason: reason(p.sha), priv: $priv, stories: $stories, onExpandMap: {
+                            Haptics.tick()
+                            withAnimation(.snappy(duration: 0.25)) { sidePane = .map }
+                        }) { q in
+                            sidePane = nil
+                            session.close()
+                            route(q)
+                        }
+                    } else {
+                        ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                case .stories:
+                    ScrollView {
+                        StoriesSection(sha: tile.sha, stories: $stories, startTelling: stories.isEmpty)
+                            .padding(.horizontal, 18)
+                            .padding(.top, 16)
+                            .padding(.bottom, 28)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                case .map:
+                    PhotoMapView(
+                        photo: photo,
+                        isHalfScreen: true,
+                        onToggleFullScreen: { fullMap = true },
+                        onCity: { city in
+                            sidePane = nil
+                            session.close()
+                            route(Query(picks: [.city: [city]]))
+                        },
+                        onClose: {
+                            withAnimation(.snappy(duration: 0.25)) { sidePane = nil }
+                        }
+                    )
+                case .compare:
+                    StackComparePane(
+                        stack: stack,
+                        primarySha: tile.sha,
+                        selected: $compareTile,
+                        favs: $favs,
+                        onFavour: { sha in favour(sha: sha) },
+                        onPromote: { promoted in
+                            Haptics.tick()
+                            picked = promoted.sha == session.tile.sha ? nil : promoted
+                        }
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.06))
+        }
+        .environment(\.colorScheme, .dark)
+        .tint(.sunLit)
+    }
+
+    private func paneTab(_ tab: SidePane, _ title: String, _ symbol: String) -> some View {
+        let on = sidePane == tab
+        return Button {
+            Haptics.tick()
+            withAnimation(.snappy(duration: 0.22)) {
+                if tab == .compare && compareTile == nil {
+                    compareTile = stack.first(where: { $0.sha != tile.sha }) ?? stack.first
+                }
+                sidePane = tab
+            }
+        } label: {
+            Label(title, systemImage: symbol)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .foregroundStyle(on ? Color.black : Color.white)
+                .background(on ? Color.sunLit : Color.white.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Half-folded / Tabletop deck on iPhone Duo: keeps the photo/video completely clear on the top half
+    /// while placing caption, video scrubber, burst strip, and controls on the angled lower half.
+    private var tabletopDeck: some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .center) {
+                Button { session.close() } label: { Image(systemName: "xmark").modifier(GlassCircle()) }
+                    .accessibilityLabel("Close")
+                Spacer()
+                VStack(spacing: 2) {
+                    Text(Dates.long(tile.when)).font(.title(18, .bold))
+                    Text([Dates.clock(tile.when), tile.city?.split(separator: ",").first.map(String.init) ?? "", sharerCaption]
+                        .filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let note {
+                        Text(note).font(.caption.weight(.medium)).foregroundStyle(Color.sunLit)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                Spacer()
+                Button { favour() } label: {
+                    Image(systemName: isFav ? "heart.fill" : "heart")
+                        .foregroundStyle(isFav ? Color.sunLit : Color.white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .modifier(GlassCircle())
+                }
+                .opacity(tile.isLocal ? 0 : 1).disabled(tile.isLocal)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+
+            Spacer(minLength: 0)
+
+            if tile.video {
+                VideoBar(playback: playback, sha: tile.sha, dur: tile.dur)
+            }
+            if stack.count > 1 {
+                strip
+            }
+
+            actions
+                .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(white: 0.06))
         .environment(\.colorScheme, .dark)
         .tint(.sunLit)
     }
@@ -134,7 +418,7 @@ struct ViewerScreen: View {
                     .accessibilityLabel(p.isPrivate ? "Private to you. Release to family" : "Shared with family. Make private")
                 }
                 if !stories.isEmpty {
-                    Button { Haptics.tick(); showingStories = true } label: {
+                    Button { togglePane(.stories) } label: {
                         Label(stories.count == 1 ? "1 story" : "\(stories.count) stories", systemImage: "text.bubble.fill")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color.sunLit)
@@ -215,9 +499,10 @@ struct ViewerScreen: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .frame(minWidth: viewerWidth)      // a short stack sits in the middle
+                    .frame(minWidth: min(viewerWidth, supportsSplit && sidePane != nil ? viewerWidth * 0.5 : viewerWidth))      // a short stack sits in the middle
                 }
-                .frame(width: viewerWidth, height: 58)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
                 .animation(.snappy(duration: 0.2), value: tile.sha)
             }
         }
@@ -235,9 +520,16 @@ struct ViewerScreen: View {
                 storyAction
                 action("link", "Copy link") { copyLink() }
             }
-            action("info.circle", "Details") { info = photo }
+            if hasLocation {
+                action(sidePane == .map ? "map.fill" : "map", "Location map", active: sidePane == .map) { togglePane(.map) }
+            }
+            if supportsSplit && stack.count > 1 {
+                action("rectangle.split.2x1", "Compare shots", active: sidePane == .compare) { togglePane(.compare) }
+            }
+            action(sidePane == .info ? "info.circle.fill" : "info.circle", "Details", active: sidePane == .info) { togglePane(.info) }
             if !tile.isLocal {        // comparing looks needs the server to have seen the photo
                 action("sparkles", "More like this") {
+                    sidePane = nil
                     session.close()
                     route(Query(similar: tile.sha))
                 }
@@ -250,11 +542,11 @@ struct ViewerScreen: View {
     }
 
     private var storyAction: some View {
-        Button { Haptics.tick(); showingStories = true } label: {
+        Button { togglePane(.stories) } label: {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: stories.isEmpty ? "text.bubble" : "text.bubble.fill")
+                Image(systemName: (stories.isEmpty && sidePane != .stories) ? "text.bubble" : "text.bubble.fill")
                     .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(stories.isEmpty ? Color.white : Color.sunLit)
+                    .foregroundStyle((stories.isEmpty && sidePane != .stories) ? Color.white : Color.sunLit)
                 if !stories.isEmpty {
                     Text("\(stories.count)")
                         .font(.system(size: 10, weight: .bold))
@@ -264,14 +556,16 @@ struct ViewerScreen: View {
                         .offset(x: 9, y: -6)
                 }
             }
-            .frame(width: 54, height: 50).contentShape(Rectangle())
+            .frame(width: 50, height: 50).contentShape(Rectangle())
         }
         .accessibilityLabel(stories.isEmpty ? "Tell a story" : "Stories (\(stories.count))")
     }
 
     /// A favourite: shown at once, then said to the server; if the server will not have it, taken back.
-    private func favour() {
-        let sha = tile.sha, on = !isFav
+    private func favour(sha targetSha: String? = nil) {
+        let sha = targetSha ?? tile.sha
+        let currentlyFav = favs[sha] ?? (sha == tile.sha ? tile.fav : (stack.first(where: { $0.sha == sha })?.fav ?? false))
+        let on = !currentlyFav
         guard !saving.contains(sha) else { return }
         saving.insert(sha)
         note = nil
@@ -319,11 +613,16 @@ struct ViewerScreen: View {
         }
     }
 
-    private func action(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
+    private func action(_ symbol: String, _ label: String, active: Bool = false, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 54, height: 50).contentShape(Rectangle())
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(active ? Color.sunLit : Color.white)
+                .frame(width: 50, height: 50)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func copyLink() {
@@ -392,8 +691,10 @@ struct InfoView: View {
     var reason: String? = nil       // why it is in the album it was opened from
     @Binding var priv: PrivateLine?  // private to this member, or theirs to withdraw
     @Binding var stories: [Story]
+    var onExpandMap: (() -> Void)? = nil
     var go: (Query) -> Void
     @State private var loadedOCR: String?
+    @State private var mapCamera: MapCameraPosition = .automatic
 
     private var ocrText: String? { photo.ocr ?? loadedOCR }
 
@@ -463,6 +764,10 @@ struct InfoView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .task(id: photo.sha) {
+            if let lat = photo.lat, let lon = photo.lon {
+                let at = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                mapCamera = .region(MKCoordinateRegion(center: at, latitudinalMeters: 2500, longitudinalMeters: 2500))
+            }
             guard photo.ocr == nil, LocalPhotos.id(photo.sha) == nil else { return }
             if let j = try? await API.get("api/photos/\(photo.sha)"),
                let s = j["ocr"] as? String, !s.isEmpty {
@@ -474,17 +779,51 @@ struct InfoView: View {
     }
 
     private var place: some View {
-        Button { if let c = photo.city { go(Query(picks: [.city: [c]])) } } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                if let lat = photo.lat, let lon = photo.lon {
-                    let at = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-                    Map(initialPosition: .region(MKCoordinateRegion(center: at, latitudinalMeters: 6000, longitudinalMeters: 6000)), interactionModes: []) {
-                        Marker("", coordinate: at).tint(Color.sunLit)
+        VStack(alignment: .leading, spacing: 0) {
+            if let lat = photo.lat, let lon = photo.lon {
+                let at = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                ZStack(alignment: .topTrailing) {
+                    Map(position: $mapCamera, interactionModes: [.zoom, .pan]) {
+                        Marker(photo.place ?? "", coordinate: at).tint(Color.sunLit)
                     }
-                    .frame(height: 140)
-                    .allowsHitTesting(false)
+                    .frame(height: 196)
+
+                    HStack(spacing: 6) {
+                        Button {
+                            Haptics.tick()
+                            withAnimation(.snappy(duration: 0.25)) {
+                                mapCamera = .region(MKCoordinateRegion(center: at, latitudinalMeters: 2500, longitudinalMeters: 2500))
+                            }
+                        } label: {
+                            Image(systemName: "scope")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(.black.opacity(0.55), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Re-center map")
+
+                        if let onExpandMap {
+                            Button {
+                                Haptics.tap()
+                                onExpandMap()
+                            } label: {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(.black.opacity(0.55), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Expand map")
+                        }
+                    }
+                    .padding(10)
                 }
-                if let name = photo.place {
+            }
+            if let name = photo.place {
+                Button { if let c = photo.city { go(Query(picks: [.city: [c]])) } } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name).font(.title(17)).foregroundStyle(.primary).multilineTextAlignment(.leading)
@@ -495,13 +834,14 @@ struct InfoView: View {
                         if photo.city != nil { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
                     }
                     .padding(14)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(photo.city == nil)
             }
-            .background(Color.well)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .disabled(photo.city == nil)
+        .background(Color.well)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     /// Something said of the photo that leads nowhere: that it is a video and how long, or a Live Photo.
@@ -686,10 +1026,12 @@ final class PagerController: UIPageViewController, UIPageViewControllerDataSourc
         }
         NSLayoutConstraint.activate([
             top.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            top.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            top.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            top.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            top.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             bottom.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
-            bottom.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            bottom.view.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            bottom.view.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor),
+            bottom.view.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor),
         ])
     }
 
@@ -1216,5 +1558,454 @@ struct StoriesSection: View {
 
     private func update(_ s: Story) {
         if let i = stories.firstIndex(where: { $0.id == s.id }) { stories[i] = s } else { stories.append(s) }
+    }
+}
+
+// MARK: iPhone Duo hinge, interactive map, and stack comparison
+
+/// Observes `DeviceHinge` posture on iOS 27.1+ foldable hardware (iPhone Duo), updating `partiallyOpen`
+/// when the device is resting half-folded in tabletop or book pose.
+private struct ViewerHingeObserver: ViewModifier {
+    @Binding var partiallyOpen: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.onHingeChange { _, newContext in
+                let half = newContext.hinge?.status == .partiallyOpen
+                if half != partiallyOpen {
+                    withAnimation(.snappy(duration: 0.25)) { partiallyOpen = half }
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Interactive, zoomable photo location map: shown either half-screen beside the photo on an unfolded
+/// iPhone Duo (updating live as you swipe between photos) or full-screen on any device.
+struct PhotoMapView: View {
+    let photo: Photo?
+    let isHalfScreen: Bool
+    var onToggleFullScreen: () -> Void
+    var onCity: (String) -> Void
+    var onClose: () -> Void
+
+    private enum Style: String, CaseIterable, Identifiable {
+        case standard = "Map"
+        case hybrid = "Hybrid"
+        case imagery = "Satellite"
+        var id: String { rawValue }
+        var mapStyle: MapStyle {
+            switch self {
+            case .standard: .standard(elevation: .realistic)
+            case .hybrid: .hybrid(elevation: .realistic)
+            case .imagery: .imagery(elevation: .realistic)
+            }
+        }
+    }
+
+    @State private var style: Style = .hybrid
+    @State private var spanMeters: Double = 900
+    @State private var camera: MapCameraPosition = .automatic
+    @State private var copiedCoords = false
+
+    private var coordinate: CLLocationCoordinate2D? {
+        guard let lat = photo?.lat, let lon = photo?.lon else { return nil }
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+
+    private func focus(_ coord: CLLocationCoordinate2D, meters: Double, animated: Bool = true) {
+        let region = MKCoordinateRegion(center: coord, latitudinalMeters: meters, longitudinalMeters: meters)
+        if animated {
+            withAnimation(.snappy(duration: 0.3)) { camera = .region(region) }
+        } else {
+            camera = .region(region)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            if let coord = coordinate, let p = photo {
+                Map(position: $camera, interactionModes: .all) {
+                    Marker(p.place ?? "Photo location", systemImage: "camera.fill", coordinate: coord)
+                        .tint(Color.sunLit)
+                }
+                .mapStyle(style.mapStyle)
+                .mapControls {
+                    MapCompass()
+                    MapScaleView()
+                }
+                .onMapCameraChange(frequency: .onEnd) { ctx in
+                    // Keep our zoom buttons in sync after manual pinch-zooming.
+                    let meters = max(50, ctx.region.span.latitudeDelta * 111_000)
+                    spanMeters = meters
+                }
+                .ignoresSafeArea(edges: isHalfScreen ? .bottom : .all)
+
+                VStack {
+                    topControls(coord: coord)
+                    Spacer()
+                    bottomCard(photo: p, coord: coord)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, isHalfScreen ? 12 : 8)
+                .padding(.bottom, 14)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "location.slash")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.secondary)
+                    Text("No location for this photo")
+                        .font(.title(19, .bold))
+                    Text("Swipe to another photo with GPS coordinates and the map will follow.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 280)
+                    if !isHalfScreen {
+                        Button("Close") { onClose() }
+                            .buttonStyle(.glassProminent)
+                            .padding(.top, 4)
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(white: 0.06))
+            }
+        }
+        .onAppear {
+            if let coord = coordinate { focus(coord, meters: spanMeters, animated: false) }
+        }
+        .onChange(of: photo?.sha) { _, _ in
+            copiedCoords = false
+            if let coord = coordinate {
+                spanMeters = 900
+                focus(coord, meters: spanMeters, animated: true)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .tint(.sunLit)
+    }
+
+    private func topControls(coord: CLLocationCoordinate2D) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if !isHalfScreen {
+                Button { Haptics.tick(); onClose() } label: {
+                    Image(systemName: "xmark").modifier(GlassCircle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close map")
+            }
+
+            HStack(spacing: 2) {
+                ForEach(Style.allCases) { s in
+                    let on = style == s
+                    Button {
+                        Haptics.tick()
+                        style = s
+                    } label: {
+                        Text(s.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(on ? Color.black : Color.white)
+                            .background(on ? Color.sunLit : Color.clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .glassEffect(.regular.interactive(), in: .capsule)
+
+            Spacer(minLength: 0)
+
+            VStack(spacing: 8) {
+                Button {
+                    Haptics.tap()
+                    onToggleFullScreen()
+                } label: {
+                    Image(systemName: isHalfScreen ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+                        .modifier(GlassCircle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isHalfScreen ? "Full screen map" : "Exit full screen map")
+
+                VStack(spacing: 0) {
+                    Button {
+                        Haptics.tick()
+                        spanMeters = max(60, spanMeters * 0.45)
+                        focus(coord, meters: spanMeters)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 42)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zoom in")
+
+                    Divider().frame(width: 26).overlay(Color.white.opacity(0.2))
+
+                    Button {
+                        Haptics.tick()
+                        spanMeters = min(15_000_000, spanMeters * 2.2)
+                        focus(coord, meters: spanMeters)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 42)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zoom out")
+
+                    Divider().frame(width: 26).overlay(Color.white.opacity(0.2))
+
+                    Button {
+                        Haptics.tick()
+                        spanMeters = 900
+                        focus(coord, meters: spanMeters)
+                    } label: {
+                        Image(systemName: "scope")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 42)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Re-center on photo")
+                }
+                .foregroundStyle(.white)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+        }
+    }
+
+    private func bottomCard(photo p: Photo, coord: CLLocationCoordinate2D) -> some View {
+        let coordText = String(format: "%.5f, %.5f", coord.latitude, coord.longitude)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.place ?? "Photo location")
+                        .font(.title(18, .bold))
+                        .foregroundStyle(.white)
+                    let sub = [p.county ?? "", p.placeInferred ? "Estimated from nearby photos" : ""]
+                        .filter { !$0.isEmpty }.joined(separator: "  ·  ")
+                    if !sub.isEmpty {
+                        Text(sub).font(.footnote).foregroundStyle(.white.opacity(0.75))
+                    }
+                    Button {
+                        UIPasteboard.general.string = coordText
+                        Haptics.tick()
+                        copiedCoords = true
+                    } label: {
+                        Label(copiedCoords ? "Copied \(coordText)" : coordText, systemImage: copiedCoords ? "checkmark" : "location")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(copiedCoords ? Color.sunLit : Color.white.opacity(0.68))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                if let city = p.city {
+                    Button {
+                        Haptics.tap()
+                        onCity(city)
+                    } label: {
+                        Label("Photos in \(city.split(separator: ",").first.map(String.init) ?? city)", systemImage: "photo.on.rectangle")
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.sunLit, in: Capsule())
+                            .foregroundStyle(.black)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    Haptics.tap()
+                    let item = MKMapItem(location: CLLocation(latitude: coord.latitude, longitude: coord.longitude), address: nil)
+                    item.name = p.place ?? "Photo location"
+                    item.openInMaps()
+                } label: {
+                    Label("Apple Maps", systemImage: "arrow.up.right.square")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+    }
+}
+
+/// Side-by-side burst stack comparison pane for unfolded iPhone Duo: lets you zoom and inspect a second
+/// shot from the same stack right beside the primary photo, favourite either one, or promote it to main.
+private struct StackComparePane: View {
+    let stack: [Tile]
+    let primarySha: String
+    @Binding var selected: Tile?
+    @Binding var favs: [String: Bool]
+    var onFavour: (String) -> Void
+    var onPromote: (Tile) -> Void
+
+    private var shown: Tile? { selected ?? stack.first(where: { $0.sha != primarySha }) ?? stack.first }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let tile = shown {
+                let idx = stack.firstIndex(where: { $0.sha == tile.sha }) ?? 0
+                let isFav = favs[tile.sha] ?? tile.fav
+                HStack(spacing: 10) {
+                    Text("Shot \(idx + 1) of \(stack.count)" + (idx == 0 ? " · Best" : ""))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                    Spacer()
+                    if tile.sha != primarySha {
+                        Button("Show on main") { onPromote(tile) }
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.white.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.white)
+                            .buttonStyle(.plain)
+                    }
+                    if !tile.isLocal {
+                        Button { onFavour(tile.sha) } label: {
+                            Image(systemName: isFav ? "heart.fill" : "heart")
+                                .foregroundStyle(isFav ? Color.sunLit : Color.white)
+                                .font(.body.weight(.semibold))
+                                .frame(width: 36, height: 36)
+                                .background(Color.white.opacity(0.12), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isFav ? "Remove favourite" : "Favourite compared shot")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+
+                ZoomableComparePhoto(sha: tile.sha)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(stack.enumerated()), id: \.element.sha) { i, t in
+                            let on = t.sha == tile.sha
+                            let isMain = t.sha == primarySha
+                            Button {
+                                Haptics.tick()
+                                selected = t
+                            } label: {
+                                ZStack(alignment: .topTrailing) {
+                                    Thumb(sha: t.sha)
+                                        .frame(width: on ? 52 : 44, height: 56)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.sunLit : .clear, lineWidth: 2))
+                                        .opacity(on ? 1 : 0.72)
+                                    if isMain {
+                                        Text("L")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(Color.white, in: Capsule())
+                                            .padding(3)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Compare shot \(i + 1)")
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+                .background(Color.white.opacity(0.05))
+            }
+        }
+    }
+}
+
+private struct ZoomableComparePhoto: View {
+    let sha: String
+    @State private var image: UIImage?
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .scaleEffect(scale)
+                        .offset(offset)
+                        .gesture(
+                            MagnifyGesture()
+                                .onChanged { value in
+                                    scale = max(1, min(6, lastScale * value.magnification))
+                                    if scale <= 1.01 { offset = .zero; lastOffset = .zero }
+                                }
+                                .onEnded { _ in
+                                    lastScale = scale
+                                    if scale > 1.6 { Task { await loadLarge() } }
+                                }
+                        )
+                        .simultaneousGesture(
+                            DragGesture()
+                                .onChanged { value in
+                                    guard scale > 1.02 else { return }
+                                    offset = CGSize(width: lastOffset.width + value.translation.width,
+                                                    height: lastOffset.height + value.translation.height)
+                                }
+                                .onEnded { _ in lastOffset = offset }
+                        )
+                        .onTapGesture(count: 2) {
+                            withAnimation(.snappy(duration: 0.25)) {
+                                if scale > 1.2 {
+                                    scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero
+                                } else {
+                                    scale = 2.6; lastScale = 2.6
+                                    Task { await loadLarge() }
+                                }
+                            }
+                        }
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .task(id: sha) {
+            scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero
+            image = ImageStore.shared.ready(sha)
+            if image == nil { image = await ImageStore.shared.thumb(sha) }
+            if let sharp = await ImageStore.shared.image(.preview, sha), !Task.isCancelled {
+                image = sharp
+            }
+        }
+    }
+
+    private func loadLarge() async {
+        if let large = await ImageStore.shared.image(.large, sha) {
+            image = large
+        }
     }
 }
