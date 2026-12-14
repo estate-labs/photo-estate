@@ -75,6 +75,12 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
   background: rgba(0,0,0,.62); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.45); font-variant-numeric: tabular-nums; }
 .lb .vbadge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
   background: rgba(255,176,97,.18); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.4); font-variant-numeric: tabular-nums; }
+.lb .idpill, .lb .idlink { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-decoration: none;
+  background: rgba(255,255,255,.10); color: rgba(255,255,255,.82); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); cursor: pointer; }
+.lb .idpill:hover, .lb .idlink:hover { background: rgba(255,255,255,.18); color: #fff; }
+.lb .idpill.is-vid { background: rgba(255,176,97,.18); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.42); }
+.lb .idpill.is-vid:hover { background: rgba(255,176,97,.28); }
 .f .more, .f .view { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff;
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: grid; place-items: center; opacity: 0; transition: opacity .15s, background .15s; }
 .f .view + .more { right: 38px; }
@@ -137,12 +143,12 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
 .menu .dim { color: var(--muted); }
 .menu small { color: var(--muted); font-size: 13px; margin-left: auto; }
-.lb { position: fixed; inset: 0; z-index: 30; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
-.lb .stage { position: relative; min-height: 0; display: grid; place-items: center; padding: 20px; }
+.lb { position: fixed; inset: 0; z-index: 9500; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
+.lb .stage { position: relative; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: 20px; }
 .lb .wrap { position: relative; max-width: 100%; max-height: 100%; }
-.lb .wrap img { display: block; max-width: calc(100vw - 40px); max-height: calc(100vh - 150px); border-radius: 4px; }
+.lb .wrap img { display: block; width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 150px); object-fit: contain; border-radius: 4px; }
 .lb .bx { position: absolute; border: 2px solid rgba(255,255,255,.55); border-radius: 12px; cursor: pointer; }
-.lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 9999px rgba(0,0,0,.3); }
+.lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 2400px rgba(0,0,0,.3); }
 .lb .bx span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 12.5px;
   font-weight: 600; white-space: nowrap; background: rgba(0,0,0,.72); }
 .lb .bx.on span { background: #ffb061; color: #2b1904; }
@@ -240,6 +246,22 @@ function fmtTime(t) {
 }
 function previewUrl(f) {
   return f && f.t != null ? `/preview/${f.sha}?t=${encodeURIComponent(f.t)}` : `/preview/${f.sha}`;
+}
+function diagBar(f) {
+  const isVid = f.t != null;
+  const label = isVid ? `${PLAY} Video · ${fmtTime(f.t)}` : "Photo";
+  const shortSha = (f.sha || "").slice(0, 8);
+  const copy = `${location.origin}/?photo=${f.sha} (${isVid ? `video t=${f.t}s, ` : ""}face #${f.id})`;
+  return `<button type="button" class="idpill${isVid ? " is-vid" : ""}" data-copy="${esc(copy)}" title="Click to copy photo link and face ID">${label} · ${esc(shortSha)} · #${f.id}</button>` +
+    `<a class="idlink" href="/?photo=${esc(f.sha)}" target="_blank" rel="noopener" title="Open in Photo Estate">Open ↗</a>`;
+}
+async function copyDiag(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Copied link & face ID");
+  } catch {
+    toast(text);
+  }
 }
 function tile(f, p, extra = "", o = {}) {
   const a = age(p, f);
@@ -717,12 +739,11 @@ async function openPhoto(id, changed) {
   let sel = id, dirty = false;
   const draw = () => {
     const f = d.faces.find(x => x.id === sel) || d.face;
-    const vbadge = f.t != null ? `<span class="vbadge">${PLAY} Video · ${fmtTime(f.t)}</span>` : "";
     lb.innerHTML = `<div class="stage"><div class="wrap"><img src="${previewUrl(f)}" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === sel ? "on" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%">` +
         `<span>${x.person > 0 ? esc(first(x.name)) : x.person === 0 ? "unnamed" : "?"}</span></div>`).join("") +
       `</div><button class="close" aria-label="Close">${X}</button></div>
-      <div class="bar">${vbadge}<span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
+      <div class="bar">${diagBar(f)}<span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
         <input type="text" list="names" placeholder="This is…" autocomplete="off" spellcheck="false">
         <button class="btn" data-set>Name</button>
         ${f.person > 0 ? `<button class="btn" data-not>Not ${esc(first(f.name))}</button>` : ""}
@@ -739,6 +760,9 @@ async function openPhoto(id, changed) {
     draw();
   }));
   lb.onclick = e => {
+    const cp = e.target.closest("[data-copy]");
+    if (cp) return copyDiag(cp.dataset.copy);
+    if (e.target.closest(".idlink")) return;
     const f = d.faces.find(x => x.id === sel), bx = e.target.closest(".bx");
     if (bx) { sel = +bx.dataset.id; return draw(); }
     if (e.target.closest("[data-set]")) { const v = $("input", lb).value.trim(); return v ? send({ faces: [sel], person: v, ...(f.person > 0 ? { not: [sel], not_person: f.person } : {}) }) : $("input", lb).focus(); }
@@ -782,14 +806,13 @@ function peek(ids, id, ctx) {
   const tag = x => ids.includes(x.id) ? ctx.label(x.id) : x.person > 0 ? first(x.name) : x.person === 0 ? "stranger" : "";
   const draw = () => {
     const at = ids.indexOf(cur);
-    const vbadge = d.face.t != null ? `<span class="vbadge">${PLAY} Video · ${fmtTime(d.face.t)}</span>` : "";
     lb.innerHTML = `<div class="stage">
       <button class="nav prev" ${at > 0 ? "" : "disabled"} aria-label="Previous face">${PREV}</button>
       <div class="wrap"><img src="${previewUrl(d.face)}" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === cur ? "on" : ""} ${ids.includes(x.id) ? "pg" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%"><span></span></div>`).join("") +
       `</div><button class="nav next" ${at < ids.length - 1 ? "" : "disabled"} aria-label="Next face">${NEXT}</button>
       <button class="close" aria-label="Close (Esc)">${X}</button></div>
-      <div class="bar">${vbadge}<span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
+      <div class="bar">${diagBar(d.face)}<span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
         <input type="text" list="names" placeholder="Someone else…" autocomplete="off" spellcheck="false"></div>`;
     marks();
   };
@@ -800,6 +823,9 @@ function peek(ids, id, ctx) {
   const step = by => go(ids[ids.indexOf(cur) + by]);
   const close = () => { lb.remove(); off(); ctx.done?.(cur); };
   lb.onclick = e => {
+    const cp = e.target.closest("[data-copy]");
+    if (cp) return copyDiag(cp.dataset.copy);
+    if (e.target.closest(".idlink")) return;
     const b = e.target.closest("[data-k]"), bx = e.target.closest(".bx.pg");
     if (b) { ctx.choose(cur, b.dataset.k); return marks(); }
     if (bx) return go(+bx.dataset.id);
