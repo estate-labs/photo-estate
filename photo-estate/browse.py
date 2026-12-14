@@ -475,6 +475,25 @@ class Browse:
                    "matching": int(len(order)), "text": text, "filters": applied, "people": names, "places": places,
                    "scope": scope, "sort": sort, "ms": round((time.time() - t) * 1000)})
 
+    def ui_search(self, q: str, *, sort: str = "", limit: int = 20, offset: int = 0, dedupe: bool = True,
+                  member: int | None = None) -> dict:
+        """The web search bar's exact /api/search mechanism for MCP (estate_mcp.py): query parser, view masks,
+        OCR boost, best_window, burst dedupe, and in-memory result cache, all through live.visible_for(member)."""
+        v = self.live.visible_for(member)
+        qs: dict[str, list[str]] = {
+            "q": [q],
+            "limit": [str(max(1, min(int(limit), 500)))],
+            "cursor": [str(max(0, int(offset)))],
+            "dedupe": ["1" if dedupe else "0"],
+        }
+        if sort:
+            qs["sort"] = [sort]
+        code, body, *_ = self.search(v, "/api/search", qs, {})
+        data = json.loads(body)
+        if code >= 400:
+            raise ValueError(data.get("error") or f"search failed ({code})")
+        return data
+
     # -- for an agent (estate_mcp.py) -----------------------------------------------------------
     # An agent says exactly what it wants, so nothing is read out of its words (no names or places
     # taken from the description) and no view option applies: it finds near-identical shots and

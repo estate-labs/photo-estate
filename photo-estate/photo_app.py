@@ -374,7 +374,8 @@ class PhotoApp:
             atexit.register(self.tasks.stop)
         self.mcp = MCPServer(AppFacade(find=browse.find, row=browse.row, faces=browse.faces,
                                        overview=browse.overview, changes=self.changes, tasks=self.tasks,
-                                       ask=self.ask, stories=self.told, family=self.family, journal=self.journal_for))
+                                       ask=self.ask, stories=self.told, family=self.family, journal=self.journal_for,
+                                       ui_search=browse.ui_search))
         # A member's own agent (/mcp with their login) is bound to the device it calls from (device): its tailnet
         # node, as `tailscale whois` names the address `tailscale serve` forwarded the call from. whois is asked once
         # in a while per address (WHOIS_FOR); a test gives its own.

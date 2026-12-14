@@ -62,6 +62,8 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Protocol
 
+from urllib.parse import urlencode
+
 import journal
 from core.lifecycle import Unavailable
 
@@ -97,6 +99,8 @@ class App(Protocol):
     def family(self) -> Callable[[], list[dict[str, Any]]]: ...
     @property
     def journal(self) -> Callable[[int | None, int, int], dict[str, Any]]: ...
+    @property
+    def ui_search(self) -> Callable[..., dict[str, Any]] | None: ...
 
 
 @dataclass(frozen=True)
@@ -125,6 +129,7 @@ class AppFacade:
     stories: Callable[[list[str], int | None], dict[str, list[dict]]]   # stories.about
     family: Callable[[], list[dict[str, Any]]]                     # the family's members, for ask_member's `to`
     journal: Callable[[int | None, int, int], dict[str, Any]]      # journal.for_member, for journal_since
+    ui_search: Callable[..., dict[str, Any]] | None = None         # browse.ui_search, for search_photos(search_bar=...)
 
 
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -136,12 +141,14 @@ is the family archivist: it sees only what the whole family may see, and an albu
 published for everyone. A photo private to its sharer is never shown to anyone else, by any tool: it is as if it
 did not exist (no id, count, place, person, story or question comes from it). Do not try to reach one.
 
-Finding. search_photos ranks photos against a description with an image-text model (SigLIP 2) and can
-narrow by person, place, album, camera, date and words appearing inside the photo (`text`: OCR of receipts,
-signs, documents and screenshots). You never see a photo: you get ids, scores, dates,
-places, OCR text and the names of people in it. A score is a cosine between the description and the photo: a
-photo of the thing described scores about 0.085-0.16, an unrelated one under about 0.07, and in a big
-library scores fall smoothly with no gap, so read the `summary` each search returns (how many match,
+Finding. For fast, app-identical lookups (e.g. "ben 2020", "mountain meadows", "is:fav"), pass `search_bar` to
+search_photos: it runs Photo Estate's exact web search bar engine (natural query parsing of people, places, dates
+and facets, OCR + SigLIP 2 ranking, and burst deduplication) in milliseconds and returns compact rows plus a ready
+`view` link. Use `per_event: 1` (at most one shot per event) and `max_faces` (e.g. 6 to skip large crowd shots)
+whenever picking distinct highlights. For structured agent searches, search_photos also ranks photos against a
+description (`query`) with SigLIP 2 and narrows by person, place, album, camera, date and OCR `text`. You never see a photo: you get ids, scores, dates, places, OCR text and the names of people in it. A score is a cosine between
+the description and the photo: a photo of the thing described scores about 0.085-0.16, an unrelated one under about
+0.07, and in a big library scores fall smoothly with no gap, so read the `summary` each search returns (how many match,
 the score at several ranks, the years they come from, how many have a named person) before choosing a
 `min_score`. Describe what is in the picture ("young children in a forest"), not who or why; several
 plain descriptions find more than one clever one. similar_photos finds photos that look like one you
@@ -222,10 +229,34 @@ SEARCH = {
               "description": "'best': the best photos first, by the library's own quality score (how good a photograph it is, not how well it matches); each photo's `score` is then that quality. Default 'match': by the query, or newest first without one."},
     **FILTERS,
 }
+SEARCH_BAR = {
+    "search_bar": {"type": "string",
+                   "description": "Run the Photo Estate web search bar's exact query engine (natural parsing of names, places, years, facets like is:fav, SigLIP 2 + OCR ranking, and burst deduplication) in milliseconds. Returns compact rows and a `view` link."},
+    "sort": {"type": "string", "enum": ["match", "best", "new", "old"],
+             "description": "Sort order when using `search_bar` (default: the search bar's own default, or 'best' if `order: 'best'`)."},
+    "compact": {"type": "boolean",
+                "description": "true returns compact photo rows (id, date, place, people, desc, event, camera, quality, faces) without verbose source_path/ocr/albums so pages stay small. Defaults to true for `search_bar`, false otherwise."},
+    "max_faces": {"type": "integer",
+                  "description": "Keep only photos with at most this many detected faces (e.g. 6 to exclude large crowd shots)."},
+    "per_event": {"type": "integer",
+                  "description": "Keep at most this many photos from the same event (e.g. 1 for distinct moments)."},
+}
 PAGE = {
     "limit": {"type": "integer", "description": "How many photos to list (default 20, at most 200). The summary always covers every match."},
     "offset": {"type": "integer", "description": "Skip this many, to see further down the ranking."},
 }
+COMPACT_FIELDS = ("id", "date", "place", "people", "desc", "event", "trip", "camera", "favorite", "kind", "seconds",
+                  "quality", "score", "faces", "section", "reason")
+
+
+def _date_in_range(date_str: str, date_from: str | None, date_to: str | None) -> bool:
+    if not date_str:
+        return False
+    if date_from and date_str[:len(date_from)] < date_from:
+        return False
+    if date_to and date_str[:len(date_to)] > date_to:
+        return False
+    return True
 
 
 def schema(props: dict, required=()) -> dict:
@@ -241,8 +272,8 @@ class Tools:
              "The library in numbers: how many photos, over which years, the named people, and the most common places, albums and cameras. Start here.",
              schema({}), self.overview),
             ("search_photos", False,
-             "Find photos by what they show, by text inside them (OCR), and/or by person, place, album, camera and date. Returns a summary of every match and a page of them, best first.",
-             schema({**SEARCH, **PAGE}), self.search),
+             "Find photos using Photo Estate's fast web search bar (`search_bar`, matching the app's exact query parser, ranking and burst dedupe in milliseconds) or structured filters (`query`, `text`, `people`, `place`, `album`, `camera`, `date_from`/`date_to`, `order`). Supports `per_event`, `max_faces`, and `compact` rows.",
+             schema({**SEARCH, **SEARCH_BAR, **PAGE}), self.search),
             ("similar_photos", False,
              "Photos that look like a given photo, most alike first, with the same filters as search_photos. Scores here are photo-to-photo: near-identical shots score above 0.97, the same scene about 0.8-0.9.",
              schema({"id": {"type": "string", "description": "The photo to compare with."}, "min_score": SEARCH["min_score"],
@@ -278,8 +309,9 @@ class Tools:
              "Every album, newest first: its title, how many photos, whether it is a live search, and whether it is up for hiding.",
              schema({}), self.albums),
             ("get_album", False,
-             "One album: its sections and a page of its photos in order, each with its section and reason.",
-             schema({"album": {"type": "integer"}, **PAGE}, ["album"]), self.get_album),
+             "One album: its sections and a page of its photos in order, each with its section and reason. Optionally filter by `date_from`/`date_to` (YYYY or YYYY-MM) or set `compact: true`.",
+             schema({"album": {"type": "integer"}, "date_from": FILTERS["date_from"], "date_to": FILTERS["date_to"],
+                     "compact": SEARCH_BAR["compact"], **PAGE}, ["album"]), self.get_album),
             ("create_album", True,
              "Make an album: a named set of photos the person sees in the Albums tab. Empty until amend_album adds photos. With `search`, a live album instead: whatever that search finds, now and later.",
              schema({"title": {"type": "string", "description": "A few words a person will recognise it by."},
@@ -386,7 +418,7 @@ class Tools:
 
     # -- finding ---------------------------------------------------------------------------------
 
-    def rows(self, ids, cx: Caller, scores=None) -> list[dict]:
+    def rows(self, ids, cx: Caller, scores=None, *, compact: bool = False) -> list[dict]:
         faces = self.app.faces(ids)
         out = []
         for i, sha in enumerate(ids):
@@ -398,8 +430,36 @@ class Tools:
                 row["score"] = scores[i]
             if sha in faces:
                 row["faces"], row["named_faces"] = faces[sha]
+            if compact:
+                row = {k: row[k] for k in COMPACT_FIELDS if k in row and row[k] not in (None, [], "")}
             out.append(row)
         return out
+
+    def _apply_diversity(self, ids: list[str], scores: list[float] | None, args: dict, cx: Caller) -> Found:
+        max_faces = args.get("max_faces")
+        per_event = args.get("per_event")
+        if max_faces is None and per_event is None:
+            return ids, scores
+        max_f = int(max_faces) if max_faces is not None else None
+        per_ev = max(1, int(per_event)) if per_event is not None else None
+        face_counts = self.app.faces(ids) if max_f is not None else {}
+        ev_seen: Counter[int] = Counter()
+        kept_ids: list[str] = []
+        kept_scores: list[float] | None = [] if scores is not None else None
+        for i, sha in enumerate(ids):
+            if max_f is not None and sha in face_counts and face_counts[sha][0] > max_f:
+                continue
+            if per_ev is not None:
+                row = self.app.row(sha, cx.viewer) or {}
+                ev = row.get("event_id")
+                if ev is not None:
+                    if ev_seen[ev] >= per_ev:
+                        continue
+                    ev_seen[ev] += 1
+            kept_ids.append(sha)
+            if kept_scores is not None and scores is not None:
+                kept_scores.append(scores[i])
+        return kept_ids, kept_scores
 
     def summary(self, ids, scores, cx: Caller) -> dict:
         years, named = Counter(), 0
@@ -416,15 +476,63 @@ class Tools:
     def page(self, ids, scores, args, cx: Caller) -> dict:
         limit = max(1, min(int(args.get("limit") or 20), 200))
         at = max(0, int(args.get("offset") or 0))
+        compact = bool(args.get("compact"))
         return {"summary": self.summary(ids, scores, cx),
-                "photos": self.rows(ids[at:at + limit], cx, scores[at:at + limit] if scores else None),
+                "photos": self.rows(ids[at:at + limit], cx, scores[at:at + limit] if scores else None, compact=compact),
                 "next_offset": at + limit if at + limit < len(ids) else None}
 
     def overview(self, args, cx: Caller):
         return {**self.app.overview(cx.viewer), "members": self.app.family()}
 
+    def _search_bar(self, args, cx: Caller):
+        if self.app.ui_search is None:
+            raise ValueError("search_bar is not available on this server")
+        q = str(args.get("search_bar") or "").strip()
+        sort = str(args.get("sort") or (args.get("order") if args.get("order") == "best" else "") or "")
+        limit = max(1, min(int(args.get("limit") or 20), 200))
+        at = max(0, int(args.get("offset") or 0))
+        compact = True if args.get("compact") is None else bool(args.get("compact"))
+        dedupe = True if args.get("distinct") is None else bool(args.get("distinct"))
+        has_post = args.get("max_faces") is not None or args.get("per_event") is not None
+        fetch_offset = 0 if has_post else at
+        fetch_limit = min(500, max((at + limit) * 6, 120)) if has_post else limit
+        got = self.app.ui_search(q, sort=sort, limit=fetch_limit, offset=fetch_offset, dedupe=dedupe, member=cx.viewer)
+        results = got.get("results") or []
+        desc_by_sha = {r["sha"]: r["desc"] for r in results if r.get("sha") and r.get("desc")}
+        shas = [r["sha"] for r in results if r.get("sha")]
+        if has_post:
+            shas, _ = self._apply_diversity(shas, None, args, cx)
+            page_shas = shas[at:at + limit]
+            next_offset = at + limit if at + limit < len(shas) else None
+        else:
+            page_shas = shas
+            next_offset = got.get("next")
+        photos = self.rows(page_shas, cx, compact=compact)
+        for row in photos:
+            d = desc_by_sha.get(row.get("id", ""))
+            if d:
+                row["desc"] = d
+        view_qs: list[tuple[str, str]] = [("q", q)] if q else []
+        if sort:
+            view_qs.append(("sort", sort))
+        out: dict[str, Any] = {
+            "matching": got.get("matching", len(photos)),
+            "ms": got.get("ms", 0),
+            "sort": got.get("sort") or sort,
+            "view": f"/?{urlencode(view_qs)}" if view_qs else "/",
+            "photos": photos,
+            "next_offset": next_offset,
+        }
+        for key in ("text", "people", "places", "filters"):
+            if got.get(key):
+                out[key] = got[key]
+        return out
+
     def search(self, args, cx: Caller):
+        if args.get("search_bar") is not None:
+            return self._search_bar(args, cx)
         ids, scores = self.app.find(args, cx.viewer)
+        ids, scores = self._apply_diversity(ids, scores, args, cx)
         return self.page(ids, scores, args, cx)
 
     def similar(self, args, cx: Caller):
@@ -464,13 +572,36 @@ class Tools:
         return {"albums": [self.album_brief(s) for s in self.app.changes.listing(albums=True, viewer=cx.viewer)["sets"]]}
 
     def get_album(self, args, cx: Caller):
+        album_id = int(args["album"])
         limit, at = max(1, min(int(args.get("limit") or 20), 200)), max(0, int(args.get("offset") or 0))
-        got = self.app.changes.photos(int(args["album"]), at, limit, cx.viewer)
+        date_from = str(args.get("date_from") or "").strip() or None
+        date_to = str(args.get("date_to") or "").strip() or None
+        compact = bool(args.get("compact"))
+        if date_from or date_to:
+            probe = self.app.changes.photos(album_id, 0, 1, cx.viewer)
+            if probe is None:
+                raise ValueError("no such album")
+            total = max(1, int(probe["album"]["n"]))
+            got = self.app.changes.photos(album_id, 0, min(total, 5000), cx.viewer)
+            if got is None:
+                raise ValueError("no such album")
+            extra = {r["sha"]: {k: r[k] for k in ("section", "reason") if r.get(k)} for r in got["results"]}
+            all_rows = self.rows([r["sha"] for r in got["results"]], cx, compact=compact)
+            matched = [
+                {**row, **extra.get(row["id"], {})}
+                for row in all_rows
+                if _date_in_range(str(row.get("date") or ""), date_from, date_to)
+            ]
+            page_rows = matched[at:at + limit]
+            next_offset = at + limit if at + limit < len(matched) else None
+            return {**self.album_brief(got["album"]), "prompt": got["album"]["prompt"], "sections": got["sections"],
+                    "matching": len(matched), "photos": page_rows, "next_offset": next_offset}
+        got = self.app.changes.photos(album_id, at, limit, cx.viewer)
         if got is None:
             raise ValueError("no such album")
         extra = {r["sha"]: {k: r[k] for k in ("section", "reason") if r.get(k)} for r in got["results"]}
         return {**self.album_brief(got["album"]), "prompt": got["album"]["prompt"], "sections": got["sections"],
-                "photos": [{**row, **extra.get(row["id"], {})} for row in self.rows([r["sha"] for r in got["results"]], cx)],
+                "photos": [{**row, **extra.get(row["id"], {})} for row in self.rows([r["sha"] for r in got["results"]], cx, compact=compact)],
                 "next_offset": got["next"]}
 
     def create_album(self, args, cx: Caller):
