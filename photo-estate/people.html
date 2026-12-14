@@ -147,12 +147,13 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .menu .dim { color: var(--muted); }
 .menu small { color: var(--muted); font-size: 13px; margin-left: auto; }
 .lb { position: fixed; inset: 0; height: 100vh; height: 100dvh; z-index: 9500; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
-.lb .stage { position: relative; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: 68px 20px 20px; }
-.lb .wrap { position: relative; max-width: 100%; max-height: 100%; }
-.lb .wrap img { display: block; width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 180px); max-height: calc(100dvh - 180px); object-fit: contain; border-radius: 4px; }
+.lb .stage { position: relative; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 68px 20px 20px; }
+.lb .wrap { position: relative; flex: none; }
+.lb .wrap img { display: block; width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 180px); max-height: calc(100dvh - 180px); opacity: 0; transition: opacity .1s ease-out; }
+.lb .wrap img.ready { opacity: 1; }
 .lb .bx { position: absolute; border: 2px solid rgba(255,255,255,.55); border-radius: 12px; cursor: pointer; }
 .lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 3px rgba(255,176,97,.38), 0 4px 16px rgba(0,0,0,.65); }
-.lb .bx span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 12.5px;
+.lb .bx span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 12.5px; line-height: 1.35;
   font-weight: 600; white-space: nowrap; background: rgba(0,0,0,.72); }
 .lb .bx.on span { background: #ffb061; color: #2b1904; }
 .lb .bar { padding: 14px 20px calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
@@ -265,6 +266,36 @@ async function copyDiag(text) {
   } catch {
     toast(text);
   }
+}
+/* Fit the modal image to explicit pixel dimensions after full decode so WebKit/Safari
+   never freezes on a partial incremental JPEG tile at half-width viewports. */
+function fitModalImage(lb) {
+  const stage = $(".stage", lb), img = $(".wrap img", lb);
+  if (!stage || !img) return;
+  const size = () => {
+    if (!img.isConnected || !img.naturalWidth || !img.naturalHeight) return;
+    const cs = getComputedStyle(stage);
+    const availW = Math.max(40, stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    const availH = Math.max(40, stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    const scale = Math.min(1, availW / img.naturalWidth, availH / img.naturalHeight);
+    img.style.width = `${Math.round(img.naturalWidth * scale)}px`;
+    img.style.height = `${Math.round(img.naturalHeight * scale)}px`;
+  };
+  const reveal = () => {
+    const done = () => {
+      if (!img.isConnected) return;
+      size();
+      img.classList.add("ready");
+    };
+    if (img.decode) img.decode().then(done, done);
+    else done();
+  };
+  if (img.complete && img.naturalWidth) reveal();
+  else {
+    img.addEventListener("load", reveal, { once: true });
+    img.addEventListener("error", () => img.classList.add("ready"), { once: true });
+  }
+  return size;
 }
 function tile(f, p, extra = "", o = {}) {
   const a = age(p, f);
@@ -739,10 +770,10 @@ async function openPhoto(id, changed) {
   if (!d) return;
   const lb = document.createElement("div");
   lb.className = "lb";
-  let sel = id, dirty = false;
+  let sel = id, dirty = false, refit = null;
   const draw = () => {
     const f = d.faces.find(x => x.id === sel) || d.face;
-    lb.innerHTML = `<div class="stage"><div class="wrap"><img src="${previewUrl(f)}" alt="">` +
+    lb.innerHTML = `<div class="stage"><div class="wrap"><img src="${previewUrl(f)}" decoding="sync" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === sel ? "on" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%">` +
         `<span>${x.person > 0 ? esc(first(x.name)) : x.person === 0 ? "unnamed" : "?"}</span></div>`).join("") +
       `</div><button class="close" aria-label="Close">${X}</button>${diagBar(f)}</div>
@@ -752,8 +783,9 @@ async function openPhoto(id, changed) {
         ${f.person > 0 ? `<button class="btn" data-not>Not ${esc(first(f.name))}</button>` : ""}
         ${f.person > 0 && f.src !== "you" ? `<button class="btn" data-yes>Yes, ${esc(first(f.name))}</button>` : ""}
         <button class="btn" data-ignore title="Leave this face unnamed and don't ask about it again">Stranger</button></div>`;
+    refit = fitModalImage(lb);
   };
-  const close = () => { lb.remove(); off(); if (dirty) changed ? changed() : route(); };
+  const close = () => { lb.remove(); off(); offResize(); if (dirty) changed ? changed() : route(); };
   const sending = single();          // one change at a time; a failed one leaves the photo as it was
   const send = body => sending.run(() => attempt(async () => {
     await api("/api/people/label", body);
@@ -778,8 +810,9 @@ async function openPhoto(id, changed) {
     if (e.key === "Escape") close();
     if (e.key === "Enter" && e.target.matches(".lb input")) $("[data-set]", lb).click();
   });
-  draw();
+  const offResize = on("resize", () => refit?.(), window);
   document.body.append(lb);
+  draw();
 }
 
 /* ── a face in its photo, stepping through the faces on the page ───── */
@@ -795,7 +828,7 @@ function peek(ids, id, ctx) {
     if (!got.has(i)) got.set(i, api(`/api/people/photo?face=${i}`).catch(e => { got.delete(i); throw e; }));
     return got.get(i);
   };
-  let cur = id, d = null, n = 0;
+  let cur = id, d = null, n = 0, refit = null;
   const go = async i => {
     if (i == null) return;
     cur = i;
@@ -811,12 +844,13 @@ function peek(ids, id, ctx) {
     const at = ids.indexOf(cur);
     lb.innerHTML = `<div class="stage">
       <button class="nav prev" ${at > 0 ? "" : "disabled"} aria-label="Previous face">${PREV}</button>
-      <div class="wrap"><img src="${previewUrl(d.face)}" alt="">` +
+      <div class="wrap"><img src="${previewUrl(d.face)}" decoding="sync" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === cur ? "on" : ""} ${ids.includes(x.id) ? "pg" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%"><span></span></div>`).join("") +
       `</div><button class="nav next" ${at < ids.length - 1 ? "" : "disabled"} aria-label="Next face">${NEXT}</button>
       <button class="close" aria-label="Close (Esc)">${X}</button>${diagBar(d.face)}</div>
       <div class="bar"><span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
         <input type="text" list="names" placeholder="Someone else…" autocomplete="off" spellcheck="false"></div>`;
+    refit = fitModalImage(lb);
     marks();
   };
   const marks = () => {
@@ -824,7 +858,7 @@ function peek(ids, id, ctx) {
     $(".acts", lb).innerHTML = ctx.choices(cur).map(c => `<button class="btn ${c.on ? "on" : ""}" data-k="${c.k}">${esc(c.text)}${c.key.length === 1 ? `<kbd>${c.key.toUpperCase()}</kbd>` : ""}</button>`).join("");
   };
   const step = by => go(ids[ids.indexOf(cur) + by]);
-  const close = () => { lb.remove(); off(); ctx.done?.(cur); };
+  const close = () => { lb.remove(); off(); offResize(); ctx.done?.(cur); };
   lb.onclick = e => {
     const cp = e.target.closest("[data-copy]");
     if (cp) return copyDiag(cp.dataset.copy);
@@ -850,6 +884,7 @@ function peek(ids, id, ctx) {
     const c = ctx.choices(cur).find(c => c.key.toLowerCase() === e.key.toLowerCase());
     if (c) { e.preventDefault(); ctx.choose(cur, c.k); marks(); }
   });
+  const offResize = on("resize", () => refit?.(), window);
   go(id);
 }
 
