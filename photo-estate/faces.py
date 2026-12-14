@@ -827,12 +827,35 @@ class People:
 
     # -- the page's API ------------------------------------------------------------------------
 
+    def _video_times(self) -> dict[int, float]:
+        """{face_id: seconds} for faces detected in videos (cached for the current face table size)."""
+        n = len(self.ids)
+        cached = getattr(self, "_t_cache", None)
+        if cached is not None and cached[0] == n:
+            return cached[1]
+        out: dict[int, float] = {}
+        try:
+            con = sqlite3.connect(self.db, timeout=10)
+            try:
+                for fid, t in con.execute("SELECT id, t FROM faces WHERE t IS NOT NULL"):
+                    out[int(fid)] = round(float(t), 2)
+            finally:
+                con.close()
+        except sqlite3.OperationalError:
+            pass
+        self._t_cache = (n, out)
+        return out
+
     def face(self, k: int) -> dict:
         k = int(k)
-        return {"id": int(self.ids[k]), "sha": self.sha[k], "date": self.date[k], "year": int(self.year[k]),
-                "score": round(float(self.sug_score[k]), 3), "src": SRC_NAME[int(self.src[k])],
-                "person": int(self.pid[k]), "sug": int(self.sug[k]), "far": bool(self.sug_far[k]),
-                "box": [round(float(v), 4) for v in self.box[k]]}
+        fid = int(self.ids[k])
+        row = {"id": fid, "sha": self.sha[k], "date": self.date[k], "year": int(self.year[k]),
+               "score": round(float(self.sug_score[k]), 3), "src": SRC_NAME[int(self.src[k])],
+               "person": int(self.pid[k]), "sug": int(self.sug[k]), "far": bool(self.sug_far[k]),
+               "box": [round(float(v), 4) for v in self.box[k]]}
+        if (t := self._video_times().get(fid)) is not None:
+            row["t"] = t
+        return row
 
     def overview(self, keep=None) -> dict:
         """Everyone on the page, with their counts (over every face People holds) and a cover: with `keep`
@@ -967,8 +990,14 @@ class People:
         with self.lock:
             if (k := self.row.get(face_id)) is None:
                 return None
+            t_map = self._video_times()
+            tk = t_map.get(int(self.ids[k]))
+            same_frame = lambda j: (  # noqa: E731
+                (t_map.get(int(self.ids[j])) is None) if tk is None
+                else ((tj := t_map.get(int(self.ids[j]))) is not None and abs(tj - tk) < 0.05)
+            )
             others = [dict(self.face(j), name=self.persons.get(int(self.pid[j]), {}).get("name"))
-                      for j in self.by_sha[self.sha[k]]]
+                      for j in self.by_sha[self.sha[k]] if same_frame(j)]
             return {"face": self.face(k), "faces": others}
 
     def log(self, op: FaceOp, rows, **extra):
@@ -1259,8 +1288,22 @@ def cmd_serve(a) -> None:
     cache = Path(a.cache or Path(a.db).resolve().parent / "review")
     people = People(a.db, a.store, [cache])
     meta = dict(connect(a.db).execute("SELECT sha256, ext FROM assets WHERE kind='image'"))
+    vmeta = dict(connect(a.db).execute("SELECT sha256, ext FROM assets WHERE kind='video'"))
 
-    def preview(sha: str):
+    def preview(sha: str, t: float | None = None):
+        if t is not None and sha in vmeta:
+            t_r = round(max(0.0, float(t)), 2)
+            dest = cache / "frames" / f"{sha}_{t_r:.2f}.jpg"
+            if not dest.exists():
+                import video
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                got = video.frames(str(Path(a.store) / sha[:2] / sha[2:4] / f"{sha}{vmeta[sha]}"), at=[t_r], side=1600)
+                if got:
+                    im = got[0][1]
+                    im.thumbnail((1600, 1600))
+                    im.save(dest, "JPEG", quality=82)
+            if dest.exists():
+                return dest.read_bytes()
         dest = cache / "previews" / f"{sha}.jpg"
         if not dest.exists() and sha in meta:
             from PIL import Image, ImageOps
@@ -1300,7 +1343,14 @@ def cmd_serve(a) -> None:
                 if (mod := pages.module(u.path)) is not None:     # what people.html imports
                     return self.reply((200, mod, pages.MODULE_TYPE, "no-cache"))
                 if u.path.startswith("/preview/"):
-                    body = preview(u.path[9:]) if len(u.path) == 73 and u.path[9:].isalnum() else None
+                    qs = parse_qs(u.query)
+                    t_val = None
+                    if (t_raw := (qs.get("t") or [""])[0]):
+                        try:
+                            t_val = float(t_raw)
+                        except ValueError:
+                            t_val = None
+                    body = preview(u.path[9:], t_val) if len(u.path) == 73 and u.path[9:].isalnum() else None
                     return self.reply((200, body, "image/jpeg", "public, max-age=86400") if body else None)
                 self.reply(people.handle("GET", u.path, parse_qs(u.query), None))
             except (BrokenPipeError, ConnectionResetError):

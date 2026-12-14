@@ -67,9 +67,14 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
   user-select: none; -webkit-user-select: none; transition: transform .15s var(--ease), opacity .15s; }
 .f:active { transform: scale(.97); }
 .f img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; transition: filter .15s, opacity .15s; }
-.f .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 10px 6px; font-size: 12px; font-weight: 600; color: #fff;
-  background: linear-gradient(transparent, rgba(0,0,0,.6)); display: flex; justify-content: space-between; pointer-events: none; }
+.f .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 8px 6px; font-size: 12px; font-weight: 600; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.68)); display: flex; justify-content: space-between; align-items: center; gap: 4px; pointer-events: none; }
 .f .cap em { font-style: normal; opacity: .75; }
+.f .cap-r { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.f .vtag { display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: rgba(0,0,0,.62); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.45); font-variant-numeric: tabular-nums; }
+.lb .vbadge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  background: rgba(255,176,97,.18); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.4); font-variant-numeric: tabular-nums; }
 .f .more, .f .view { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff;
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: grid; place-items: center; opacity: 0; transition: opacity .15s, background .15s; }
 .f .view + .more { right: 38px; }
@@ -228,11 +233,22 @@ const PREV = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke
 const NEXT = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg>`;
 const DOTS = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.500" cy="8" r="1.400"/><circle cx="8" cy="8" r="1.400"/><circle cx="12.500" cy="8" r="1.400"/></svg>`;
 const VIEW = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg>`;
+const PLAY = `<svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2.2 1.3 8.6 5 2.2 8.7Z"/></svg>`;
+function fmtTime(t) {
+  const s = Math.max(0, Math.floor(Number(t) || 0)), m = Math.floor(s / 60), r = s % 60;
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+function previewUrl(f) {
+  return f && f.t != null ? `/preview/${f.sha}?t=${encodeURIComponent(f.t)}` : `/preview/${f.sha}`;
+}
 function tile(f, p, extra = "", o = {}) {
   const a = age(p, f);
+  const vtag = f.t != null ? `<span class="vtag" title="From video at ${fmtTime(f.t)}">${PLAY}${fmtTime(f.t)}</span>` : "";
+  const capR = (a || vtag) ? `<span class="cap-r">${a ? `<em>${a}</em>` : ""}${vtag}</span>` : "";
+  const vtip = f.t != null ? `See it in the video frame at ${fmtTime(f.t)} (Space)` : "See it in the photo (Space)";
   return `<div class="f" data-id="${f.id}" tabindex="0"><img loading="lazy" src="/face/${f.id}" alt="">` +
-    `<div class="cap"><span>${f.year || "No date"}</span><em>${a}</em></div>${extra}` +
-    (o.view ? `<button class="view" title="See it in the photo (Space)" aria-label="See it in the photo">${VIEW}</button>` : "") +
+    `<div class="cap"><span>${f.year || "No date"}</span>${capR}</div>${extra}` +
+    (o.view ? `<button class="view" title="${vtip}" aria-label="${vtip}">${VIEW}</button>` : "") +
     (o.more === false ? "" : `<button class="more" title="More" aria-label="More">${DOTS}</button>`) + `</div>`;
 }
 
@@ -700,12 +716,13 @@ async function openPhoto(id, changed) {
   lb.className = "lb";
   let sel = id, dirty = false;
   const draw = () => {
-    const f = d.faces.find(x => x.id === sel);
-    lb.innerHTML = `<div class="stage"><div class="wrap"><img src="/preview/${d.face.sha}" alt="">` +
+    const f = d.faces.find(x => x.id === sel) || d.face;
+    const vbadge = f.t != null ? `<span class="vbadge">${PLAY} Video · ${fmtTime(f.t)}</span>` : "";
+    lb.innerHTML = `<div class="stage"><div class="wrap"><img src="${previewUrl(f)}" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === sel ? "on" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%">` +
         `<span>${x.person > 0 ? esc(first(x.name)) : x.person === 0 ? "unnamed" : "?"}</span></div>`).join("") +
       `</div><button class="close" aria-label="Close">${X}</button></div>
-      <div class="bar"><span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
+      <div class="bar">${vbadge}<span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
         <input type="text" list="names" placeholder="This is…" autocomplete="off" spellcheck="false">
         <button class="btn" data-set>Name</button>
         ${f.person > 0 ? `<button class="btn" data-not>Not ${esc(first(f.name))}</button>` : ""}
@@ -760,18 +777,19 @@ function peek(ids, id, ctx) {
     if (!x) { if (!d) close(); return; }             // nothing to show at all: close; else stay on the last one
     d = x; draw();
     const j = ids[ids.indexOf(i) + 1];    // warm the next one
-    if (j != null) load(j).then(y => { new Image().src = `/preview/${y.face.sha}`; }, () => {});
+    if (j != null) load(j).then(y => { new Image().src = previewUrl(y.face); }, () => {});
   };
   const tag = x => ids.includes(x.id) ? ctx.label(x.id) : x.person > 0 ? first(x.name) : x.person === 0 ? "stranger" : "";
   const draw = () => {
     const at = ids.indexOf(cur);
+    const vbadge = d.face.t != null ? `<span class="vbadge">${PLAY} Video · ${fmtTime(d.face.t)}</span>` : "";
     lb.innerHTML = `<div class="stage">
       <button class="nav prev" ${at > 0 ? "" : "disabled"} aria-label="Previous face">${PREV}</button>
-      <div class="wrap"><img src="/preview/${d.face.sha}" alt="">` +
+      <div class="wrap"><img src="${previewUrl(d.face)}" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === cur ? "on" : ""} ${ids.includes(x.id) ? "pg" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%"><span></span></div>`).join("") +
       `</div><button class="nav next" ${at < ids.length - 1 ? "" : "disabled"} aria-label="Next face">${NEXT}</button>
       <button class="close" aria-label="Close (Esc)">${X}</button></div>
-      <div class="bar"><span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
+      <div class="bar">${vbadge}<span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
         <input type="text" list="names" placeholder="Someone else…" autocomplete="off" spellcheck="false"></div>`;
     marks();
   };
