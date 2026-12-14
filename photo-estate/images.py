@@ -210,6 +210,35 @@ class Images:
             return copy, "video/mp4", name.rsplit(".", 1)[0] + ".mp4"
         return src, VIDEO_TYPES[ext], name
 
+    def video_frame(self, sha: str, t: float, side: int = 1600) -> tuple[bytes, str] | None:
+        """One upright JPEG frame of a video at `t` seconds (for People's photo modal on video faces).
+        Cached on disk under `<cache>/frames/<sha>_<t>.jpg`; returns None if not a video or undecodable."""
+        m = self.live.cat.meta.get(sha)
+        if not m or m.get("kind") != "video":
+            return None
+        t = round(max(0.0, float(t)), 2)
+        name = f"{sha}_{t:.2f}.jpg"
+        dest = self.cache / "frames" / name
+        if not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if self.cache != self.seed and (self.seed / "frames" / name).exists():
+                body = (self.seed / "frames" / name).read_bytes()
+                tmp = dest.with_name(f"{name}.{threading.get_ident()}.tmp")
+                tmp.write_bytes(body)
+                os.replace(tmp, dest)
+                return body, TYPES[".jpg"]
+            try:
+                import video
+                got = video.frames(str(self.original(sha, m["ext"])), at=[t], side=side)
+                if not got:
+                    return None
+                im = got[0][1]
+                im.thumbnail((side, side))
+                write_image(im, dest)
+            except Exception:
+                return None
+        return dest.read_bytes(), TYPES[".jpg"]
+
     def handle(self, method: str, path: str, qs: dict, body, member: int | None = None):
         """One request for `member` -> (status, body bytes, content type, Cache-Control[, headers]), or None if it
         isn't ours. A photo `member` may not be shown (shared_for) is a 404, as one that does not exist."""
@@ -228,8 +257,16 @@ class Images:
         for prefix, kind, side in SIZES:
             if path.startswith(prefix):
                 sha = path[len(prefix):]
-                if sha_re.match(sha) and sha in meta and self.may_see(sha, member) and (got := self.image(sha, kind, side)):
-                    return 200, got[0], got[1], FOREVER
+                if sha_re.match(sha) and sha in meta and self.may_see(sha, member):
+                    if prefix == "/preview/" and (t_raw := (qs.get("t") or [""])[0]):
+                        try:
+                            t_val = float(t_raw)
+                        except ValueError:
+                            t_val = -1.0
+                        if t_val >= 0.0 and (got := self.video_frame(sha, t_val, side)):
+                            return 200, got[0], got[1], FOREVER
+                    if (got := self.image(sha, kind, side)):
+                        return 200, got[0], got[1], FOREVER
                 return 404, b"", "text/plain", "no-store"
         return None
 
