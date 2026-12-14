@@ -75,12 +75,15 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
   background: rgba(0,0,0,.62); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.45); font-variant-numeric: tabular-nums; }
 .lb .vbadge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
   background: rgba(255,176,97,.18); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.4); font-variant-numeric: tabular-nums; }
-.lb .idpill, .lb .idlink { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+.lb .diag { position: absolute; top: calc(18px + env(safe-area-inset-top)); right: calc(18px + env(safe-area-inset-right)); z-index: 4;
+  display: inline-flex; align-items: center; gap: 6px; max-width: calc(100vw - 84px); flex-wrap: wrap; justify-content: flex-end; }
+.lb .idpill, .lb .idlink { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-decoration: none;
-  background: rgba(255,255,255,.10); color: rgba(255,255,255,.82); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); cursor: pointer; }
-.lb .idpill:hover, .lb .idlink:hover { background: rgba(255,255,255,.18); color: #fff; }
-.lb .idpill.is-vid { background: rgba(255,176,97,.18); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.42); }
-.lb .idpill.is-vid:hover { background: rgba(255,176,97,.28); }
+  background: rgba(24,24,28,.78); color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); cursor: pointer; }
+.lb .idpill:hover, .lb .idlink:hover { background: rgba(44,44,52,.9); color: #fff; }
+.lb .idpill.is-vid { background: rgba(45,28,12,.85); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.5); }
+.lb .idpill.is-vid:hover { background: rgba(65,40,16,.92); }
 .f .more, .f .view { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff;
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: grid; place-items: center; opacity: 0; transition: opacity .15s, background .15s; }
 .f .view + .more { right: 38px; }
@@ -143,12 +146,12 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
 .menu .dim { color: var(--muted); }
 .menu small { color: var(--muted); font-size: 13px; margin-left: auto; }
-.lb { position: fixed; inset: 0; z-index: 9500; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
-.lb .stage { position: relative; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: 20px; }
+.lb { position: fixed; inset: 0; height: 100vh; height: 100dvh; z-index: 9500; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
+.lb .stage { position: relative; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: 68px 20px 20px; }
 .lb .wrap { position: relative; max-width: 100%; max-height: 100%; }
-.lb .wrap img { display: block; width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 150px); object-fit: contain; border-radius: 4px; }
+.lb .wrap img { display: block; width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 180px); max-height: calc(100dvh - 180px); object-fit: contain; border-radius: 4px; }
 .lb .bx { position: absolute; border: 2px solid rgba(255,255,255,.55); border-radius: 12px; cursor: pointer; }
-.lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 2400px rgba(0,0,0,.3); }
+.lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 3px rgba(255,176,97,.38), 0 4px 16px rgba(0,0,0,.65); }
 .lb .bx span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 12.5px;
   font-weight: 600; white-space: nowrap; background: rgba(0,0,0,.72); }
 .lb .bx.on span { background: #ffb061; color: #2b1904; }
@@ -164,7 +167,7 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .lb .close { top: calc(18px + env(safe-area-inset-top)); left: calc(18px + env(safe-area-inset-left)); }
 .lb .close:hover, .lb .nav:hover:not(:disabled) { background: rgba(110,106,100,.6); }
 .lb .close:active, .lb .nav:active { transform: scale(.94); }
-.lb.peek .stage { padding: 20px 76px; }
+.lb.peek .stage { padding: 68px 76px 20px; }
 .lb.peek .wrap img { max-width: calc(100vw - 152px); }
 .lb.peek .bx span:empty { display: none; }
 .lb.peek .bx:not(.pg) { cursor: default; border-style: dashed; border-color: rgba(255,255,255,.35); }
@@ -172,7 +175,7 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .lb .nav:disabled { opacity: .25; cursor: default; }
 .lb .nav.prev { left: 18px; } .lb .nav.next { right: 18px; }
 .lb .acts { display: contents; }
-@media (max-width: 640px) { .lb.peek .stage { padding: 12px; } .lb.peek .wrap img { max-width: calc(100vw - 24px); } .lb .nav { top: auto; bottom: 8px; margin: 0; } .lb .btn kbd { display: none; } }
+@media (max-width: 640px) { .lb.peek .stage { padding: 68px 12px 12px; } .lb.peek .wrap img { max-width: calc(100vw - 24px); } .lb .nav { top: auto; bottom: 8px; margin: 0; } .lb .btn kbd { display: none; } }
 @media (max-width: 760px) {
   .f .who { max-width: calc(100% - 38px); padding: 3px 7px; font-size: 11px; }
   h1 { font-size: 32px; }
@@ -252,8 +255,8 @@ function diagBar(f) {
   const label = isVid ? `${PLAY} Video · ${fmtTime(f.t)}` : "Photo";
   const shortSha = (f.sha || "").slice(0, 8);
   const copy = `${location.origin}/?photo=${f.sha} (${isVid ? `video t=${f.t}s, ` : ""}face #${f.id})`;
-  return `<button type="button" class="idpill${isVid ? " is-vid" : ""}" data-copy="${esc(copy)}" title="Click to copy photo link and face ID">${label} · ${esc(shortSha)} · #${f.id}</button>` +
-    `<a class="idlink" href="/?photo=${esc(f.sha)}" target="_blank" rel="noopener" title="Open in Photo Estate">Open ↗</a>`;
+  return `<div class="diag"><button type="button" class="idpill${isVid ? " is-vid" : ""}" data-copy="${esc(copy)}" title="Click to copy photo link and face ID">${label} · ${esc(shortSha)} · #${f.id}</button>` +
+    `<a class="idlink" href="/?photo=${esc(f.sha)}" target="_blank" rel="noopener" title="Open in Photo Estate">Open ↗</a></div>`;
 }
 async function copyDiag(text) {
   try {
@@ -742,8 +745,8 @@ async function openPhoto(id, changed) {
     lb.innerHTML = `<div class="stage"><div class="wrap"><img src="${previewUrl(f)}" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === sel ? "on" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%">` +
         `<span>${x.person > 0 ? esc(first(x.name)) : x.person === 0 ? "unnamed" : "?"}</span></div>`).join("") +
-      `</div><button class="close" aria-label="Close">${X}</button></div>
-      <div class="bar">${diagBar(f)}<span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
+      `</div><button class="close" aria-label="Close">${X}</button>${diagBar(f)}</div>
+      <div class="bar"><span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
         <input type="text" list="names" placeholder="This is…" autocomplete="off" spellcheck="false">
         <button class="btn" data-set>Name</button>
         ${f.person > 0 ? `<button class="btn" data-not>Not ${esc(first(f.name))}</button>` : ""}
@@ -811,8 +814,8 @@ function peek(ids, id, ctx) {
       <div class="wrap"><img src="${previewUrl(d.face)}" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === cur ? "on" : ""} ${ids.includes(x.id) ? "pg" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%"><span></span></div>`).join("") +
       `</div><button class="nav next" ${at < ids.length - 1 ? "" : "disabled"} aria-label="Next face">${NEXT}</button>
-      <button class="close" aria-label="Close (Esc)">${X}</button></div>
-      <div class="bar">${diagBar(d.face)}<span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
+      <button class="close" aria-label="Close (Esc)">${X}</button>${diagBar(d.face)}</div>
+      <div class="bar"><span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
         <input type="text" list="names" placeholder="Someone else…" autocomplete="off" spellcheck="false"></div>`;
     marks();
   };
