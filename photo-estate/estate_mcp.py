@@ -231,7 +231,7 @@ SEARCH = {
 }
 SEARCH_BAR = {
     "search_bar": {"type": "string",
-                   "description": "Run the Photo Estate web search bar's exact query engine (natural parsing of names, places, years, facets like is:fav, SigLIP 2 + OCR ranking, and burst deduplication) in milliseconds. Returns compact rows and a `view` link."},
+                   "description": "Run the Photo Estate web search bar's exact query engine (natural parsing of names, places, years, life stages like baby/toddler/kid/teen via birth dates, facets like is:fav, visual SigLIP 2 ranking, and burst deduplication) in milliseconds. Quote words (e.g. '\"costco\"' or 'text:costco') to search text written inside photos (books, signs, receipts, screenshots). Returns compact rows and a `view` link."},
     "sort": {"type": "string", "enum": ["match", "best", "new", "old"],
              "description": "Sort order when using `search_bar` (default: the search bar's own default, or 'best' if `order: 'best'`)."},
     "compact": {"type": "boolean",
