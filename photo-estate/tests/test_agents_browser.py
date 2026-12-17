@@ -8,7 +8,7 @@ Cleo, light and dark, desktop and phone widths. On one demo app:
   allow it from here; a second agent of hers connects from her laptop while the page is open, and shows up by the
   page's own gentle refresh, without a reload; she allows it.
 
-Slow tier: the app is `uv run embed.py serve --demo` on a free port (its own scratch catalog). Screenshots go to
+Slow tier: the app is `uv run --locked embed.py serve --demo` on a free port (its own scratch catalog). Screenshots go to
 $PHOTO_ESTATE_SHOTS (else a temp folder). The machine and the words are unit-tested in app/tests/agents-flow.test.js;
 the server's half is tests/test_personal_agents.py.
 

@@ -42,10 +42,10 @@ test("GET: the answer's JSON", async () => {
 
 test("a body makes it a POST of JSON; {} is a body", async () => {
   const { api, calls } = stub(() => json({ ok: true }));
-  await api("/api/tasks", { prompt: "hide the school photos" });
+  await api("/api/tasks", { prompt: "hide the conference photos" });
   await api("/api/changes/3/revert", {});
   assert.equal(calls[0].init.method, "POST");
-  assert.equal(calls[0].init.body, '{"prompt":"hide the school photos"}');
+  assert.equal(calls[0].init.body, '{"prompt":"hide the conference photos"}');
   assert.deepEqual(calls[0].init.headers, { "Content-Type": "application/json" });
   assert.equal(calls[1].init.method, "POST");
   assert.equal(calls[1].init.body, "{}");

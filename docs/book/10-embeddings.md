@@ -129,8 +129,8 @@ minutes after `/compare` was last used, GPU memory was back to 1,465 MB. The mea
 ## Embedding every photo: `embed.py run`
 
 ```bash
-uv run embed.py --db estate.db run --store STORE            # resumable
-uv run embed.py --db estate.db run --store STORE --limit 50 --workers 3 --batch 16
+uv run --locked embed.py --db estate.db run --store STORE            # resumable
+uv run --locked embed.py --db estate.db run --store STORE --limit 50 --workers 3 --batch 16
 ```
 
 ```mermaid

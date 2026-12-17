@@ -34,7 +34,12 @@ LOCK=${TMPDIR:-/tmp}/photo-estate-ingest-iphone.lock
 mkdir "$LOCK" 2>/dev/null || { echo "already running ($LOCK)"; exit 0; }
 trap 'rmdir "$LOCK"' EXIT
 
-run() { local s=$1; shift; echo "== $(date +%T) ${s%.py} $1"; uv run --quiet --script "$HERE/$s" --db "$DB" "$@"; }
+run() {
+  local s=$1 locked=; shift
+  case $s in embed.py|faces.py|ocr.py|places.py|transcribe.py) locked=--locked;; esac   # the scripts with a <script>.lock
+  echo "== $(date +%T) ${s%.py} $1"
+  uv run $locked --quiet --script "$HERE/$s" --db "$DB" "$@"
+}
 # Count assets, sidecars and sharers: a second member uploading a photo already in the store adds a sharer
 # (and a private `new` row if every earlier sharer still holds it), so private.py check and catalog_ready must still run.
 count() {

@@ -6,7 +6,7 @@
 """
 screenshots.py — retake the README screenshots (docs/screenshots/) from the demo library.
 
-  uv run embed.py serve --demo &         # the demo on http://127.0.0.1:8767/
+  uv run --locked embed.py serve --demo &         # the demo on http://127.0.0.1:8767/
   uv run tools/screenshots.py            # then this
 
 The demo's catalog has no scorers (scores.py), so it has no "Best first". The two pictures that show it

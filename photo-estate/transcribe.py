@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --locked --script
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = [
@@ -13,10 +13,10 @@
 0.6B v2. On Apple silicon through its MLX port (parakeet-mlx); on any other computer through its ONNX export
 (onnx-asr on onnxruntime), on an NVIDIA GPU when there is one, else the CPU. Nothing is sent anywhere.
 
-  uv run transcribe.py fetch                       once, by hand, with the network: the model (about 2.5 GB) and
+  uv run --locked transcribe.py fetch                       once, by hand, with the network: the model (about 2.5 GB) and
                                                    this script's environment
-  uv run transcribe.py --db estate.db --store STORE run    every recording with no transcript yet (a failed one again)
-  uv run transcribe.py file story.m4a              one file, printed: to try it
+  uv run --locked transcribe.py --db estate.db --store STORE run    every recording with no transcript yet (a failed one again)
+  uv run --locked transcribe.py file story.m4a              one file, printed: to try it
 
 The app runs `run` as a queued job (Job, below): when a recording is uploaded, and at start for any left over. It
 need not be real time. Each recording's transcript is written once to its story (stories.transcribed: the trigger
@@ -61,7 +61,7 @@ ONNX_FILES = ("config.json", "vocab.txt", "encoder-model.onnx", "encoder-model.o
 RATE = 16000                 # what the model listens at
 CHUNK, OVERLAP = 120.0, 15.0     # seconds: a long recording is read in pieces (overlapping ones on MLX: parakeet-mlx's own way)
 QUIET = 0.3                  # seconds: the length of the quiet moment a long recording is cut in (ONNX)
-MISSING = (f"the speech model ({MODEL}) is not on this computer: run `uv run transcribe.py fetch` once "
+MISSING = (f"the speech model ({MODEL}) is not on this computer: run `uv run --locked transcribe.py fetch` once "
            "(the deploy runbook)")
 
 

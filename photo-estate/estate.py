@@ -1070,6 +1070,8 @@ def cmd_review(a) -> None:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from multiprocessing import get_context
 
+    from http_util import Request, guard
+
     store = Path(a.store)
     out = Path(a.out or Path(a.db).resolve().parent / "review")
     (out / "thumbs").mkdir(parents=True, exist_ok=True)
@@ -1110,6 +1112,8 @@ def cmd_review(a) -> None:
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+            for k, v in pages.headers(ctype).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
@@ -1134,6 +1138,8 @@ def cmd_review(a) -> None:
             self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if (no := guard(Request("POST", self.path, self.headers))) is not None:
+                return self.send(no.status, no.body, no.content_type)
             if self.path != "/decisions":
                 return self.send(404, b"", "text/plain")
             try:

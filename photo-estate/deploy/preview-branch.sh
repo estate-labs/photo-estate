@@ -45,7 +45,8 @@ while true; do
         stop_app
         if git checkout --quiet --force --detach "$commit"; then
             say "showing $branch at $(git log -1 --format='%h %s')"
-            (cd photo-estate && HF_HUB_OFFLINE=1 exec uv run --quiet embed.py serve --demo --port "$PORT") &
+            locked=; [ ! -f photo-estate/embed.py.lock ] || locked=--locked   # an older branch has no lock
+            (cd photo-estate && HF_HUB_OFFLINE=1 exec uv run $locked --quiet embed.py serve --demo --port "$PORT") &
             pid=$!
             shown="$commit"
         fi

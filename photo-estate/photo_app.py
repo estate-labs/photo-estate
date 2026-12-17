@@ -99,6 +99,11 @@ X-Demo-Member header or the demo_member cookie says which demo member a request 
 the demo's sysadmin. On the first start of a catalog with no members, the --upload-user logins become
 active members, the first (or --sysadmin) the sysadmin; after that members are kept on /members.
 
+A write, or a GET that writes something, that a browser says another site's page sent is a 403 before it is
+routed or its body read, whoever it is for (http_util.guard). So is any request sent to a name that is not
+this app's: 127.0.0.1, localhost, ::1, and the names in the environment's PHOTO_ESTATE_HOSTS (through a proxy,
+any name while that is not set).
+
 Bad requests are answered, not raised: a query parameter that is not a number, a body that is not JSON
 or a Content-Length that is not a number is a 400, and a JSON body over http_util.MAX_BODY a 413, each
 as {"error": ...}.
@@ -123,7 +128,7 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from http.cookies import CookieError, SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -144,8 +149,8 @@ from core.lifecycle import Lifecycle, Phase, Unavailable
 from embed import connect, now
 from encoder import Encoder
 from estate_mcp import TOKEN_HEADER, AppFacade, Server as MCPServer
-from http_util import (FORBIDDEN, MAX_BODY, NOT_FOUND, Auth, HTTPError, Request, Response, byte_range, int_param,
-                       json_response, parse_json, read_body)
+from http_util import (FORBIDDEN, HOSTS_ENV, MAX_BODY, NOT_FOUND, Auth, BodyHandler, HTTPError, Request, Response, byte_range,
+                       guard, int_param, own_hosts, json_response, parse_json, read_body)
 from images import PACK_MAX, Images
 from intake.server import is_local
 from members import Member
@@ -374,14 +379,15 @@ class PhotoApp:
             atexit.register(self.tasks.stop)
         self.mcp = MCPServer(AppFacade(find=browse.find, row=browse.row, faces=browse.faces,
                                        overview=browse.overview, changes=self.changes, tasks=self.tasks,
-                                       ask=self.ask, stories=self.told, family=self.family, journal=self.journal_for))
+                                       ask=self.ask, stories=self.told, family=self.family, journal=self.journal_for,
+                                       ui_search=browse.ui_search))
         # A member's own agent (/mcp with their login) is bound to the device it calls from (device): its tailnet
         # node, as `tailscale whois` names the address `tailscale serve` forwarded the call from. whois is asked once
         # in a while per address (WHOIS_FOR); a test gives its own.
         self.whois, self.whois_seen = tailscale_whois, {}
         # A story's recording is written out on this computer by a queued job (transcribe.py, a uv script with its
         # own environment: Parakeet on MLX), when one is uploaded and at start; then the listeners hear of it.
-        self.transcribe = TranscribeJob(["uv", "run", "--quiet", "--script", str(HERE / "transcribe.py"), "--db", a.db,
+        self.transcribe = TranscribeJob(["uv", "run", "--locked", "--quiet", "--script", str(HERE / "transcribe.py"), "--db", a.db,
                                          "--store", str(self.recordings), "run"],
                                         waiting=self.recordings_waiting, then=self.listen_wake.set,
                                         failed=self.recordings_failed, log=lambda msg: print(msg, flush=True))
@@ -962,7 +968,10 @@ class PhotoApp:
     def handle(self, req: Request) -> Response:
         """One request -> its Response. Holds the catalog gate (catalog.Live) for all but the slow ones, so
         a request sees one catalog from start to finish (gated()). A malformed request is a 400, never an exception;
-        a search that needs the model while it loads is a 503, and after it failed to load a 500 (encoder.py)."""
+        a search that needs the model while it loads is a 503, and after it failed to load a 500 (encoder.py).
+        What another site's page sent to change something goes no further than this (http_util.guard)."""
+        if (no := guard(req)) is not None:
+            return no
         try:
             if not self.gated(req.method, urlparse(req.target).path):
                 return self.route(req)
@@ -1725,6 +1734,8 @@ class PhotoApp:
 
     def serve(self) -> None:
         srv = self.make_server()
+        if not own_hosts() and not self.a.demo:
+            print(f"{HOSTS_ENV} is not set: requests through a proxy are answered whatever name they were sent to", flush=True)
         print(f"Open http://127.0.0.1:{self.port}/  (Ctrl-C to stop)", flush=True)
         try:
             srv.serve_forever()
@@ -1752,7 +1763,7 @@ def make_handler(app: PhotoApp):
     """The HTTP layer: read the request (a bounded body), ask app.handle, write the Response (a 304 for a
     matching ETag, gzip for large text). Phone uploads and album downloads stream here instead."""
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(BodyHandler):
         # HTTP/1.1 keeps connections open: `tailscale serve` (and browsers on plain http) reuse them
         # instead of paying a new connection and thread per request. Idle ones close after `timeout`.
         protocol_version = "HTTP/1.1"
@@ -1768,6 +1779,8 @@ def make_handler(app: PhotoApp):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache)
+                for k, val in pages.headers(r.content_type).items():
+                    self.send_header(k, val)
                 return self.end_headers()
             text = r.content_type.startswith(("application/json", "text/", "application/octet-stream"))
             gzipped = text and len(body) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "")
@@ -1783,7 +1796,7 @@ def make_handler(app: PhotoApp):
                 self.send_header("Vary", "Accept-Encoding")
             if gzipped:
                 self.send_header("Content-Encoding", "gzip")
-            for k, val in r.headers.items():
+            for k, val in {**pages.headers(r.content_type), **r.headers}.items():
                 if k != "ETag":
                     self.send_header(k, val)
             if self.close_connection and "Connection" not in r.headers:
@@ -1793,6 +1806,8 @@ def make_handler(app: PhotoApp):
 
         def answer(self, method: str):
             path = urlparse(self.path).path
+            if (no := guard(Request(method, self.path, self.headers))) is not None:   # before uploads, and before any body is read
+                return self.send(no)
             if method in ("PUT", "POST") and path.startswith("/api/upload/"):   # the system uploader
                 return self.upload()
             streamed = method == "GET" and (re.fullmatch(r"/api/albums/\d+/download", path) or path.startswith("/video/"))
@@ -1807,6 +1822,7 @@ def make_handler(app: PhotoApp):
             if method == "POST":
                 try:
                     body = read_body(self.rfile, self.headers, MAX_BODY)
+                    self.body_read()
                 except HTTPError as e:   # nothing was read: the body must not be taken for the next request
                     self.close_connection = True
                     return self.send(e.response)
@@ -1835,12 +1851,11 @@ def make_handler(app: PhotoApp):
             """PUT or POST /api/upload/...: one file from the phone (admin.py). The connection stays open
             only if the client wants it to (no `Connection: close`) *and* admin read the whole body: an
             early answer leaves the body on the wire, where it would be read as the next request."""
-            client_closes = self.close_connection   # parse_request set it from `Connection: close` or HTTP/1.0
             self.close_connection = True            # until admin says the body was read
             m = app.who(self.headers, is_local(self))
             got, unread = app.admin.upload(self.command, urlparse(self.path).path, self.headers, self.rfile,
                                            m.login if m else "", Auth.MEMBER.allows(m), app.folder_of(m), m.id if m else None)
-            self.close_connection = client_closes or unread
+            self.close_connection = self.client_closes or unread
             self.send(Response.of(got))
 
         def video(self, sha: str, original: bool = False, viewer: int | None = None):
@@ -1870,6 +1885,7 @@ def make_handler(app: PhotoApp):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("ETag", etag)
             if span:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -1900,6 +1916,7 @@ def make_handler(app: PhotoApp):
             self.close_connection = True         # its length is not known beforehand: the end of the connection ends it
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}.zip")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")

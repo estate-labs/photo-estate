@@ -1,0 +1,15 @@
+{
+  "slug": "photo-estate",
+  "title": "Photo Estate",
+  "subtitle": "Family photo library · photos.home.iunknown.com",
+  "bundleId": "com.jflam.photoestate",
+  "scheme": "PhotoEstate",
+  "project": "PhotoEstate.xcodeproj",
+  "version": "1.0",
+  "teamId": "M52ASUK669",
+  "xcodegen": true,
+  "buildNumberFile": "build-number",
+  "derivedDataPath": "build-ota",
+  "spmCachePath": "build-spm",
+  "ipaName": "PhotoEstate.ipa"
+}

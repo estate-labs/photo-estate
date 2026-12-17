@@ -6,8 +6,8 @@
 <title>People — Photo Estate</title>
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<meta name="theme-color" content="#f8f6f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#09090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f3f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090c16" media="(prefers-color-scheme: dark)">
 <style>
 /*@estate.css*/
 main { padding: 12px calc(var(--pad) + env(safe-area-inset-right)) 150px calc(var(--pad) + env(safe-area-inset-left)); max-width: 1500px; margin: 0 auto; }
@@ -67,9 +67,23 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
   user-select: none; -webkit-user-select: none; transition: transform .15s var(--ease), opacity .15s; }
 .f:active { transform: scale(.97); }
 .f img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; transition: filter .15s, opacity .15s; }
-.f .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 10px 6px; font-size: 12px; font-weight: 600; color: #fff;
-  background: linear-gradient(transparent, rgba(0,0,0,.6)); display: flex; justify-content: space-between; pointer-events: none; }
+.f .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 8px 6px; font-size: 12px; font-weight: 600; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.68)); display: flex; justify-content: space-between; align-items: center; gap: 4px; pointer-events: none; }
 .f .cap em { font-style: normal; opacity: .75; }
+.f .cap-r { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.f .vtag { display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: rgba(0,0,0,.62); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.45); font-variant-numeric: tabular-nums; }
+.lb .vbadge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  background: rgba(255,176,97,.18); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.4); font-variant-numeric: tabular-nums; }
+.lb .diag { position: absolute; top: calc(18px + env(safe-area-inset-top)); right: calc(18px + env(safe-area-inset-right)); z-index: 4;
+  display: inline-flex; align-items: center; gap: 6px; max-width: calc(100vw - 84px); flex-wrap: wrap; justify-content: flex-end; }
+.lb .idpill, .lb .idlink { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-decoration: none;
+  background: rgba(24,24,28,.78); color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); cursor: pointer; }
+.lb .idpill:hover, .lb .idlink:hover { background: rgba(44,44,52,.9); color: #fff; }
+.lb .idpill.is-vid { background: rgba(45,28,12,.85); color: #ffb061; box-shadow: inset 0 0 0 1px rgba(255,176,97,.5); }
+.lb .idpill.is-vid:hover { background: rgba(65,40,16,.92); }
 .f .more, .f .view { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff;
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: grid; place-items: center; opacity: 0; transition: opacity .15s, background .15s; }
 .f .view + .more { right: 38px; }
@@ -132,13 +146,14 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
 .menu .dim { color: var(--muted); }
 .menu small { color: var(--muted); font-size: 13px; margin-left: auto; }
-.lb { position: fixed; inset: 0; z-index: 30; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
-.lb .stage { position: relative; min-height: 0; display: grid; place-items: center; padding: 20px; }
-.lb .wrap { position: relative; max-width: 100%; max-height: 100%; }
-.lb .wrap img { display: block; max-width: calc(100vw - 40px); max-height: calc(100vh - 150px); border-radius: 4px; }
+.lb { position: fixed; inset: 0; height: 100vh; height: 100dvh; z-index: 9500; background: #050505; display: grid; grid-template-rows: 1fr auto; color: #f4f2ee; color-scheme: dark; }
+.lb .stage { position: relative; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 68px 20px 20px; }
+.lb .wrap { position: relative; flex: none; }
+.lb .wrap img { display: block; width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 180px); max-height: calc(100dvh - 180px); opacity: 0; transition: opacity .1s ease-out; }
+.lb .wrap img.ready { opacity: 1; }
 .lb .bx { position: absolute; border: 2px solid rgba(255,255,255,.55); border-radius: 12px; cursor: pointer; }
-.lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 9999px rgba(0,0,0,.3); }
-.lb .bx span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 12.5px;
+.lb .bx.on { border-color: #ffb061; box-shadow: 0 0 0 3px rgba(255,176,97,.38), 0 4px 16px rgba(0,0,0,.65); }
+.lb .bx span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 12.5px; line-height: 1.35;
   font-weight: 600; white-space: nowrap; background: rgba(0,0,0,.72); }
 .lb .bx.on span { background: #ffb061; color: #2b1904; }
 .lb .bar { padding: 14px 20px calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
@@ -153,7 +168,7 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .lb .close { top: calc(18px + env(safe-area-inset-top)); left: calc(18px + env(safe-area-inset-left)); }
 .lb .close:hover, .lb .nav:hover:not(:disabled) { background: rgba(110,106,100,.6); }
 .lb .close:active, .lb .nav:active { transform: scale(.94); }
-.lb.peek .stage { padding: 20px 76px; }
+.lb.peek .stage { padding: 68px 76px 20px; }
 .lb.peek .wrap img { max-width: calc(100vw - 152px); }
 .lb.peek .bx span:empty { display: none; }
 .lb.peek .bx:not(.pg) { cursor: default; border-style: dashed; border-color: rgba(255,255,255,.35); }
@@ -161,7 +176,7 @@ h2 { margin: 56px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.02
 .lb .nav:disabled { opacity: .25; cursor: default; }
 .lb .nav.prev { left: 18px; } .lb .nav.next { right: 18px; }
 .lb .acts { display: contents; }
-@media (max-width: 640px) { .lb.peek .stage { padding: 12px; } .lb.peek .wrap img { max-width: calc(100vw - 24px); } .lb .nav { top: auto; bottom: 8px; margin: 0; } .lb .btn kbd { display: none; } }
+@media (max-width: 640px) { .lb.peek .stage { padding: 68px 12px 12px; } .lb.peek .wrap img { max-width: calc(100vw - 24px); } .lb .nav { top: auto; bottom: 8px; margin: 0; } .lb .btn kbd { display: none; } }
 @media (max-width: 760px) {
   .f .who { max-width: calc(100% - 38px); padding: 3px 7px; font-size: 11px; }
   h1 { font-size: 32px; }
@@ -228,11 +243,68 @@ const PREV = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke
 const NEXT = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg>`;
 const DOTS = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.500" cy="8" r="1.400"/><circle cx="8" cy="8" r="1.400"/><circle cx="12.500" cy="8" r="1.400"/></svg>`;
 const VIEW = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg>`;
+const PLAY = `<svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2.2 1.3 8.6 5 2.2 8.7Z"/></svg>`;
+function fmtTime(t) {
+  const s = Math.max(0, Math.floor(Number(t) || 0)), m = Math.floor(s / 60), r = s % 60;
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+function previewUrl(f) {
+  return f && f.t != null ? `/preview/${f.sha}?t=${encodeURIComponent(f.t)}` : `/preview/${f.sha}`;
+}
+function diagBar(f) {
+  const isVid = f.t != null;
+  const label = isVid ? `${PLAY} Video · ${fmtTime(f.t)}` : "Photo";
+  const shortSha = (f.sha || "").slice(0, 8);
+  const copy = `${location.origin}/?photo=${f.sha} (${isVid ? `video t=${f.t}s, ` : ""}face #${f.id})`;
+  return `<div class="diag"><button type="button" class="idpill${isVid ? " is-vid" : ""}" data-copy="${esc(copy)}" title="Click to copy photo link and face ID">${label} · ${esc(shortSha)} · #${f.id}</button>` +
+    `<a class="idlink" href="/?photo=${esc(f.sha)}" target="_blank" rel="noopener" title="Open in Photo Estate">Open ↗</a></div>`;
+}
+async function copyDiag(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Copied link & face ID");
+  } catch {
+    toast(text);
+  }
+}
+/* Fit the modal image to explicit pixel dimensions after full decode so WebKit/Safari
+   never freezes on a partial incremental JPEG tile at half-width viewports. */
+function fitModalImage(lb) {
+  const stage = $(".stage", lb), img = $(".wrap img", lb);
+  if (!stage || !img) return;
+  const size = () => {
+    if (!img.isConnected || !img.naturalWidth || !img.naturalHeight) return;
+    const cs = getComputedStyle(stage);
+    const availW = Math.max(40, stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    const availH = Math.max(40, stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    const scale = Math.min(1, availW / img.naturalWidth, availH / img.naturalHeight);
+    img.style.width = `${Math.round(img.naturalWidth * scale)}px`;
+    img.style.height = `${Math.round(img.naturalHeight * scale)}px`;
+  };
+  const reveal = () => {
+    const done = () => {
+      if (!img.isConnected) return;
+      size();
+      img.classList.add("ready");
+    };
+    if (img.decode) img.decode().then(done, done);
+    else done();
+  };
+  if (img.complete && img.naturalWidth) reveal();
+  else {
+    img.addEventListener("load", reveal, { once: true });
+    img.addEventListener("error", () => img.classList.add("ready"), { once: true });
+  }
+  return size;
+}
 function tile(f, p, extra = "", o = {}) {
   const a = age(p, f);
+  const vtag = f.t != null ? `<span class="vtag" title="From video at ${fmtTime(f.t)}">${PLAY}${fmtTime(f.t)}</span>` : "";
+  const capR = (a || vtag) ? `<span class="cap-r">${a ? `<em>${a}</em>` : ""}${vtag}</span>` : "";
+  const vtip = f.t != null ? `See it in the video frame at ${fmtTime(f.t)} (Space)` : "See it in the photo (Space)";
   return `<div class="f" data-id="${f.id}" tabindex="0"><img loading="lazy" src="/face/${f.id}" alt="">` +
-    `<div class="cap"><span>${f.year || "No date"}</span><em>${a}</em></div>${extra}` +
-    (o.view ? `<button class="view" title="See it in the photo (Space)" aria-label="See it in the photo">${VIEW}</button>` : "") +
+    `<div class="cap"><span>${f.year || "No date"}</span>${capR}</div>${extra}` +
+    (o.view ? `<button class="view" title="${vtip}" aria-label="${vtip}">${VIEW}</button>` : "") +
     (o.more === false ? "" : `<button class="more" title="More" aria-label="More">${DOTS}</button>`) + `</div>`;
 }
 
@@ -698,21 +770,22 @@ async function openPhoto(id, changed) {
   if (!d) return;
   const lb = document.createElement("div");
   lb.className = "lb";
-  let sel = id, dirty = false;
+  let sel = id, dirty = false, refit = null;
   const draw = () => {
-    const f = d.faces.find(x => x.id === sel);
-    lb.innerHTML = `<div class="stage"><div class="wrap"><img src="/preview/${d.face.sha}" alt="">` +
+    const f = d.faces.find(x => x.id === sel) || d.face;
+    lb.innerHTML = `<div class="stage"><div class="wrap"><img src="${previewUrl(f)}" decoding="sync" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === sel ? "on" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%">` +
         `<span>${x.person > 0 ? esc(first(x.name)) : x.person === 0 ? "unnamed" : "?"}</span></div>`).join("") +
-      `</div><button class="close" aria-label="Close">${X}</button></div>
+      `</div><button class="close" aria-label="Close">${X}</button>${diagBar(f)}</div>
       <div class="bar"><span class="t">${f.date || "No date"} · ${f.person > 0 ? `${esc(f.name)} (${{ you: "named by you", google: "from Google's tag", auto: "matched automatically" }[f.src]})` : f.person === 0 ? "a stranger" : "not named"}</span>
         <input type="text" list="names" placeholder="This is…" autocomplete="off" spellcheck="false">
         <button class="btn" data-set>Name</button>
         ${f.person > 0 ? `<button class="btn" data-not>Not ${esc(first(f.name))}</button>` : ""}
         ${f.person > 0 && f.src !== "you" ? `<button class="btn" data-yes>Yes, ${esc(first(f.name))}</button>` : ""}
         <button class="btn" data-ignore title="Leave this face unnamed and don't ask about it again">Stranger</button></div>`;
+    refit = fitModalImage(lb);
   };
-  const close = () => { lb.remove(); off(); if (dirty) changed ? changed() : route(); };
+  const close = () => { lb.remove(); off(); offResize(); if (dirty) changed ? changed() : route(); };
   const sending = single();          // one change at a time; a failed one leaves the photo as it was
   const send = body => sending.run(() => attempt(async () => {
     await api("/api/people/label", body);
@@ -722,6 +795,9 @@ async function openPhoto(id, changed) {
     draw();
   }));
   lb.onclick = e => {
+    const cp = e.target.closest("[data-copy]");
+    if (cp) return copyDiag(cp.dataset.copy);
+    if (e.target.closest(".idlink")) return;
     const f = d.faces.find(x => x.id === sel), bx = e.target.closest(".bx");
     if (bx) { sel = +bx.dataset.id; return draw(); }
     if (e.target.closest("[data-set]")) { const v = $("input", lb).value.trim(); return v ? send({ faces: [sel], person: v, ...(f.person > 0 ? { not: [sel], not_person: f.person } : {}) }) : $("input", lb).focus(); }
@@ -734,8 +810,9 @@ async function openPhoto(id, changed) {
     if (e.key === "Escape") close();
     if (e.key === "Enter" && e.target.matches(".lb input")) $("[data-set]", lb).click();
   });
-  draw();
+  const offResize = on("resize", () => refit?.(), window);
   document.body.append(lb);
+  draw();
 }
 
 /* ── a face in its photo, stepping through the faces on the page ───── */
@@ -751,7 +828,7 @@ function peek(ids, id, ctx) {
     if (!got.has(i)) got.set(i, api(`/api/people/photo?face=${i}`).catch(e => { got.delete(i); throw e; }));
     return got.get(i);
   };
-  let cur = id, d = null, n = 0;
+  let cur = id, d = null, n = 0, refit = null;
   const go = async i => {
     if (i == null) return;
     cur = i;
@@ -760,19 +837,20 @@ function peek(ids, id, ctx) {
     if (!x) { if (!d) close(); return; }             // nothing to show at all: close; else stay on the last one
     d = x; draw();
     const j = ids[ids.indexOf(i) + 1];    // warm the next one
-    if (j != null) load(j).then(y => { new Image().src = `/preview/${y.face.sha}`; }, () => {});
+    if (j != null) load(j).then(y => { new Image().src = previewUrl(y.face); }, () => {});
   };
   const tag = x => ids.includes(x.id) ? ctx.label(x.id) : x.person > 0 ? first(x.name) : x.person === 0 ? "stranger" : "";
   const draw = () => {
     const at = ids.indexOf(cur);
     lb.innerHTML = `<div class="stage">
       <button class="nav prev" ${at > 0 ? "" : "disabled"} aria-label="Previous face">${PREV}</button>
-      <div class="wrap"><img src="/preview/${d.face.sha}" alt="">` +
+      <div class="wrap"><img src="${previewUrl(d.face)}" decoding="sync" alt="">` +
       d.faces.map(x => `<div class="bx ${x.id === cur ? "on" : ""} ${ids.includes(x.id) ? "pg" : ""}" data-id="${x.id}" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${x.box[2] * 100}%;height:${x.box[3] * 100}%"><span></span></div>`).join("") +
       `</div><button class="nav next" ${at < ids.length - 1 ? "" : "disabled"} aria-label="Next face">${NEXT}</button>
-      <button class="close" aria-label="Close (Esc)">${X}</button></div>
+      <button class="close" aria-label="Close (Esc)">${X}</button>${diagBar(d.face)}</div>
       <div class="bar"><span class="t num">${at + 1} of ${ids.length} · ${d.face.date || "No date"}</span><span class="acts"></span>
         <input type="text" list="names" placeholder="Someone else…" autocomplete="off" spellcheck="false"></div>`;
+    refit = fitModalImage(lb);
     marks();
   };
   const marks = () => {
@@ -780,8 +858,11 @@ function peek(ids, id, ctx) {
     $(".acts", lb).innerHTML = ctx.choices(cur).map(c => `<button class="btn ${c.on ? "on" : ""}" data-k="${c.k}">${esc(c.text)}${c.key.length === 1 ? `<kbd>${c.key.toUpperCase()}</kbd>` : ""}</button>`).join("");
   };
   const step = by => go(ids[ids.indexOf(cur) + by]);
-  const close = () => { lb.remove(); off(); ctx.done?.(cur); };
+  const close = () => { lb.remove(); off(); offResize(); ctx.done?.(cur); };
   lb.onclick = e => {
+    const cp = e.target.closest("[data-copy]");
+    if (cp) return copyDiag(cp.dataset.copy);
+    if (e.target.closest(".idlink")) return;
     const b = e.target.closest("[data-k]"), bx = e.target.closest(".bx.pg");
     if (b) { ctx.choose(cur, b.dataset.k); return marks(); }
     if (bx) return go(+bx.dataset.id);
@@ -803,6 +884,7 @@ function peek(ids, id, ctx) {
     const c = ctx.choices(cur).find(c => c.key.toLowerCase() === e.key.toLowerCase());
     if (c) { e.preventDefault(); ctx.choose(cur, c.k); marks(); }
   });
+  const offResize = on("resize", () => refit?.(), window);
   go(id);
 }
 

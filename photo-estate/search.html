@@ -11,8 +11,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Photo Estate">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#f8f6f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#09090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f3f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090c16" media="(prefers-color-scheme: dark)">
 <style>
 /*@estate.css*/
 /* The web app is laid out as the iPhone app is (ios/PhotoEstate): two places, the Library (every photo in time
@@ -48,7 +48,8 @@ body { min-height: 100dvh; }
 
 /* ── the Library's bar, floating over the photos ────────────────────── */
 .lbar { position: fixed; z-index: 15; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left)); pointer-events: none; }
+  min-height: calc(48px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); pointer-events: none; }
 .lbar::before { content: ""; position: absolute; inset: 0 0 -18px; z-index: -1; pointer-events: none;
   background: linear-gradient(var(--paper), color-mix(in srgb, var(--paper) 85%, transparent) 60%, transparent); }
 .lbar > * { pointer-events: auto; }
@@ -226,8 +227,15 @@ main { padding: 0 0 calc(var(--tabs) + 40px); overflow-x: clip; }
 /* ── Search: the field, always at the top; under it, the filters of whatever is showing ── */
 .sbar { position: sticky; top: 0; z-index: 15; padding: calc(8px + env(safe-area-inset-top)) 0 10px;
   background: color-mix(in srgb, var(--paper) 88%, transparent); -webkit-backdrop-filter: saturate(1.5) blur(20px); backdrop-filter: saturate(1.5) blur(20px); }
-.srow { display: flex; align-items: center; gap: 8px; padding: 0 calc(var(--cpad) + env(safe-area-inset-right)) 0 calc(var(--cpad) + env(safe-area-inset-left)); }
+.srow { display: flex; align-items: center; gap: 8px; padding: 0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); }
 .srow .round { width: 38px; height: 44px; border-radius: 12px; color: var(--ink); flex: none; }
+.menu:has(.help-tips) { width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+.help-tips { width: 100%; box-sizing: border-box; padding: 4px 2px; }
+.help-tips h4 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 6px 12px 4px; margin: 0; }
+.help-tip { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border-radius: 10px; font-size: 13px; line-height: 1.4; }
+.help-tip .codes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.help-tip code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--sun); font-weight: 600; }
+.help-tip small { color: var(--muted); font-size: 12.5px; }
 .search { position: relative; flex: 1 1 0; min-width: 0; height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 15px;
   border-radius: 999px; background: var(--well); transition: box-shadow .18s, background .18s; cursor: text; }
 .search:focus-within { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 4px var(--sun-wash); }
@@ -558,6 +566,7 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
 
 <div id="libTab" class="tab">
   <div class="lbar" id="lbar">
+    <span data-estate-nav></span>
     <button class="back glass" id="libBack" hidden aria-label="Back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3 5.5 8l5 5"/></svg></button>
     <div class="scale glass" id="scale" role="tablist">
       <button data-s="years" role="tab">Years</button><button data-s="months" role="tab">Months</button><button data-s="all" role="tab" aria-label="All photos">All</button>
@@ -591,6 +600,7 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
 
 <div id="albTab" class="tab" hidden>
   <div class="lbar" id="abar">
+    <span data-estate-nav></span>
     <button class="back glass" id="albBack" hidden aria-label="Back to all albums"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3 5.5 8l5 5"/></svg></button>
     <div class="sp"></div>
     <div class="caps glass" id="albCaps" hidden>
@@ -610,14 +620,16 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
 <div id="searchTab" class="tab" hidden>
   <header class="sbar" id="sbar">
     <div class="srow">
+      <span data-estate-nav></span>
       <button class="round" id="sBack" hidden aria-label="Back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg></button>
       <label class="search" id="search">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
-        <input id="q" type="search" placeholder="Describe a photo, or a name or place" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search photos">
+        <input id="q" type="search" placeholder='Describe a photo, name, place, or "text in photo"' autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search photos">
         <button type="button" class="qx" id="qClear" hidden aria-label="Clear text"><svg width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m2 2 6 6m0-6-6 6"/></svg></button>
         <kbd>/</kbd>
       </label>
       <button class="txt" id="sCancel" hidden>Cancel</button>
+      <button class="round" id="sHelp" aria-label="Search tips"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="6.8"/><path d="M7.1 7.1a2 2 0 1 1 2.7 1.85c-.6.26-.8.6-.8 1.25v.4"/><circle cx="9" cy="12.9" r=".7" fill="currentColor" stroke="none"/></svg></button>
       <button class="round" id="sAlbum" hidden aria-label="Make an album of these photos"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.500" width="13" height="10" rx="2.300"/><path d="M5 2.800h8M9 8v5M6.500 10.500h5"/></svg></button>
       <button class="round" id="sView" hidden aria-label="View options: photo size, and what is left out"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h12M5.500 9h7M8 13h2"/></svg></button>
     </div>
@@ -740,6 +752,9 @@ import { photoStories, mountTeller, storyHtml, follow, spoken, teller, browserMi
 import { chapterTracker, activeChapter, studioStoryPath } from "/app/story-studio-flow.js";
 import { growsFrom } from "/app/query.js";
 
+// A picture marked data-in shows itself when it has loaded (an onload="..." would not run: pages.policy)
+document.addEventListener("load", e => { if (e.target instanceof HTMLImageElement && "in" in e.target.dataset) e.target.classList.add("in"); }, true);
+
 const EASE = "cubic-bezier(.2,.7,.2,1)";
 const svg = (d, w = 16, extra = "") => `<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
 const I = {
@@ -750,6 +765,7 @@ const I = {
   chevR: svg('<path d="m6 3 5 5-5 5"/>', 14, 'stroke-width="2"'),
   spark: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5c.4 3.6 2.5 5.7 6.5 6.5-4 .8-6.1 2.9-6.5 6.5-.4-3.6-2.5-5.7-6.5-6.5 4-.8 6.1-2.9 6.5-6.5Z"/></svg>',
   sparkSearch: svg('<circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.4 10.4 14 14"/><path d="M6.8 4.6v4.4M4.6 6.8H9" stroke-width="1.3"/>', 20),
+  ocrText: svg('<rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M5 6.2h6M5 9.2h4"/>', 20),
   pin: svg('<path d="M8 14.5s4.5-4 4.5-7.6a4.5 4.5 0 0 0-9 0C3.5 10.5 8 14.5 8 14.5Z"/><circle cx="8" cy="6.9" r="1.6"/>', 20),
   person: svg('<circle cx="8" cy="5.4" r="2.6"/><path d="M2.8 13.6c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4"/>', 20),
   album: svg('<rect x="2.5" y="5" width="11" height="8.5" rx="2"/><path d="M4.5 2.8h7"/>', 20),
@@ -1016,7 +1032,7 @@ class Grid {
       for (let k = 0; k < row.n; k++) {
         const r = sec.items[row.start + k];
         if (r.ghost) { html += `<div class="t" data-i="${sec.base + row.start + k}" style="width:${row.widths[k]}px"></div>`; continue; }
-        html += `<div class="t${HELD.chosen(r.sha) ? " chosen" : ""}" tabindex="0" data-i="${sec.base + row.start + k}" style="width:${row.widths[k]}px"><img decoding="async" alt="" data-src="/thumb/${r.sha}" onload="this.classList.add('in')">`
+        html += `<div class="t${HELD.chosen(r.sha) ? " chosen" : ""}" tabindex="0" data-i="${sec.base + row.start + k}" style="width:${row.widths[k]}px"><img decoding="async" alt="" data-src="/thumb/${r.sha}" data-in>`
           + (r.fav ? I.heartFill : "") + (r.private ? `<span class="prv" title="Private to you" aria-label="Private to you">${I.lock}</span>` : "") + (r.stack && this.stacks() ? `<button class="stk" data-stack="${r.sha}" title="${r.stack} near-identical shots: see them all" aria-label="Stack of ${r.stack}: see them all">${I.stack}${r.stack}</button>` : "") + (r.hidden ? `<span class="hid">${esc(this.hid?.() || "Hidden")}</span>` : "") + (this.ranked && when(r) ? `<span class="cap">${esc(caption(r))}</span>` : "") + badge(r, this.stacks()) + `</div>`;
       }
       html += "</div>";
@@ -1336,7 +1352,7 @@ function renderPeriods() {
       const title = big ? p.key : heading(p.key), y = p.key.slice(0, 4);
       const yr = !big && y !== list[i - 1]?.key.slice(0, 4) ? `<h2 class="yr" data-year="${y}">${y}</h2>` : "";
       const detail = [big ? "" : p.places.join(" · "), photos(p.n)].filter(Boolean).join(" · ");
-      return yr + `<button class="card" data-key="${p.key}" aria-label="${esc(title + ", " + detail)}"><img alt="" loading="lazy" src="/thumb/${p.cover}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${p.cover}" onload="this.classList.add('in')">
+      return yr + `<button class="card" data-key="${p.key}" aria-label="${esc(title + ", " + detail)}"><img alt="" loading="lazy" src="/thumb/${p.cover}" data-in><img alt="" loading="lazy" src="/preview/${p.cover}" data-in>
         <span class="ct"><b>${esc(title)}</b><small>${esc(detail)}</small>${big && p.places.length ? `<small>${esc(p.places.join(" · "))}</small>` : ""}</span></button>`;
     }).join("")}</div>`;
 }
@@ -1813,11 +1829,11 @@ function albDraw() {
   const from = INFO?.facets.album || [], covers = INFO?.album_covers || {};
   const badge = s => !s.mine ? `${esc(series(s)?.owner.name || "Someone")}’s`
     : [s.published ? "Published" : "", s.kind === "live" ? "Live" : ""].filter(Boolean).join(" · ");
-  const card = s => `<button class="card" data-album="${s.id}" aria-label="${esc(s.title)}">${s.cover[0] ? `<img alt="" loading="lazy" src="/thumb/${s.cover[0]}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${s.cover[0]}" onload="this.classList.add('in')">` : ""}
+  const card = s => `<button class="card" data-album="${s.id}" aria-label="${esc(s.title)}">${s.cover[0] ? `<img alt="" loading="lazy" src="/thumb/${s.cover[0]}" data-in><img alt="" loading="lazy" src="/preview/${s.cover[0]}" data-in>` : ""}
     <span class="ct"><b>${esc(s.title)}</b><small>${photos(s.n)}</small></span>${badge(s) ? `<span class="badge">${badge(s)}</span>` : ""}</button>`;
   const srcCard = ([v, n]) => {
     const cov = covers[v];
-    return `<button class="card" data-src="${esc(v)}" aria-label="${esc(v)}">${cov ? `<img alt="" loading="lazy" src="/thumb/${cov}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${cov}" onload="this.classList.add('in')">` : ""}
+    return `<button class="card" data-src="${esc(v)}" aria-label="${esc(v)}">${cov ? `<img alt="" loading="lazy" src="/thumb/${cov}" data-in><img alt="" loading="lazy" src="/preview/${cov}" data-in>` : ""}
       <span class="ct"><b>${esc(v)}</b><small>${photos(n)}</small></span></button>`;
   };
   const busy = x => LENS.page.is("saving") && LENS.page.data.key === `lens:${x.id}`;
@@ -2057,6 +2073,14 @@ $("#libTidy").onclick = e => openMenu(e.currentTarget, el => {
 });
 $("#libView").onclick = e => viewMenu(e.currentTarget, "library");
 $("#sView").onclick = e => viewMenu(e.currentTarget, "search");
+$("#sHelp").onclick = e => openMenu(e.currentTarget, el => {
+  el.innerHTML = `<div class="help-tips">
+    <h4>Search tips</h4>
+    <div class="help-tip"><div class="codes"><code>"quoted text"</code><span>or</span><code>text:word</code></div><small>Find text written inside photos — signs, books, receipts, screenshots.</small></div>
+    <div class="help-tip"><div class="codes"><code>Name baby / toddler / kid / teen</code></div><small>Automatically narrows by birth dates set on People.</small></div>
+    <div class="help-tip"><div class="codes"><code>year:2018</code><span>·</span><code>is:fav</code><span>·</span><code>is:video</code></div><small>Combine filters with names, places, or descriptions.</small></div>
+  </div>`;
+});
 $("#libMore").onclick = e => openMenu(e.currentTarget, el => {
   const ln = (href, icon, label) => `<a class="mi ln" href="${href}">${icon}<span>${label}</span></a>`;
   const defScope = ME?.default_scope || (ME?.role === "sysadmin" ? "everyone" : "mine");
@@ -2167,6 +2191,7 @@ function searchShow(quiet) {                          // which of the three show
   }
   $("#sBack").hidden = empty;
   $("#sCancel").hidden = !typing();
+  $("#sHelp").hidden = typing();
   $("#sView").hidden = typing() || empty;
   $("#sAlbum").hidden = typing() || !albumable();
   $("#qClear").hidden = !$("#q").value;
@@ -2412,7 +2437,7 @@ function drawBrowse() {
   const ideas = INFO.demo ? DEMO_IDEAS : IDEAS, title = (t, all) => `<div class="bt"><h2>${t}</h2>${all ? `<button data-all="${all}">See all</button>` : ""}</div>`;
   let h = `<div class="strip">${ideas.map(t => `<button class="idea" data-idea="${esc(t)}">${I.spark}${esc(t)}</button>`).join("")}</div>`;
   if (INFO.trips.length) h += `<div>${title("Trips", INFO.trips.length > 6 ? "trips" : "")}<div class="strip trips">${INFO.trips.slice(0, 24).map(t =>
-    `<button class="trip" data-trip="${t.id}"><img alt="" src="/thumb/${t.cover}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${t.cover}" onload="this.classList.add('in')"><span class="ct"><b>${esc(tripTitle(t))}</b><small class="num">${esc(span(t.start, t.end))}  ·  ${fmt(t.n)}</small></span></button>`).join("")}</div></div>`;
+    `<button class="trip" data-trip="${t.id}"><img alt="" src="/thumb/${t.cover}" data-in><img alt="" loading="lazy" src="/preview/${t.cover}" data-in><span class="ct"><b>${esc(tripTitle(t))}</b><small class="num">${esc(span(t.start, t.end))}  ·  ${fmt(t.n)}</small></span></button>`).join("")}</div></div>`;
   const years = new Map();
   INFO.months.forEach((n, i) => { if (n) { const y = Math.floor((i + INFO.m0) / 12); years.set(y, (years.get(y) || 0) + n); } });
   const ys = [...years].sort((a, b) => a[0] - b[0]);
@@ -2458,6 +2483,7 @@ const FACET_ICON = { country: I.pin, region: I.pin, city: I.pin, person: I.perso
 function drawSug() {
   const typed = $("#q").value.trim(), q = typed.toLowerCase();
   sug = [{ type: "text", label: typed }];
+  if (typed && !/["\u201c\u201d]|\btext:/i.test(typed)) sug.push({ type: "ocr", label: typed });
   if (/^(19|20)\d\d$/.test(q)) sug.push({ type: "year", y: q });
   const words = q.split(/\s+/), hits = [];
   for (const it of vocab) {
@@ -2472,6 +2498,7 @@ function drawSug() {
   const row = (i, icon, title, detail) => `<button class="srw${i === sugCur ? " cur" : ""}" data-i="${i}">${icon}<span><b>${esc(title)}</b><small class="num">${esc(detail)}</small></span></button>`;
   $("#sugs").innerHTML = sug.map((s, i) =>
     s.type === "text" ? row(i, I.sparkSearch, `“${s.label}”`, "Photos that look like this")
+    : s.type === "ocr" ? row(i, I.ocrText, `"${s.label}"`, "Text written inside photos (books, signs, receipts)")
     : s.type === "year" ? row(i, I.cal, s.y, "Year")
     : row(i, FACET_ICON[s.k], s.k === "city" || s.k === "region" ? firstPart(s.label) : s.label,
       [s.sub || (s.k === "city" || s.k === "region" ? s.label.split(", ").slice(1).join(", ") : ""), `${KIND[s.k]}  ·  ${fmt(s.n)}`].filter(Boolean).join("  ·  "))).join("");
@@ -2486,6 +2513,12 @@ function submit() {
 }
 function pickSug(x) {
   if (x.type === "text") return submit();
+  if (x.type === "ocr") {
+    const quoted = `"${x.label.replace(/"/g, "")}"`;
+    stopTyping(quoted);
+    const s = copy(S); s.q = quoted; s.plain = false; s.sha = "";
+    return go(s);
+  }
   stopTyping("");
   const s = copy(S); s.q = ""; s.sha = "";               // the typed words became a filter, not a description
   if (x.type === "year") { s.from = `${x.y}-01`; s.to = `${x.y}-12`; }

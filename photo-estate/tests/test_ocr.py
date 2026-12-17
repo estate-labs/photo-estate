@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import browse  # noqa: E402
 import catalog  # noqa: E402
+import estate  # noqa: E402
 import estate_mcp  # noqa: E402
 import members  # noqa: E402
 import ocr  # noqa: E402
@@ -223,12 +224,13 @@ def test_ocr_run_and_browse_search_privacy_and_mcp(tmp_path, monkeypatch):
     live = catalog.Live(cat, looks)
     b = browse.Browse(live, SimpleNamespace(text=lambda _: q_low), db, model_name, tmp_path / "q.jsonl", 0.08, 0.06, 0.04)
 
-    # 1. text:costco finds receipt screenshot EVEN WITH shots=0 (Hide screenshots bypassed!)
-    st, body, *_ = b.handle("GET", "/api/search", {"q": ["text:costco"], "shots": ["0"]}, {}, {}, member=bob)
-    assert st == 200
-    res = json.loads(body)
-    assert [r["sha"] for r in res["results"]] == [sha_receipt]
-    assert "text:costco" in res["filters"]
+    # 1. text:costco and quoted "costco" / smart-quoted “costco” find receipt screenshot EVEN WITH shots=0
+    for q_text in ("text:costco", '"costco"', "\u201ccostco\u201d"):
+        st, body, *_ = b.handle("GET", "/api/search", {"q": [q_text], "shots": ["0"]}, {}, {}, member=bob)
+        assert st == 200
+        res = json.loads(body)
+        assert [r["sha"] for r in res["results"]] == [sha_receipt], q_text
+        assert "text:costco" in res["filters"], q_text
 
     # 2. text:canon does NOT match Canon DSLR photo whose EXIF camera is "Canon EOS R5"
     st, body, *_ = b.handle("GET", "/api/search", {"q": ["text:canon"], "shots": ["1"]}, {}, {}, member=bob)
@@ -241,7 +243,7 @@ def test_ocr_run_and_browse_search_privacy_and_mcp(tmp_path, monkeypatch):
     st_b, body_b, *_ = b.handle("GET", "/api/search", {"q": ["text:secret"], "shots": ["0"]}, {}, {}, member=bob)
     assert st_b == 200 and json.loads(body_b)["results"] == []
 
-    # 4. Normal free-text search blends OCR hits above match_floor even when SigLIP2 cosine is 0.0
+    # 4. Unquoted free-text search falls back to OCR when visual similarity is below match_floor
     st_q, body_q, *_ = b.handle("GET", "/api/search", {"q": ["costco"], "shots": ["1"]}, {}, {}, member=bob)
     assert st_q == 200
     assert [r["sha"] for r in json.loads(body_q)["results"]] == [sha_receipt]
@@ -258,3 +260,101 @@ def test_ocr_run_and_browse_search_privacy_and_mcp(tmp_path, monkeypatch):
     ids, scores = b.find({"text": "costco"}, member=bob)
     assert ids == [sha_receipt] and scores is None
     assert "text" in estate_mcp.FILTERS
+
+
+def test_visual_first_ocr_and_life_stage_born_filter(tmp_path):
+    """Unquoted visual searches must not be hijacked by incidental background OCR text (like 'baby' on a bookstore
+    shelf), quoted '"baby"' explicitly finds OCR text, and person + life-stage words narrow by persons.born."""
+    db = str(tmp_path / "estate.db")
+    store = tmp_path / "store"
+    cache = tmp_path / "cache"
+    store.mkdir()
+    cache.mkdir()
+
+    con = sqlite3.connect(db)
+    schema.ensure(con, *schema.CATALOG_AREAS, "members")
+    model_name = "siglip2-test"
+    sha_baby = "1" * 64
+    sha_bookstore = "2" * 64
+
+    v_baby = np.zeros(768, dtype=np.float32)
+    v_baby[0] = 1.0
+    v_book = np.zeros(768, dtype=np.float32)
+    v_book[1] = 1.0
+
+    for sha, taken, fname, vec in (
+        (sha_baby, "2004-06-15T12:00:00Z", "IMG_0001.JPG", v_baby),
+        (sha_bookstore, "2017-09-19T12:00:00Z", "IMG_5933.JPG", v_book),
+    ):
+        con.execute(
+            "INSERT INTO assets(sha256, ext, kind, size, taken_at, width, height) VALUES (?, '.jpg', 'image', 1000, ?, 1600, 1200)",
+            (sha, taken),
+        )
+        con.execute(
+            "INSERT INTO occurrences(sha256, source, dir, filename) VALUES (?, 'iphone', 'photos', ?)",
+            (sha, fname),
+        )
+        con.execute(
+            "INSERT INTO embeddings(sha256, model, dim, vec, error, created_at) VALUES (?, ?, 768, ?, NULL, '2026-01-01T00:00:00Z')",
+            (sha, model_name, vec.astype(np.float16).tobytes()),
+        )
+
+    # Person Matthew Lam born 2003-09 appears in both photos (2004 as baby, 2017 as teen in bookstore)
+    con.execute("INSERT INTO persons (id, name, born, created_at) VALUES (1, 'Matthew Lam', '2003-09', '2026-01-01T00:00:00Z')")
+    for sha in (sha_baby, sha_bookstore):
+        con.execute(
+            "INSERT INTO faces (sha256, idx, model, x, y, w, h, score, px, vec, person_id, source)"
+            " VALUES (?, 0, 'test', 0.1, 0.1, 0.2, 0.2, 0.99, 100, ?, 1, 'you')",
+            (sha, b"\x00" * 16),
+        )
+
+    # Bookstore photo has incidental OCR text containing "baby" (e.g. a book cover on a shelf)
+    con.execute(
+        "INSERT INTO tags (sha256, model, caption, data, created_at) VALUES (?, ?, ?, ?, '2026-01-01T00:00:00')",
+        (sha_bookstore, ocr.MODEL, "what if?\nbaby owner's manual\nTHERMOFLAS", json.dumps({"lines": ["baby"], "conf": 0.9, "text_area": 0.03})),
+    )
+    estate.reindex(con, [sha_baby, sha_bookstore])
+    con.commit()
+
+    cat = catalog.load(con, model_name, cache, cache)
+    assert cat.person_born == {"Matthew Lam": "2003-09"}
+    live = catalog.Live(cat, lambda c, m: (np.ones(c.N, bool), np.zeros(c.N, bool), c.said_fav))
+
+    # Visual query vector strongly matches sha_baby (cos=1.0), zero match to sha_bookstore (cos=0.0)
+    def encode(text: str):
+        if "baby" in text:
+            return v_baby
+        return v_book
+
+    b = browse.Browse(live, SimpleNamespace(text=encode), db, model_name, tmp_path / "q.jsonl", 0.08, 0.06, 0.025)
+
+    # 1. Unquoted "baby" (even without Matthew!) is visual-first: bookstore OCR hit must NOT hijack results
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ["baby"], "sort": ["best"]}, {}, {})
+    assert st == 200
+    assert [r["sha"] for r in json.loads(body)["results"]] == [sha_baby]
+
+    # 2. Quoted '"baby"' explicitly finds text-in-photo (the bookstore photo!)
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ['"baby"']}, {}, {})
+    assert st == 200
+    res = json.loads(body)
+    assert [r["sha"] for r in res["results"]] == [sha_bookstore]
+    assert "text:baby" in res["filters"]
+
+    # 3. "matthew baby" narrows by Matthew's birth date (2003-09 -> 2003-2005), returning only the 2004 photo
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ["matthew baby"]}, {}, {})
+    assert st == 200
+    res = json.loads(body)
+    assert [r["sha"] for r in res["results"]] == [sha_baby]
+    assert any(f.startswith("age:baby (2003-2005)") for f in res["filters"])
+
+    # 4. "matthew teen" narrows to 2016-2023, returning only the 2017 photo
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ["matthew teen"]}, {}, {})
+    assert st == 200
+    res = json.loads(body)
+    assert [r["sha"] for r in res["results"]] == [sha_bookstore]
+    assert any(f.startswith("age:teen (2016-2023)") for f in res["filters"])
+
+    # 5. 'matthew "baby"' finds photos of Matthew containing the written word "baby" (the 2017 bookstore photo!)
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ['matthew "baby"']}, {}, {})
+    assert st == 200
+    assert [r["sha"] for r in json.loads(body)["results"]] == [sha_bookstore]
