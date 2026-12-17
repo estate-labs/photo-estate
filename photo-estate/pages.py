@@ -12,6 +12,8 @@ sends a page sends the same modules:
   page(name) -> bytes                the page, stylesheet in place, icons versioned
   module(path) -> bytes | None       the module at /app/<name>.js, or None when the path is not one
   MODULE_TYPE                        its Content-Type
+  headers(content_type) -> dict      the headers every answer carries: what its type is said to be is what it is, and
+                                     for a page, where its scripts, pictures and requests may come from (policy)
   waiting(title, why) -> bytes       a page for a part of the app that is not ready yet
   plain(title, why, more) -> bytes   a page of a few words and no script (asking to be let in)
 
@@ -21,6 +23,7 @@ says about caching, and would go on showing the old one.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import re
@@ -61,6 +64,41 @@ def module(path: str) -> bytes | None:
 def modules() -> list[str]:
     """The address of every module there is, sorted."""
     return sorted(f"/app/{f.name}" for f in (HERE / "app").glob("*.js") if module(f"/app/{f.name}") is not None)
+
+
+INLINE = re.compile(rb"<script(?: type=\"module\")?>(.*?)</script>", re.S)
+_scripts: dict[Path, tuple[int, tuple[str, ...]]] = {}     # a page's file -> its mtime and its scripts' hashes
+
+
+def scripts() -> list[str]:
+    """The hash, as a policy names it, of every script written in a page's own file (not in an answer, which holds
+    what people wrote too). Worked out again for a file that changed."""
+    out: list[str] = []
+    for f in sorted(HERE.glob("*.html")):
+        at = f.stat().st_mtime_ns
+        if _scripts.get(f, (None,))[0] != at:
+            _scripts[f] = at, tuple(f"'sha256-{base64.b64encode(hashlib.sha256(x).digest()).decode()}'" for x in INLINE.findall(page(f.name)))
+        out += _scripts[f][1]
+    return out
+
+
+def policy() -> str:
+    """The Content-Security-Policy of every page: the scripts in the pages' own files, the modules and the estate's
+    bar, and no other; everything else from the app itself; shown in no other page's frame. An event attribute
+    (onclick="...") runs nothing: pages add listeners. Styles may be inline: the pages set them on elements."""
+    rail = [RAIL_URL.split("?")[0]] if RAIL_URL else []
+    return "; ".join(("default-src 'self'", " ".join(["script-src 'self'", *rail, *scripts()]), "style-src 'self' 'unsafe-inline'",
+                      "img-src 'self' data: blob:", "media-src 'self' blob:", "object-src 'none'", "base-uri 'none'",
+                      "form-action 'self'", "frame-ancestors 'none'"))
+
+
+def headers(content_type: str) -> dict[str, str]:
+    """The headers an answer of this type carries. Referrer-Policy is same-origin and not no-referrer: with that, a
+    page's own form would say it comes from nowhere, and http_util.guard refuses it."""
+    out = {"X-Content-Type-Options": "nosniff"}
+    if content_type.startswith("text/html"):
+        out.update({"Content-Security-Policy": policy(), "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin"})
+    return out
 
 
 def _versioned(m: re.Match) -> bytes:

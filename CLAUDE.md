@@ -15,7 +15,7 @@ dependencies, a plain HTTP server and SQLite), and an iPhone app in `ios/` (need
   bundler. A page's state machines are strict (`flow()` in `fsm.js`: a step not in the table throws) and
   own their data; they live in a module with a unit test, not in the page. A helper two pages need goes there, with a
   unit test in `app/tests/`. A page's script is a module: nothing in it is on `window`, so no
-  `onclick="..."` in markup.
+  `onclick="..."` in markup (the pages' policy, `pages.policy`, would not run it).
 - Tests: `uv run pytest` from `photo-estate/` runs them all (`-m "not slow"` is the fast tier CI runs);
   `uv run ruff check .` lints. Each script still runs on its own: `uv run tests/<file>`, every `test_*.py` in
   `photo-estate/tests`. The checked-in demo library (`photo-estate/demo/`) must not change.

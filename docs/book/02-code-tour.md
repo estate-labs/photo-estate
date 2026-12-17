@@ -169,6 +169,7 @@ photo-estate/                  the server and the web app (Python run with uv; n
   compare.html         226  a run of the model comparison: two unlabelled columns a search, a vote, and the report, at /compare
   app/estate.css        97  the stylesheet every page shares
   app/sw.js             38  service worker: the "can't reach your photos" page
+  app/practice-consent.js   the practice drive's pretend consent page (--sandbox only): its two buttons
   app/                      the script every page shares: native ES modules with JSDoc types, imported by
                             address (/app/dom.js), no bundler (issue #89, chapter 13):
     dom.js              19    $, $$, the one esc() (& < > " '), on, the icon's picture (MARK)

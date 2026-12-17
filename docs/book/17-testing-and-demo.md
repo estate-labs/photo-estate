@@ -294,6 +294,10 @@ the server through `api.js`, `loop()` and `poll()`. And it holds `search.html` t
 `machine()` in it is strict, nothing branches on the result of a step, and the variables that used to
 sit beside the machines have not come back.
 
+**The headers, in a browser.** `tests/test_headers_browser.py` (slow tier) opens every page of the demo under its
+policy, checks that markup carrying script runs nothing, that a page on another site can neither frame the app nor
+change anything, and that the pages' own writes and the request-access form go through.
+
 **In a browser.** [`tests/test_pages_browser.py`](../../photo-estate/tests/test_pages_browser.py)
 (slow tier) drives the secondary pages with Playwright and makes their requests fail or never end with
 request interception (`page.route`), moving the page's own clock forward (`page.clock`) where a bound is

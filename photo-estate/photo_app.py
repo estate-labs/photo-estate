@@ -1779,6 +1779,8 @@ def make_handler(app: PhotoApp):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache)
+                for k, val in pages.headers(r.content_type).items():
+                    self.send_header(k, val)
                 return self.end_headers()
             text = r.content_type.startswith(("application/json", "text/", "application/octet-stream"))
             gzipped = text and len(body) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "")
@@ -1794,7 +1796,7 @@ def make_handler(app: PhotoApp):
                 self.send_header("Vary", "Accept-Encoding")
             if gzipped:
                 self.send_header("Content-Encoding", "gzip")
-            for k, val in r.headers.items():
+            for k, val in {**pages.headers(r.content_type), **r.headers}.items():
                 if k != "ETag":
                     self.send_header(k, val)
             if self.close_connection and "Connection" not in r.headers:
@@ -1883,6 +1885,7 @@ def make_handler(app: PhotoApp):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("ETag", etag)
             if span:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -1913,6 +1916,7 @@ def make_handler(app: PhotoApp):
             self.close_connection = True         # its length is not known beforehand: the end of the connection ends it
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}.zip")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")

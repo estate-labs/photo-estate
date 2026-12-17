@@ -1112,6 +1112,8 @@ def cmd_review(a) -> None:
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+            for k, v in pages.headers(ctype).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
