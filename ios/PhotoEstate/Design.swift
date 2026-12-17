@@ -119,3 +119,12 @@ struct PhotoSizePicker: View {
         }
     }
 }
+
+extension View {
+    /// A solid bar over a split screen whose second pane is dark: the title is centred over both panes, and dark
+    /// letters on the dark one cannot be read.
+    func paperBar(_ on: Bool) -> some View {
+        toolbarBackground(Color.paper, for: .navigationBar)
+            .toolbarBackground(on ? .visible : .automatic, for: .navigationBar)
+    }
+}

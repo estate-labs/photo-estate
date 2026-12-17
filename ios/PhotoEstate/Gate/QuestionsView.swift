@@ -43,6 +43,7 @@ struct QuestionsView: View {
         .background(Color.paper)
         .navigationTitle(StoryText.heading(item))
         .navigationBarTitleDisplayMode(.inline)
+        .paperBar(splitLook)
         .task { await load() }
         .sheet(item: Binding(get: { sizeClass == .regular ? nil : looking.map(Look.init) }, set: { looking = $0?.sha })) { PhotoLook(sha: $0.sha) }
         .tint(.sun)

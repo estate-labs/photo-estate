@@ -229,6 +229,7 @@ struct ReviewView: View {
         }
         .background(Color.paper)
         .navigationTitle(batch?.title ?? "Review").navigationBarTitleDisplayMode(.inline)
+        .paperBar(sizeClass == .regular && batch != nil)
         .onAppear {
             if let b = batch {
                 optInMode = !b.assets.isEmpty && b.marked.count == b.assets.count
