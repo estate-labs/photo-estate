@@ -106,8 +106,11 @@ struct AlbumStoryStudioView: View {
                             withAnimation(.snappy(duration: 0.2)) { index = i }
                         } label: {
                             ZStack(alignment: .bottomTrailing) {
-                                Thumb(sha: sha)
-                                    .aspectRatio(1, contentMode: .fill)
+                                // The square sets the size: a filled photo is wider or taller than its place.
+                                Color.clear
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .overlay { Thumb(sha: sha) }
+                                    .contentShape(Rectangle())
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 Text("\(i + 1)")
                                     .font(.system(size: 10, weight: .bold).monospacedDigit())
