@@ -173,7 +173,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           version: "0.13.5"
@@ -241,7 +241,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           version: "0.13.5"
@@ -278,7 +278,7 @@ jobs:
       REQUIRE_TLC: "1"   # tests/test_specs.py fails, instead of skipping, when TLC cannot run
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         if: needs.changes.outputs.is_self_hosted != 'true'
         with:
           version: "0.13.5"
