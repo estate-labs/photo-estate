@@ -13,6 +13,8 @@ bounded JSON bodies, query parameters that answer 400 instead of failing, and wh
   read_body(rfile, headers, limit=MAX_BODY) -> bytes     the body; 413 over `limit` (left unread: close the connection)
   parse_json(raw) -> object                              an empty body is {}; HTTPError 400 when it is not JSON
   read_json(rfile, headers, limit=MAX_BODY) -> object    read_body, then parse_json
+  BodyHandler                                            the request handler every keep-alive server here starts from: a body
+                                                         nobody read ends the connection
   int_param(qs, name, default, min=, max=) -> int        a whole number, clamped to [min, max]; 400 on garbage
   byte_range(header, size) -> (first, last) | None       a Range header's one range, for a file of `size` bytes
   Auth.PUBLIC | MEMBER | SYSADMIN | LOCAL                 who may make a request; Auth.allows(member)
@@ -36,6 +38,7 @@ from __future__ import annotations
 import enum
 import json
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Protocol, TypeAlias
 
@@ -140,7 +143,10 @@ def content_length(headers) -> int:
 
 def read_body(rfile, headers, limit: int = MAX_BODY) -> bytes:
     """The request's body, at most `limit` bytes. Over it, HTTPError 413 with nothing read: the caller
-    must close the connection, or the unread body would be taken for the next request."""
+    must close the connection, or the unread body would be taken for the next request. A body sent in
+    chunks is a 411: no client of this app sends one, and nothing here reads one."""
+    if headers.get("Transfer-Encoding"):
+        raise HTTPError(411, "send the body with a Content-Length")
     n = content_length(headers)
     if n > limit:
         raise HTTPError(413, f"the body is over {limit} bytes")
@@ -159,6 +165,30 @@ def parse_json(raw: bytes):
 
 def read_json(rfile, headers, limit: int = MAX_BODY):
     return parse_json(read_body(rfile, headers, limit))
+
+
+class BodyHandler(BaseHTTPRequestHandler):
+    """A connection carries another request only after this one's body has been read to its end. Whoever reads a
+    body says so (body_read); until then a request with one closes its connection when it is answered, whatever
+    its method or path, so bytes nobody read are never taken for a request. A request whose length can be read two
+    ways (more than one Content-Length, or one beside Transfer-Encoding) is a 400."""
+    client_closes = True       # the client asked to close (or speaks HTTP/1.0), or the body has no length to read to
+
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        lengths, chunked = self.headers.get_all("Content-Length") or [], self.headers.get_all("Transfer-Encoding")
+        if len(lengths) > 1 or (lengths and chunked):
+            self.send_error(400, "Ambiguous request length")     # (and it closes the connection)
+            return False
+        self.client_closes = self.close_connection or bool(chunked)
+        if chunked or (lengths and lengths[0].strip() != "0"):
+            self.close_connection = True
+        return True
+
+    def body_read(self) -> None:
+        """The whole body was read: the connection stays open if the client wants it to."""
+        self.close_connection = self.client_closes
 
 
 def int_param(qs: Mapping, name: str, default: int, *, min: int | None = None, max: int | None = None) -> int:

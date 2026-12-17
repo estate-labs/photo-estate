@@ -1281,10 +1281,10 @@ def cmd_stats(a) -> None:
 
 
 def cmd_serve(a) -> None:
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from http.server import ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
-    from http_util import HTTPError, read_json
+    from http_util import BodyHandler, HTTPError, read_json
     cache = Path(a.cache or Path(a.db).resolve().parent / "review")
     people = People(a.db, a.store, [cache])
     meta = dict(connect(a.db).execute("SELECT sha256, ext FROM assets WHERE kind='image'"))
@@ -1317,7 +1317,7 @@ def cmd_serve(a) -> None:
                 im.save(dest, "JPEG", quality=82)
         return dest.read_bytes() if dest.exists() else None
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(BodyHandler):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *args):
@@ -1360,6 +1360,7 @@ def cmd_serve(a) -> None:
             u = urlparse(self.path)
             try:   # 400 for a bad Content-Length or a body that isn't JSON, 413 over http_util.MAX_BODY
                 body = read_json(self.rfile, self.headers)
+                self.body_read()
             except HTTPError as e:
                 self.close_connection = True           # the body may be unread: don't take it for the next request
                 r = e.response

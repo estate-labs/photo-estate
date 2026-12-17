@@ -7,9 +7,11 @@ month outside 1-12 is no month, and the setup server (intake/server.py) bounds t
 import dataclasses
 import io
 import json
+import re
 import socket
 import sys
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -179,6 +181,24 @@ def test_setup_server_bounds_bodies(setup_server):
     code, body = raw_request(port, post + f"\r\nContent-Length: {http_util.MAX_BODY + 1}")
     assert code == 413 and "over" in json.loads(body)["error"]
     assert calls == [{"a": 1}]
+
+
+@pytest.mark.parametrize("head", ["GET /api/intake/state HTTP/1.1\r\nHost: x", "OPTIONS / HTTP/1.1\r\nHost: x",
+                                  "HEAD / HTTP/1.1\r\nHost: x", "PUT / HTTP/1.1\r\nHost: x"])
+def test_setup_server_never_answers_an_unread_body(setup_server, head):
+    port, calls = setup_server
+    second = b'POST /api/intake/jobs HTTP/1.1\r\nHost: x\r\nContent-Length: 8\r\n\r\n{"a": 2}'
+    raw_request(port, f"{head}\r\nContent-Length: {len(second)}", second)
+    time.sleep(0.2)
+    assert {"a": 2} not in calls
+
+
+def test_every_keep_alive_server_is_a_body_handler():
+    """faces.py's handler is made inside a command, so this reads it: HTTP/1.1 only on http_util.BodyHandler."""
+    root = Path(__file__).resolve().parent.parent
+    for f in (*root.glob("*.py"), *(root / "intake").glob("*.py"), *(root / "tools").rglob("*.py")):
+        text = f.read_text()
+        assert text.count('protocol_version = "HTTP/1.1"') == len(re.findall(r"class \w+\(BodyHandler\)", text)), f.name
 
 
 if __name__ == "__main__":

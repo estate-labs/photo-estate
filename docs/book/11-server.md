@@ -1066,6 +1066,7 @@ All from measurements in [PERFORMANCE.md](../notes/PERFORMANCE.md):
 | `request_queue_size = 256`, `daemon_threads` | The default listen backlog is 5; behind an HTTP/2 proxy a screenful of thumbnails arrives as dozens of simultaneous connections and overflowed it (502s) |
 | Listen on `127.0.0.1` only | The app has no sign-in of its own; `tailscale serve` in front says who is asking, and the members table what they may do (above) |
 | JSON bodies up to 8 MB, read only after `Content-Length` is checked | A body that is too large is refused (413) before it is read, and the connection closed so it is not taken for the next request |
+| `BodyHandler` (http_util.py), under every server here that keeps connections | A connection carries another request only after this one's body was read to its end, whatever its method or path; a body sent in chunks is a 411, and a request with two lengths a 400 |
 
 ### When a client goes away
 

@@ -11,12 +11,12 @@ import os
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pages
-from http_util import HTTPError, read_json
+from http_util import BodyHandler, HTTPError, read_json
 
 from .api import IntakeAPI, Library
 from .engine import Engine
@@ -35,7 +35,7 @@ def make_handler(api: IntakeAPI, extra=None):
     app_dir = HERE / "app"
     icons = {f"/{p.name}": p for p in app_dir.glob("icon-*.png")} if app_dir.is_dir() else {}
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(BodyHandler):
         protocol_version = "HTTP/1.1"
         timeout = 60
 
@@ -58,6 +58,7 @@ def make_handler(api: IntakeAPI, extra=None):
             if method == "POST":
                 try:   # 400 for a bad Content-Length or a body that isn't JSON, 413 over http_util.MAX_BODY
                     body = read_json(self.rfile, self.headers)
+                    self.body_read()
                 except HTTPError as e:
                     self.close_connection = True       # the body may be unread: don't take it for the next request
                     r = e.response

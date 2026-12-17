@@ -123,7 +123,7 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from http.cookies import CookieError, SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -144,8 +144,8 @@ from core.lifecycle import Lifecycle, Phase, Unavailable
 from embed import connect, now
 from encoder import Encoder
 from estate_mcp import TOKEN_HEADER, AppFacade, Server as MCPServer
-from http_util import (FORBIDDEN, MAX_BODY, NOT_FOUND, Auth, HTTPError, Request, Response, byte_range, int_param,
-                       json_response, parse_json, read_body)
+from http_util import (FORBIDDEN, MAX_BODY, NOT_FOUND, Auth, BodyHandler, HTTPError, Request, Response, byte_range,
+                       int_param, json_response, parse_json, read_body)
 from images import PACK_MAX, Images
 from intake.server import is_local
 from members import Member
@@ -1753,7 +1753,7 @@ def make_handler(app: PhotoApp):
     """The HTTP layer: read the request (a bounded body), ask app.handle, write the Response (a 304 for a
     matching ETag, gzip for large text). Phone uploads and album downloads stream here instead."""
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(BodyHandler):
         # HTTP/1.1 keeps connections open: `tailscale serve` (and browsers on plain http) reuse them
         # instead of paying a new connection and thread per request. Idle ones close after `timeout`.
         protocol_version = "HTTP/1.1"
@@ -1808,6 +1808,7 @@ def make_handler(app: PhotoApp):
             if method == "POST":
                 try:
                     body = read_body(self.rfile, self.headers, MAX_BODY)
+                    self.body_read()
                 except HTTPError as e:   # nothing was read: the body must not be taken for the next request
                     self.close_connection = True
                     return self.send(e.response)
@@ -1836,12 +1837,11 @@ def make_handler(app: PhotoApp):
             """PUT or POST /api/upload/...: one file from the phone (admin.py). The connection stays open
             only if the client wants it to (no `Connection: close`) *and* admin read the whole body: an
             early answer leaves the body on the wire, where it would be read as the next request."""
-            client_closes = self.close_connection   # parse_request set it from `Connection: close` or HTTP/1.0
             self.close_connection = True            # until admin says the body was read
             m = app.who(self.headers, is_local(self))
             got, unread = app.admin.upload(self.command, urlparse(self.path).path, self.headers, self.rfile,
                                            m.login if m else "", Auth.MEMBER.allows(m), app.folder_of(m), m.id if m else None)
-            self.close_connection = client_closes or unread
+            self.close_connection = self.client_closes or unread
             self.send(Response.of(got))
 
         def video(self, sha: str, original: bool = False, viewer: int | None = None):

@@ -403,6 +403,56 @@ def test_http_bodies(server):
     assert code == 400 and "say which photo" in json.loads(body)["error"]
 
 
+def exchange(port: int, data: bytes) -> bytes:
+    """Everything the server answers to `data`, until it closes the connection (or has nothing more to say)."""
+    got = b""
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+        s.sendall(data)
+        s.settimeout(1.5)
+        try:
+            while chunk := s.recv(65536):
+                got += chunk
+        except (TimeoutError, ConnectionResetError):
+            pass
+    return got
+
+
+SECOND = b"GET /api/me?second HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+LENGTH = f"Content-Length: {len(SECOND)}"
+
+
+@pytest.mark.parametrize("first", [
+    f"GET /api/me HTTP/1.1\r\n{LENGTH}", f"GET /nothing-here HTTP/1.1\r\n{LENGTH}",
+    f"GET /video/{'0' * 64} HTTP/1.1\r\n{LENGTH}", f"GET /api/albums/1/download HTTP/1.1\r\n{LENGTH}",
+    f"OPTIONS /api/upload/x.jpg HTTP/1.1\r\n{LENGTH}", f"OPTIONS / HTTP/1.1\r\n{LENGTH}",
+    f"HEAD / HTTP/1.1\r\n{LENGTH}", f"DELETE /api/me HTTP/1.1\r\n{LENGTH}", f"ODD / HTTP/1.1\r\n{LENGTH}",
+    f"PUT /api/me HTTP/1.1\r\n{LENGTH}", f"PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\n{LENGTH}",
+    f"POST /api/upload/2026/01/01/x.jpg HTTP/1.1\r\n{LENGTH}",
+    "GET /api/me HTTP/1.1\r\nTransfer-Encoding: chunked", "POST /api/favorite HTTP/1.1\r\nTransfer-Encoding: chunked",
+    "PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nTransfer-Encoding: chunked",
+    f"GET /api/me HTTP/1.1\r\nContent-Length: 0\r\n{LENGTH}", f"POST /api/favorite HTTP/1.1\r\nContent-Length: 0\r\n{LENGTH}",
+    f"POST /api/favorite HTTP/1.1\r\nTransfer-Encoding: chunked\r\n{LENGTH}",
+    "GET /api/me HTTP/1.1\r\nContent-Length: x", "GET /api/me HTTP/1.1\r\nContent-Length: +1"])
+def test_one_request_is_one_request(server, app, monkeypatch, first):
+    """What follows a request's headers and was not read as its body is never answered as a request."""
+    seen, handle = [], app.handle
+    monkeypatch.setattr(app, "handle", lambda req: seen.append(req.target) or handle(req))
+    got = exchange(server, first.encode() + b"\r\nHost: 127.0.0.1\r\n\r\n" + SECOND)
+    assert got.count(b"HTTP/1.1 ") == 1 and "/api/me?second" not in seen, (first, seen, got[:300])
+
+
+def test_a_connection_is_kept_when_the_body_was_read(server, app, monkeypatch, tmp_path):
+    monkeypatch.setattr(app.admin, "inbox", tmp_path / "in")
+    for first in (b"GET /api/me HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                  b"GET /api/me HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
+                  b"OPTIONS /api/upload/x.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                  b"POST /api/favorite HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}",
+                  b"PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\nhi"):
+        assert exchange(server, first + SECOND).count(b"HTTP/1.1 ") == 2, first
+    closes = b"POST /api/favorite HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}"
+    assert exchange(server, closes + SECOND).count(b"HTTP/1.1 ") == 1
+
+
 def test_http_headers_unchanged(server):
     base = f"http://127.0.0.1:{server}"
     with urllib.request.urlopen(base + "/") as r:
