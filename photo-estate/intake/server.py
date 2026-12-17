@@ -11,12 +11,12 @@ import os
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pages
-from http_util import HTTPError, read_json
+from http_util import BodyHandler, HTTPError, Request, guard, local_request, read_json
 
 from .api import IntakeAPI, Library
 from .engine import Engine
@@ -25,17 +25,16 @@ HERE = Path(__file__).resolve().parent.parent
 
 
 def is_local(handler) -> bool:
-    """A request from a browser on this computer, not one forwarded by a proxy (tailscale serve)."""
-    h = handler.headers
-    return handler.client_address[0] in ("127.0.0.1", "::1") and not (
-        h.get("Tailscale-User-Login") or h.get("X-Forwarded-For") or h.get("Forwarded"))
+    """A request from this computer to itself, not one forwarded by a proxy (tailscale serve), nor one another
+    site's page had a browser here send (http_util.local_request)."""
+    return handler.client_address[0] in ("127.0.0.1", "::1") and local_request(handler.headers, handler.server.server_address[1])
 
 
 def make_handler(api: IntakeAPI, extra=None):
     app_dir = HERE / "app"
     icons = {f"/{p.name}": p for p in app_dir.glob("icon-*.png")} if app_dir.is_dir() else {}
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(BodyHandler):
         protocol_version = "HTTP/1.1"
         timeout = 60
 
@@ -47,7 +46,7 @@ def make_handler(api: IntakeAPI, extra=None):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            for k, v in headers:
+            for k, v in (*pages.headers(ctype).items(), *headers):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
@@ -55,9 +54,12 @@ def make_handler(api: IntakeAPI, extra=None):
         def route(self, method):
             u = urlparse(self.path)
             body = None
+            if (no := guard(Request(method, self.path, self.headers))) is not None:
+                return self.send(no.status, no.body, no.content_type)
             if method == "POST":
                 try:   # 400 for a bad Content-Length or a body that isn't JSON, 413 over http_util.MAX_BODY
                     body = read_json(self.rfile, self.headers)
+                    self.body_read()
                 except HTTPError as e:
                     self.close_connection = True       # the body may be unread: don't take it for the next request
                     r = e.response

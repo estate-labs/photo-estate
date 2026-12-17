@@ -69,7 +69,7 @@ These are new words in the code and the book. Some old ones are taken, so mind t
 
 - **member**: a person or an agent the estate knows (later a device, such as a photo frame). Not
   `persons`, which are the people *in* photos (faces.py). A member may be linked to a person.
-- **login**: a Tailscale login (`alice@icloud.com`), mapped to one member. A member may have several.
+- **login**: a Tailscale login (`alice@example.com`), mapped to one member. A member may have several.
 - **role**: `sysadmin`, `member` or `viewer` (`viewer` is for devices later; nothing uses it yet). More
   than one member may be a sysadmin.
 - **sharer**: a member who uploaded a photo. A photo the whole family photographed or forwarded may have
@@ -1006,7 +1006,7 @@ left out. What is still to do is the owner's, or waits on him:
    installing, open the app once: until it has read its upload policy the extension sends nothing. The
    phone's recorder, the upload extension's new routing and PhotoKit's screenshot mark have never run on
    a device or the simulator; only their rules are unit-tested.
-4. **The owner's laptop agent is waiting to be allowed**: "An agent connected as you from drbeast" is in
+4. **The owner's laptop agent is waiting to be allowed**: "An agent connected as you from my laptop" is in
    his inbox, and must be allowed from another device (his phone). Until then Claude Code on the laptop
    can read the estate and not write, and it no longer has the task tools (ask the estate's agent from
    the Changes page).

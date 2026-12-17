@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Auto-drain Photo Estate's internal-SSD backup inbox (~/estate-backup-inbox) onto the external
-  8 TB backup drive (/Volumes/estate) the moment the drive is plugged in / mounted on johns-mac-mini.
+  8 TB backup drive (/Volumes/estate) the moment the drive is plugged in / mounted on the Mac mini.
 
-  Install on johns-mac-mini:
+  Install on the Mac mini:
     mkdir -p ~/.local/bin ~/Library/Logs
     cp drain-estate-inbox.sh ~/.local/bin/drain-estate-inbox.sh
     chmod +x ~/.local/bin/drain-estate-inbox.sh

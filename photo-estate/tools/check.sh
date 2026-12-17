@@ -80,6 +80,7 @@ launch() {                     # launch <name> <command...>
     idx=$((idx + 1))
 }
 
+launch "no personal addresses" python3 tools/check_public.py
 launch "ruff" uv run --locked ruff check .
 launch "pyright" uv run --locked pyright
 launch "fast tests (parallel)" uv run --locked pytest -m "not slow" -q --ignore=tests/test_specs.py -n auto

@@ -2,9 +2,9 @@
 # Drain spooled backup files from the Mac mini's internal SSD inbox onto the external 8 TB drive
 # once it is mounted, and refresh the manifest of files confirmed on the external drive.
 #
-# Installed on johns-mac-mini as ~/.local/bin/drain-estate-inbox.sh and triggered automatically by
+# Installed on the Mac mini as ~/.local/bin/drain-estate-inbox.sh and triggered automatically by
 # LaunchAgent com.jflam.estate-backup-drain.plist (StartOnMount = true) whenever a volume mounts,
-# and also invoked by home-compute's backup-to-mini.sh before each direct sync.
+# and also invoked by the Linux PC's backup-to-mini.sh before each direct sync.
 #
 # Safety properties:
 #   - Verifies DRIVE is an actual mount point (not a stale directory under /Volumes) and has store/.
@@ -37,7 +37,7 @@ if ! is_mounted; then
 fi
 
 if ! ls "$DRIVE/store" >/dev/null 2>&1; then
-  log "cannot read $DRIVE/store (macOS Removable Volumes permission required for LaunchAgent; home-compute SSH drain timer will handle it)"
+  log "cannot read $DRIVE/store (macOS Removable Volumes permission required for LaunchAgent; the Linux PC SSH drain timer will handle it)"
   exit 0
 fi
 

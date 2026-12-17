@@ -1,5 +1,5 @@
 [Unit]
-Description=Photo Estate: daily backup timer to johns-mac-mini
+Description=Photo Estate: daily backup timer to the Mac mini
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

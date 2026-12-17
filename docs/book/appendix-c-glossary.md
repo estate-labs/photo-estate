@@ -117,7 +117,7 @@ hash and box.
 
 **Locality.** The nearer suburb or neighbourhood when a big city was chosen as a photo's `city`.
 
-**Login.** A Tailscale login (`alice@icloud.com`), which `tailscale serve` sends as `Tailscale-User-Login`. Each is one member's; a member may have several ([11](11-server.md#members-and-who-may-do-what)).
+**Login.** A Tailscale login (`alice@example.com`), which `tailscale serve` sends as `Tailscale-User-Login`. Each is one member's; a member may have several ([11](11-server.md#members-and-who-may-do-what)).
 
 **Match floor / match window.** The two constants (0.085 and 0.04) that decide which photos count as
 matching a typed search: at least the floor, and within the window of the best match.

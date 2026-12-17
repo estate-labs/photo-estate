@@ -147,7 +147,7 @@ checked = "model"
 model = "ReloadLocks.tla"
 # (the catalog gate, fav_write and SQLite's write lock, among the threads of Reload.tla)
 code = { "catalog.py" = ["Gate.__enter__", "Gate.__exit__", "Gate.swap", "Live.visible_for", "Live.shared_for"], "photo_app.py" = ["PhotoApp.handle", "PhotoApp.gated", "PhotoApp.reload_catalog", "PhotoApp.relook", "PhotoApp.set_favorites"] }
-stamp = "8b4dba4e5f809411"
+stamp = "7072a3aa5ccdc2da"
 
 [[machine]]
 name = "who each face is, and the clustering of unnamed faces"

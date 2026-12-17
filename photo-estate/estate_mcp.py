@@ -182,7 +182,7 @@ Stories. A story is what a member said about photos, attributed to them and date
 transcribed. It is theirs: quote it, use it, never edit or correct it. Two people's stories of one moment are
 both kept, side by side."""
 HANDING = """Handing it over. For a request that covers many photos or needs judgement ("hide the photos from the
-school"), submit_task gives it, in the person's own words, to the estate's agent, which runs on the computer the
+conference"), submit_task gives it, in the person's own words, to the estate's agent, which runs on the computer the
 library is on, acts for the person and works through it with these same tools. It takes minutes and keeps going
 if this conversation ends. Check on it with get_task; when it is done, give the person its report and the
 review link of the change set it made."""

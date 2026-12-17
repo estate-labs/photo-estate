@@ -25,7 +25,7 @@ things are built on them:
 | **Describe a photo to find it** | "dog in the snow" finds those photos, with no tags | SigLIP 2 image and text embeddings |
 | **Who is in it** | Name a person once and they are found everywhere, from baby to adult | InsightFace face embeddings, compared a couple of years at a time |
 | **Your best photos first** | The cover of a year, the order of a month and the top of a burst are the photos you would pick | Two small scorers on the same SigLIP 2 embeddings |
-| **An agent that asks first** | "Hide the photos from the school" becomes a set of photos for you to look over | Any MCP client, or Claude Code on the library's computer |
+| **An agent that asks first** | "Hide the photos from the conference" becomes a set of photos for you to look over | Any MCP client, or Claude Code on the library's computer |
 
 The last two are new.
 

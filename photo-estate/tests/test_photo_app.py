@@ -361,6 +361,29 @@ def test_with_no_members_only_this_computer_may(tmp_path):
     assert b"Ask whoever looks after this library to let you in" in page
 
 
+def test_only_this_computers_own_requests_are_the_sysadmins(real):
+    """Over a real socket, with a catalog that is not the demo's: what the handler takes to be this computer."""
+    app = real("--upload-user", "owner@example.com")
+    srv = app.make_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+
+    def members_status(*lines):
+        return int(exchange(port, "\r\n".join(["GET /api/members HTTP/1.1", *lines, "Connection: close", "", ""]).encode()).split()[1])
+    try:
+        own = f"Host: 127.0.0.1:{port}"
+        assert members_status(own) == 200                                                    # curl, an agent
+        assert members_status(own, "Sec-Fetch-Site: none", "Sec-Fetch-Mode: navigate") == 200     # the address, typed here
+        assert members_status(own, "Sec-Fetch-Site: same-origin") == 200                     # and the page it opened
+        assert members_status(own, "Sec-Fetch-Site: cross-site") == 403
+        assert members_status(own, "Origin: https://elsewhere.example") == 403
+        assert members_status(f"Host: elsewhere.example:{port}") == 403
+        assert members_status("Host: photos.example", "Tailscale-User-Login: owner@example.com", "X-Forwarded-For: 100.64.0.5") == 200
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 # -- the HTTP layer -------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -401,6 +424,81 @@ def test_http_bodies(server):
     assert code == 413 and json.loads(body)["error"].startswith("the body is over")
     code, _, body = raw(server, "POST /api/favorite HTTP/1.1\r\nContent-Length: 2", b"{}")
     assert code == 400 and "say which photo" in json.loads(body)["error"]
+
+
+@pytest.mark.parametrize("path,body", [
+    ("/api/favorite", {"sha": "0" * 64, "fav": True}), ("/api/members/2", {"role": "sysadmin"}),
+    ("/api/private", {"shas": ["0" * 64], "private": False}), ("/api/changes", {"title": "x"}), ("/api/albums", {"title": "x"}),
+    ("/api/agents/1", {"allow": True}), ("/api/request-access", {"name": "x"}), ("/api/restart", {}), ("/api/me", {}),
+    ("/api/tasks", {"prompt": "x"}), ("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"})])
+def test_another_sites_page_changes_nothing(app, monkeypatch, path, body):
+    monkeypatch.setattr(app, "route", lambda req: pytest.fail("routed"))
+    for markers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "same-site"}, {"Origin": "null"}):
+        r = app.request("POST", path, {"Host": "127.0.0.1", "Content-Type": "text/plain", **markers}, body=body)
+        assert r.status == 403 and "cross-origin" in r.json()["error"], markers
+
+
+def test_uploads_another_site_sends_are_refused_before_the_body(server, app, monkeypatch, tmp_path):
+    monkeypatch.setattr(app.admin, "inbox", tmp_path / "in")
+    put = f"PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nHost: 127.0.0.1:{server}\r\nContent-Length: 48\r\n"
+    got = exchange(server, put.encode() + b"Origin: https://elsewhere.example\r\n\r\n" + SECOND)
+    assert got.startswith(b"HTTP/1.1 403") and got.count(b"HTTP/1.1 ") == 1 and not (tmp_path / "in").exists()
+    # what the phone sends has neither header: the question about resuming, then the file
+    assert exchange(server, b"OPTIONS /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").startswith(b"HTTP/1.1 501")
+    assert exchange(server, put.replace("PUT", "POST").encode() + b"\r\n" + SECOND).startswith(b"HTTP/1.1 201")
+    # and a page of the app's own, both
+    own = f"Origin: http://127.0.0.1:{server}\r\nSec-Fetch-Site: same-origin\r\n\r\n"
+    assert exchange(server, (put.replace("x.jpg", "y.jpg") + own).encode() + SECOND).startswith(b"HTTP/1.1 201")
+
+
+def exchange(port: int, data: bytes) -> bytes:
+    """Everything the server answers to `data`, until it closes the connection (or has nothing more to say)."""
+    got = b""
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+        s.sendall(data)
+        s.settimeout(1.5)
+        try:
+            while chunk := s.recv(65536):
+                got += chunk
+        except (TimeoutError, ConnectionResetError):
+            pass
+    return got
+
+
+SECOND = b"GET /api/me?second HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+LENGTH = f"Content-Length: {len(SECOND)}"
+
+
+@pytest.mark.parametrize("first", [
+    f"GET /api/me HTTP/1.1\r\n{LENGTH}", f"GET /nothing-here HTTP/1.1\r\n{LENGTH}",
+    f"GET /video/{'0' * 64} HTTP/1.1\r\n{LENGTH}", f"GET /api/albums/1/download HTTP/1.1\r\n{LENGTH}",
+    f"OPTIONS /api/upload/x.jpg HTTP/1.1\r\n{LENGTH}", f"OPTIONS / HTTP/1.1\r\n{LENGTH}",
+    f"HEAD / HTTP/1.1\r\n{LENGTH}", f"DELETE /api/me HTTP/1.1\r\n{LENGTH}", f"ODD / HTTP/1.1\r\n{LENGTH}",
+    f"PUT /api/me HTTP/1.1\r\n{LENGTH}", f"PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\n{LENGTH}",
+    f"POST /api/upload/2026/01/01/x.jpg HTTP/1.1\r\n{LENGTH}",
+    "GET /api/me HTTP/1.1\r\nTransfer-Encoding: chunked", "POST /api/favorite HTTP/1.1\r\nTransfer-Encoding: chunked",
+    "PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nTransfer-Encoding: chunked",
+    f"GET /api/me HTTP/1.1\r\nContent-Length: 0\r\n{LENGTH}", f"POST /api/favorite HTTP/1.1\r\nContent-Length: 0\r\n{LENGTH}",
+    f"POST /api/favorite HTTP/1.1\r\nTransfer-Encoding: chunked\r\n{LENGTH}",
+    "GET /api/me HTTP/1.1\r\nContent-Length: x", "GET /api/me HTTP/1.1\r\nContent-Length: +1"])
+def test_one_request_is_one_request(server, app, monkeypatch, first):
+    """What follows a request's headers and was not read as its body is never answered as a request."""
+    seen, handle = [], app.handle
+    monkeypatch.setattr(app, "handle", lambda req: seen.append(req.target) or handle(req))
+    got = exchange(server, first.encode() + b"\r\nHost: 127.0.0.1\r\n\r\n" + SECOND)
+    assert got.count(b"HTTP/1.1 ") == 1 and "/api/me?second" not in seen, (first, seen, got[:300])
+
+
+def test_a_connection_is_kept_when_the_body_was_read(server, app, monkeypatch, tmp_path):
+    monkeypatch.setattr(app.admin, "inbox", tmp_path / "in")
+    for first in (b"GET /api/me HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                  b"GET /api/me HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
+                  b"OPTIONS /api/upload/x.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                  b"POST /api/favorite HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}",
+                  b"PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\nhi"):
+        assert exchange(server, first + SECOND).count(b"HTTP/1.1 ") == 2, first
+    closes = b"POST /api/favorite HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}"
+    assert exchange(server, closes + SECOND).count(b"HTTP/1.1 ") == 1
 
 
 def test_http_headers_unchanged(server):

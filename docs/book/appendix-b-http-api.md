@@ -45,13 +45,21 @@ Every request is for a member of the estate or for nobody ([members.py](../../ph
 [chapter 11](11-server.md)). Through `tailscale serve`, the member is the one whose login is in the
 `Tailscale-User-Login` header; a request from this computer itself (`127.0.0.1` or `::1`, with no
 `Tailscale-User-Login`, `X-Forwarded-For` or `Forwarded` header: the browser there, the task agent, a
-local MCP client) is the sysadmin. With `--demo`, and only then, the header is not read: `X-Demo-Member:
+local MCP client), sent to `127.0.0.1`, `localhost` or `::1` and not by another site's page, is the sysadmin. With `--demo`, and only then, the header is not read: `X-Demo-Member:
 <name>` or a `demo_member` cookie names a demo member (`ada`, the sysadmin; `ben`, `cleo`), a name that is
 none of theirs is a login nobody has let in, and with neither a request is Ada.
 
 The rules are one table, `ROUTE_AUTH` in photo_app.py (`http_util.Auth`). A refused browser opening a page
 (`Accept: text/html`) gets the request-access page with status 403; anything else refused is `403
 {"error": "not allowed"}` (uploads: `403 not allowed`, text).
+
+Before any of these, a request that a browser says another site's page sent (`Sec-Fetch-Site` other than
+`same-origin` or `none`, or an `Origin` that is not the address the request came to) is `403 {"error":
+"cross-origin requests are refused"}`, without its body being read, when it is anything but a `GET`, `HEAD` or
+`OPTIONS`, or one of the GETs that write something: `/api/log`, `/api/inbox`, `/api/questions`, `/api/stats`
+(`http_util.guard`). A request with neither header (the iPhone app, the phone's system uploader, a script, an
+agent) is not a page's, and goes on. A request sent to a name that is not the app's (`127.0.0.1`, `localhost`,
+`::1`, or one in `PHOTO_ESTATE_HOSTS`; [chapter 11](11-server.md#members-and-who-may-do-what)) is a `403` too.
 
 | Rule | Who | Routes |
 |---|---|---|

@@ -173,7 +173,7 @@ async function home(signal) {
   const family = !!$("#askForm input[name=for][value=family]:checked");     // (the list is drawn again every 2 s: the choice stays)
   $("#main").innerHTML = `<h1>Changes</h1>
     <p class="sub">Say what should go, and an agent on this computer works out which photos you mean. It proposes them as a change set; nothing is hidden until you have looked and applied it, and then only from you${d.sysadmin ? ", unless you hide them from everyone" : ""}. An applied set is then committed, or reverted to show every photo again.</p>
-    <form class="ask" id="askForm"><textarea id="ask" rows="2" placeholder="Hide the photos from the school: young children nobody has named, outdoors or in a classroom" ${k.available ? "" : "disabled"}></textarea>
+    <form class="ask" id="askForm"><textarea id="ask" rows="2" placeholder="Hide the photos from the conference: people nobody has named, on a stage or in a hall" ${k.available ? "" : "disabled"}></textarea>
       <button class="btn pri" ${k.available ? "" : "disabled"}>Ask</button>
       <div class="for" role="radiogroup" aria-label="Whom the agent works for">
         <label><input type="radio" name="for" value="me"${family ? "" : " checked"}><span><b>For me</b><small>It sees what you see, your private photos too; what it makes is yours to look over.</small></span></label>

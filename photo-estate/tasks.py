@@ -1,4 +1,4 @@
-"""Tasks: a request in words ("hide the photos from Carolyn's school"), worked on by an agent that runs
+"""Tasks: a request in words ("hide the photos from the conference"), worked on by an agent that runs
 on the computer that holds the library, ending in a change set for a person to review (changes.py).
 
 The agent is Claude Code run headless, once per task, with every built-in tool switched off: it can

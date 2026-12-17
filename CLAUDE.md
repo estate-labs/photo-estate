@@ -15,7 +15,7 @@ dependencies, a plain HTTP server and SQLite), and an iPhone app in `ios/` (need
   bundler. A page's state machines are strict (`flow()` in `fsm.js`: a step not in the table throws) and
   own their data; they live in a module with a unit test, not in the page. A helper two pages need goes there, with a
   unit test in `app/tests/`. A page's script is a module: nothing in it is on `window`, so no
-  `onclick="..."` in markup.
+  `onclick="..."` in markup (the pages' policy, `pages.policy`, would not run it).
 - Tests: `uv run pytest` from `photo-estate/` runs them all (`-m "not slow"` is the fast tier CI runs);
   `uv run ruff check .` lints. Each script still runs on its own: `uv run tests/<file>`, every `test_*.py` in
   `photo-estate/tests`. The checked-in demo library (`photo-estate/demo/`) must not change.
@@ -49,7 +49,8 @@ dependencies, a plain HTTP server and SQLite), and an iPhone app in `ios/` (need
 
 ## Deploying to the Mac mini (from the laptop)
 
-**Since 2026-11-24 the real app runs on `home-compute` (a Linux PC), not the mini:** `ssh home-compute`, checkout
+**Since 2026-11-24 the real app runs on a Linux PC, not the mini** (this repo is public: `<linux-host>` and `<mac-host>` stand
+for the two names, which the owner's own notes have)**:** `ssh <linux-host>`, checkout
 `~/src/photo-estate` (it pulls over HTTPS), catalog `~/estate/estate.db`, store `/mnt/estate/store`, restart with
 `systemctl --user restart photo-search`, log `~/.local/state/photo-search.log`; the runbook is
 `photo-estate/deploy/HOME-COMPUTE.md`. Deploy there, with the same care as below (look first, back up before a
@@ -61,8 +62,8 @@ The real app ran on the owner's Mac mini from the checkout `~/src/photo-estate`;
 its pull request is open, deploy its branch to the mini without being asked** (and say so), unless the
 owner said not to; when the pull request merges, put the mini back on `main`.
 
-- Reach it by its Tailscale address; the short name often does not resolve:
-  `ssh -o ConnectTimeout=15 -o HostKeyAlias=johns-mac-mini -o HostName=100.100.132.37 johns-mac-mini`.
+- Reach it by its Tailscale address (`tailscale status`); the short name often does not resolve:
+  `ssh -o ConnectTimeout=15 -o HostKeyAlias=<mac-host> -o HostName=<address> <mac-host>`.
   A non-interactive shell there needs `export PATH=/opt/homebrew/bin:$PATH` for `uv`.
 - Look first: `git status -sb` in the checkout (it must be clean), the end of
   `~/Library/Logs/photo-search.log`, and whether a background job is still running.

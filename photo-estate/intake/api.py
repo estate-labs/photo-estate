@@ -97,8 +97,8 @@ class Library:
                 "free": free, "free_label": human_bytes(free or 0)}
 
 
-def consent_page(jid: int) -> bytes:
-    """The practice drive's pretend consent page (only in --sandbox)."""
+def consent_page() -> bytes:
+    """The practice drive's pretend consent page (only in --sandbox), for the job its address names (?job=)."""
     import pages
     css = (pages.HERE / "app" / "estate.css").read_text()
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
@@ -111,15 +111,9 @@ body {{ min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
 <div class="card well"><div class="who label">Practice drive · not a real account</div>
 <h1 class="title">Photo Estate wants to read your files</h1>
 <p>It can see and download your photos. It cannot change or delete anything.</p>
-<div id="b"><button class="btn" onclick="window.close()">Cancel</button>
+<div id="b"><button class="btn" id="no">Cancel</button>
 <button class="btn pri" id="ok">Allow</button></div><p id="done" hidden>Done. You can close this tab and go back to Photo Estate.</p></div>
-<script>
-document.getElementById('ok').onclick = async () => {{
-  await fetch('/api/intake/jobs/{jid}/answer', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: '{{"value":"allow"}}'}});
-  document.getElementById('b').hidden = true; document.getElementById('done').hidden = false;
-  setTimeout(() => window.close(), 900);
-}};
-</script>""".encode()
+<script type="module" src="/app/practice-consent.js"></script>""".encode()
 
 
 def choose_dialog(what: str, purpose: str = "photos") -> str | None:
@@ -163,7 +157,8 @@ class IntakeAPI:
             import pages
             return 200, pages.page("setup.html"), "text/html; charset=utf-8"
         if method == "GET" and path == "/setup/practice-consent" and self.practice:
-            return 200, consent_page(int_param(qs, "job", 0)), "text/html; charset=utf-8"
+            int_param(qs, "job", 0)                        # (a 400 when it is not a number; the page reads it itself)
+            return 200, consent_page(), "text/html; charset=utf-8"
         if not path.startswith("/api/intake"):
             return None
         parts = path.rstrip("/").split("/")[3:]          # after /api/intake

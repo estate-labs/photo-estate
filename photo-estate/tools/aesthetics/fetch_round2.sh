@@ -11,14 +11,13 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="${ROUND2_DIR:-$HOME/Library/Caches/photo-estate-aesthetics/round2}"
-REMOTE=johns-mac-mini
-SSH_OPTS=(-o HostKeyAlias=johns-mac-mini -o HostName=100.100.132.37)
+REMOTE="${AESTHETICS_REMOTE:?the mini, as ssh knows it (its address belongs in ~/.ssh/config)}"
 EXPECT=20000
 
 die() { echo "fetch_round2: $*" >&2; exit 1; }
 
 # 1. is the scoring job finished?
-state="$(ssh "${SSH_OPTS[@]}" "$REMOTE" 'cd ~/aesthetic-20k 2>/dev/null || { echo NODIR; exit 0; }
+state="$(ssh "$REMOTE" 'cd ~/aesthetic-20k 2>/dev/null || { echo NODIR; exit 0; }
   if [ -e FAILED ]; then echo FAILED; elif [ -e DONE ]; then echo DONE; else echo PENDING; fi')" \
   || die "cannot reach the mini over ssh; nothing fetched"
 case "$state" in
@@ -30,7 +29,7 @@ esac
 
 # 2. scores and embeddings
 mkdir -p "$DEST/img"
-rsync -t --partial -e "ssh ${SSH_OPTS[*]}" \
+rsync -t --partial \
   "$REMOTE:aesthetic-20k/sample.npz" "$REMOTE:aesthetic-20k/teacher.csv" "$DEST/"
 
 # 3. sanity: 20,000 unique scored shas, all present in sample.npz
@@ -61,7 +60,7 @@ PY
 "$HERE/round2_pairs.py" "$DEST"
 
 # 5. images: only the needed ones
-rsync -t --partial -e "ssh ${SSH_OPTS[*]}" \
+rsync -t --partial \
   --files-from="$DEST/needed.txt" "$REMOTE:aesthetic-20k/img/" "$DEST/img/"
 
 uv run --quiet --with pillow python - "$DEST" <<'PY'

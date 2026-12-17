@@ -752,6 +752,9 @@ import { photoStories, mountTeller, storyHtml, follow, spoken, teller, browserMi
 import { chapterTracker, activeChapter, studioStoryPath } from "/app/story-studio-flow.js";
 import { growsFrom } from "/app/query.js";
 
+// A picture marked data-in shows itself when it has loaded (an onload="..." would not run: pages.policy)
+document.addEventListener("load", e => { if (e.target instanceof HTMLImageElement && "in" in e.target.dataset) e.target.classList.add("in"); }, true);
+
 const EASE = "cubic-bezier(.2,.7,.2,1)";
 const svg = (d, w = 16, extra = "") => `<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
 const I = {
@@ -1029,7 +1032,7 @@ class Grid {
       for (let k = 0; k < row.n; k++) {
         const r = sec.items[row.start + k];
         if (r.ghost) { html += `<div class="t" data-i="${sec.base + row.start + k}" style="width:${row.widths[k]}px"></div>`; continue; }
-        html += `<div class="t${HELD.chosen(r.sha) ? " chosen" : ""}" tabindex="0" data-i="${sec.base + row.start + k}" style="width:${row.widths[k]}px"><img decoding="async" alt="" data-src="/thumb/${r.sha}" onload="this.classList.add('in')">`
+        html += `<div class="t${HELD.chosen(r.sha) ? " chosen" : ""}" tabindex="0" data-i="${sec.base + row.start + k}" style="width:${row.widths[k]}px"><img decoding="async" alt="" data-src="/thumb/${r.sha}" data-in>`
           + (r.fav ? I.heartFill : "") + (r.private ? `<span class="prv" title="Private to you" aria-label="Private to you">${I.lock}</span>` : "") + (r.stack && this.stacks() ? `<button class="stk" data-stack="${r.sha}" title="${r.stack} near-identical shots: see them all" aria-label="Stack of ${r.stack}: see them all">${I.stack}${r.stack}</button>` : "") + (r.hidden ? `<span class="hid">${esc(this.hid?.() || "Hidden")}</span>` : "") + (this.ranked && when(r) ? `<span class="cap">${esc(caption(r))}</span>` : "") + badge(r, this.stacks()) + `</div>`;
       }
       html += "</div>";
@@ -1349,7 +1352,7 @@ function renderPeriods() {
       const title = big ? p.key : heading(p.key), y = p.key.slice(0, 4);
       const yr = !big && y !== list[i - 1]?.key.slice(0, 4) ? `<h2 class="yr" data-year="${y}">${y}</h2>` : "";
       const detail = [big ? "" : p.places.join(" · "), photos(p.n)].filter(Boolean).join(" · ");
-      return yr + `<button class="card" data-key="${p.key}" aria-label="${esc(title + ", " + detail)}"><img alt="" loading="lazy" src="/thumb/${p.cover}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${p.cover}" onload="this.classList.add('in')">
+      return yr + `<button class="card" data-key="${p.key}" aria-label="${esc(title + ", " + detail)}"><img alt="" loading="lazy" src="/thumb/${p.cover}" data-in><img alt="" loading="lazy" src="/preview/${p.cover}" data-in>
         <span class="ct"><b>${esc(title)}</b><small>${esc(detail)}</small>${big && p.places.length ? `<small>${esc(p.places.join(" · "))}</small>` : ""}</span></button>`;
     }).join("")}</div>`;
 }
@@ -1826,11 +1829,11 @@ function albDraw() {
   const from = INFO?.facets.album || [], covers = INFO?.album_covers || {};
   const badge = s => !s.mine ? `${esc(series(s)?.owner.name || "Someone")}’s`
     : [s.published ? "Published" : "", s.kind === "live" ? "Live" : ""].filter(Boolean).join(" · ");
-  const card = s => `<button class="card" data-album="${s.id}" aria-label="${esc(s.title)}">${s.cover[0] ? `<img alt="" loading="lazy" src="/thumb/${s.cover[0]}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${s.cover[0]}" onload="this.classList.add('in')">` : ""}
+  const card = s => `<button class="card" data-album="${s.id}" aria-label="${esc(s.title)}">${s.cover[0] ? `<img alt="" loading="lazy" src="/thumb/${s.cover[0]}" data-in><img alt="" loading="lazy" src="/preview/${s.cover[0]}" data-in>` : ""}
     <span class="ct"><b>${esc(s.title)}</b><small>${photos(s.n)}</small></span>${badge(s) ? `<span class="badge">${badge(s)}</span>` : ""}</button>`;
   const srcCard = ([v, n]) => {
     const cov = covers[v];
-    return `<button class="card" data-src="${esc(v)}" aria-label="${esc(v)}">${cov ? `<img alt="" loading="lazy" src="/thumb/${cov}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${cov}" onload="this.classList.add('in')">` : ""}
+    return `<button class="card" data-src="${esc(v)}" aria-label="${esc(v)}">${cov ? `<img alt="" loading="lazy" src="/thumb/${cov}" data-in><img alt="" loading="lazy" src="/preview/${cov}" data-in>` : ""}
       <span class="ct"><b>${esc(v)}</b><small>${photos(n)}</small></span></button>`;
   };
   const busy = x => LENS.page.is("saving") && LENS.page.data.key === `lens:${x.id}`;
@@ -2434,7 +2437,7 @@ function drawBrowse() {
   const ideas = INFO.demo ? DEMO_IDEAS : IDEAS, title = (t, all) => `<div class="bt"><h2>${t}</h2>${all ? `<button data-all="${all}">See all</button>` : ""}</div>`;
   let h = `<div class="strip">${ideas.map(t => `<button class="idea" data-idea="${esc(t)}">${I.spark}${esc(t)}</button>`).join("")}</div>`;
   if (INFO.trips.length) h += `<div>${title("Trips", INFO.trips.length > 6 ? "trips" : "")}<div class="strip trips">${INFO.trips.slice(0, 24).map(t =>
-    `<button class="trip" data-trip="${t.id}"><img alt="" src="/thumb/${t.cover}" onload="this.classList.add('in')"><img alt="" loading="lazy" src="/preview/${t.cover}" onload="this.classList.add('in')"><span class="ct"><b>${esc(tripTitle(t))}</b><small class="num">${esc(span(t.start, t.end))}  ·  ${fmt(t.n)}</small></span></button>`).join("")}</div></div>`;
+    `<button class="trip" data-trip="${t.id}"><img alt="" src="/thumb/${t.cover}" data-in><img alt="" loading="lazy" src="/preview/${t.cover}" data-in><span class="ct"><b>${esc(tripTitle(t))}</b><small class="num">${esc(span(t.start, t.end))}  ·  ${fmt(t.n)}</small></span></button>`).join("")}</div></div>`;
   const years = new Map();
   INFO.months.forEach((n, i) => { if (n) { const y = Math.floor((i + INFO.m0) / 12); years.set(y, (years.get(y) || 0) + n); } });
   const ys = [...years].sort((a, b) => a[0] - b[0]);
