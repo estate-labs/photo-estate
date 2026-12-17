@@ -175,8 +175,10 @@ struct VideoBar: View {
         }
         .disabled(!mine || !playback.ready)
         .padding(.horizontal, 12)
-        .frame(width: sizeClass == .regular ? 440 : 340, height: 46)
+        .frame(maxWidth: sizeClass == .regular ? 440 : 340)
+        .frame(height: 46)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 12)
         .foregroundStyle(.white)
     }
 }
