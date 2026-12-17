@@ -333,6 +333,7 @@ struct AlbumStoryStudioView: View {
                     .foregroundStyle(Color.sun)
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .background(Color.white.opacity(0.06))
@@ -892,7 +893,7 @@ private struct StudioPhoto: View {
     }
 }
 
-/// Adapts the secondary studio pane between a horizontal multi-column contact sheet (when unfolded side-by-side)
+/// Adapts the secondary studio pane between a multi-column contact sheet (when unfolded, upright or sideways)
 /// and a flat tabletop deck with horizontal filmstrip (when half-folded on a kitchen table).
 @available(iOS 27.1, *)
 private struct SplitStudioDeck<TopBar: View, Filmstrip: View, PhotoGrid: View, Controls: View>: View {
@@ -901,9 +902,10 @@ private struct SplitStudioDeck<TopBar: View, Filmstrip: View, PhotoGrid: View, C
     let photoGrid: PhotoGrid
     let controls: Controls
     let hingePartiallyOpen: Bool
-    @Environment(\.splitArrangementAxis) private var splitAxis
 
-    private var isTabletop: Bool { splitAxis == .vertical || hingePartiallyOpen }
+    // Only the hinge says the phone is standing on a table. Unfolded and upright, the two panes are above each
+    // other as well, and the lower one has room for the photos.
+    private var isTabletop: Bool { hingePartiallyOpen }
 
     var body: some View {
         VStack(spacing: 0) {
