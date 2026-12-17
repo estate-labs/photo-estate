@@ -190,8 +190,21 @@ final class LibraryModel: ObservableObject {
         anchor = p.key
         scale = p.back
     }
-    @Published var rowHeight = UserDefaults.standard.object(forKey: "view.rowHeight") as? Double ?? Estate.defaultRowHeight {
-        didSet { UserDefaults.standard.set(rowHeight, forKey: "view.rowHeight") }
+    @Published var compactRowHeight = Estate.savedRowHeight(regular: false) {
+        didSet { Estate.saveRowHeight(compactRowHeight, regular: false) }
+    }
+    @Published var regularRowHeight = Estate.savedRowHeight(regular: true) {
+        didSet { Estate.saveRowHeight(regularRowHeight, regular: true) }
+    }
+
+    func rowHeight(regular: Bool) -> Double { regular ? regularRowHeight : compactRowHeight }
+
+    func setRowHeight(_ h: Double, regular: Bool) {
+        if regular { regularRowHeight = h } else { compactRowHeight = h }
+    }
+
+    func rowHeightBinding(regular: Bool) -> Binding<Double> {
+        Binding(get: { self.rowHeight(regular: regular) }, set: { self.setRowHeight($0, regular: regular) })
     }
 
     /// The Library remembers the order chosen for it, like the other view options. Search does not: what is

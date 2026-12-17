@@ -11,6 +11,7 @@ struct LibraryView: View {
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var local = LocalPhotos.shared
     @ObservedObject private var gate = GateModel.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var settings = false
     @State private var barHeight: CGFloat = 0
     @State private var width: CGFloat = 400
@@ -27,14 +28,15 @@ struct LibraryView: View {
                         .overlay { Color.black.opacity(0.12 * (1 - swipe / width)).ignoresSafeArea().allowsHitTesting(false) }
                 }
                 // The title alone: how many, what is hidden and the order are on the settings page.
+                let regular = sizeClass == .regular
                 let showScope = gate.members.count > 1 || gate.privateCount > 0
-                GridView(data: model.grid, rowHeight: model.rowHeight, title: model.title, subtitle: "",
+                GridView(data: model.grid, rowHeight: model.rowHeight(regular: regular), title: model.title, subtitle: "",
                          headerAccessory: showScope ? AnyView(ScopeBar(model: model).padding(.horizontal, 16).padding(.bottom, 6)) : nil,
                          headerAccessoryHeight: showScope ? 42 : 0,
                          topInset: barHeight,
                          jump: model.jump,
                          onRefresh: { ImageStore.shared.retryNetwork(); async let s: () = sync.sync(); async let g: () = gate.refresh(); _ = await (s, g); local.refresh() },
-                         onRowHeight: { model.rowHeight = $0 },
+                         onRowHeight: { model.setRowHeight($0, regular: regular) },
                          viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, route: router.find)) })
                     .ignoresSafeArea()
                     .opacity(model.scale == .all ? 1 : 0)
@@ -42,10 +44,10 @@ struct LibraryView: View {
                     .offset(x: model.scale == .all ? swipe : 0)
                     .shadow(color: .black.opacity(moving && model.scale == .all ? 0.25 : 0), radius: 10)
                 if model.scale == .month {               // one month, alone: its photos, then the months either side
-                    GridView(data: model.monthGrid, rowHeight: model.rowHeight, title: model.monthTitle, subtitle: model.monthSubtitle,
+                    GridView(data: model.monthGrid, rowHeight: model.rowHeight(regular: regular), title: model.monthTitle, subtitle: model.monthSubtitle,
                              topInset: barHeight,
                              onRefresh: { ImageStore.shared.retryNetwork(); async let s: () = sync.sync(); async let g: () = gate.refresh(); _ = await (s, g); local.refresh() },
-                             onRowHeight: { model.rowHeight = $0 },
+                             onRowHeight: { model.setRowHeight($0, regular: regular) },
                              footer: model.monthFooter, onFooter: { model.goMonth($0) },
                              viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, route: router.find)) })
                         .ignoresSafeArea()
@@ -535,6 +537,7 @@ struct ViewMenu: View {
     var showScope = false
     @ObservedObject private var local = LocalPhotos.shared
     @ObservedObject private var gate = GateModel.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Menu {
@@ -585,7 +588,7 @@ struct ViewMenu: View {
                     }
                 }
             }
-            PhotoSizePicker(rowHeight: $model.rowHeight)
+            PhotoSizePicker(rowHeight: model.rowHeightBinding(regular: sizeClass == .regular))
             Toggle("Stack near-identical shots", systemImage: "square.stack", isOn: $model.hideDups)
             Toggle("Hide screenshots", systemImage: "rectangle.portrait.slash", isOn: $model.hideShots)
             Toggle("Show photos not yet on the server", systemImage: Estate.deviceSymbol, isOn: $local.show)

@@ -202,6 +202,29 @@ encoder model. It is the natural next step (chapter 18) and, for now, the
 single reason the app still asks the server a question. Chapter 21 says exactly how the fallback
 behaves.
 
+## On a folding iPhone, and an iPad
+
+An iPhone Duo is two phones: narrow when folded, nearly square when open. The app asks one question, whether
+the horizontal size class is regular (the open Duo, an iPad), and uses the room for a second pane. From iOS
+27.1 that is the system's `ArrangementView` in its `.split` style, which puts the panes side by side with the
+phone on its side and one above the other with it upright, and keeps both clear of the fold. Before 27.1 it is
+an `HStack`.
+
+| Screen | Folded | Open |
+|---|---|---|
+| Library, albums, search | Its own row height, kept as `view.rowHeight.compact` | A larger one, kept as `view.rowHeight.regular`: a pinch on one screen leaves the other alone |
+| A photo | Details, stories and the map open as sheets | They stay in a pane beside the photo, and so does another shot of its stack, to compare |
+| Telling an album's story | The photo over a strip of small ones | The photo beside a grid of all of them |
+| Playing an album's story | Three lines of the words | The whole text |
+| Looking over a batch, answering a question | A photo opens over the list | It shows beside the list |
+
+**Half folded, standing on a table**, the photo takes the upper half and the buttons lie flat on the lower one.
+Only the hinge says so (`onHingeChange`, `partiallyOpen`). Two panes one above the other do not: that is also
+how an open phone looks when it is held upright, and then the lower pane has room for the grid.
+
+Opening the phone changes the width of every row. Above 2,000 photos the grid works out its new rows off the
+main thread and shows them when they are ready.
+
 ## Where to look in the code
 
 | Topic | File |
