@@ -660,7 +660,7 @@ and embedded still works in the app; each later stage adds capability.
 |---|---|
 | [README.md](../../README.md) | The public introduction, quick start and tour |
 | [docs/README.md](../README.md) | A map of every document in the repository |
-| [CLAUDE.md](../../CLAUDE.md) | What Claude Code is told about the project at the start of every session ([chapter 27](27-built-with-claude.md)) |
+| [AGENTS.md](../../AGENTS.md) (`CLAUDE.md` links to it) | What an agent is told about the project at the start of every session ([chapter 27](27-built-with-claude.md)) |
 | [PLAN.md](../notes/PLAN.md) | The original plan: why Takeout, why rolling ingest, the tagging tiers |
 | [DISK-SETUP.md](../guides/DISK-SETUP.md) | Choosing and preparing storage; the overnight pull; checking the archive |
 | [PERFORMANCE.md](../notes/PERFORMANCE.md) | Where the app's time goes and the measured before/after |

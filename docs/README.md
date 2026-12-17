@@ -31,7 +31,7 @@ it is for.
 
 | Document | What it covers |
 |---|---|
-| [../CLAUDE.md](../CLAUDE.md) | What Claude Code is told at the start of every session: how to run the app and the tests |
+| [../AGENTS.md](../AGENTS.md) | What an agent is told at the start of every session: how to run the app and the tests |
 | [book/27-built-with-claude.md](book/27-built-with-claude.md) | How the project is built with Claude Code, from a laptop and from a phone |
 | [../photo-estate/deploy/CLOUD-SESSIONS.md](../photo-estate/deploy/CLOUD-SESSIONS.md) | Working on the app from a phone: cloud sessions, the preview, what they cannot do |
 | [book/17-testing-and-demo.md](book/17-testing-and-demo.md) | The tests, the type checks (pyright; TypeScript for the pages' script modules) and the demo library |
@@ -56,7 +56,7 @@ Working notes, kept as they were written; the book is the current description.
 
 ```
 README.md                    the introduction
-CLAUDE.md                    instructions for Claude Code
+AGENTS.md                    instructions for agents (CLAUDE.md links to it)
 docs/
   README.md                  this page
   book/                      the book (published by .github/workflows/book.yml)
