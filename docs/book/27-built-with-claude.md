@@ -94,8 +94,9 @@ None of the choices below were made for Claude alone (they are the choices the e
 for on their own merits), but each one is why a session, on a laptop or in the cloud, can be useful in
 its first minute.
 
-**A short CLAUDE.md.** [CLAUDE.md](../../CLAUDE.md) is what Claude Code reads at the start of every
-session. It is about thirty lines: what the project is, the one command that runs the app on the demo
+**One short file of instructions.** [AGENTS.md](../../AGENTS.md) is what an agent reads at the start of every
+session; `CLAUDE.md`, the name Claude Code looks for, is a link to it, so there is one text to keep right.
+It says what the project is, the one command that runs the app on the demo
 library, how to run the tests, that the demo library must not change, that a change to a page must be
 looked at in light and dark mode, and what to do in a cloud session when the work is ready to see. It
 says what to do, not how the code works; the code and this book say that.
@@ -145,7 +146,7 @@ library, only propose) are in the tools, not in the prompt.
 
 | What | Where |
 |---|---|
-| What every session is told | [CLAUDE.md](../../CLAUDE.md) |
+| What every session is told | [AGENTS.md](../../AGENTS.md) |
 | Cloud sessions and the preview, step by step | [deploy/CLOUD-SESSIONS.md](../../photo-estate/deploy/CLOUD-SESSIONS.md) |
 | Preparing a cloud container | [tools/cloud-setup.sh](../../photo-estate/tools/cloud-setup.sh) |
 | Pushing a branch to the preview | [tools/cloud-preview.sh](../../photo-estate/tools/cloud-preview.sh) |
