@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pages
-from http_util import BodyHandler, HTTPError, Request, guard, read_json
+from http_util import BodyHandler, HTTPError, Request, guard, local_request, read_json
 
 from .api import IntakeAPI, Library
 from .engine import Engine
@@ -25,10 +25,9 @@ HERE = Path(__file__).resolve().parent.parent
 
 
 def is_local(handler) -> bool:
-    """A request from a browser on this computer, not one forwarded by a proxy (tailscale serve)."""
-    h = handler.headers
-    return handler.client_address[0] in ("127.0.0.1", "::1") and not (
-        h.get("Tailscale-User-Login") or h.get("X-Forwarded-For") or h.get("Forwarded"))
+    """A request from this computer to itself, not one forwarded by a proxy (tailscale serve), nor one another
+    site's page had a browser here send (http_util.local_request)."""
+    return handler.client_address[0] in ("127.0.0.1", "::1") and local_request(handler.headers, handler.server.server_address[1])
 
 
 def make_handler(api: IntakeAPI, extra=None):

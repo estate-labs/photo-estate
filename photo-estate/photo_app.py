@@ -100,7 +100,9 @@ the demo's sysadmin. On the first start of a catalog with no members, the --uplo
 active members, the first (or --sysadmin) the sysadmin; after that members are kept on /members.
 
 A write, or a GET that writes something, that a browser says another site's page sent is a 403 before it is
-routed or its body read, whoever it is for (http_util.guard).
+routed or its body read, whoever it is for (http_util.guard). So is any request sent to a name that is not
+this app's: 127.0.0.1, localhost, ::1, and the names in the environment's PHOTO_ESTATE_HOSTS (through a proxy,
+any name while that is not set).
 
 Bad requests are answered, not raised: a query parameter that is not a number, a body that is not JSON
 or a Content-Length that is not a number is a 400, and a JSON body over http_util.MAX_BODY a 413, each
@@ -147,8 +149,8 @@ from core.lifecycle import Lifecycle, Phase, Unavailable
 from embed import connect, now
 from encoder import Encoder
 from estate_mcp import TOKEN_HEADER, AppFacade, Server as MCPServer
-from http_util import (FORBIDDEN, MAX_BODY, NOT_FOUND, Auth, BodyHandler, HTTPError, Request, Response, byte_range,
-                       guard, int_param, json_response, parse_json, read_body)
+from http_util import (FORBIDDEN, HOSTS_ENV, MAX_BODY, NOT_FOUND, Auth, BodyHandler, HTTPError, Request, Response, byte_range,
+                       guard, int_param, own_hosts, json_response, parse_json, read_body)
 from images import PACK_MAX, Images
 from intake.server import is_local
 from members import Member
@@ -1732,6 +1734,8 @@ class PhotoApp:
 
     def serve(self) -> None:
         srv = self.make_server()
+        if not own_hosts() and not self.a.demo:
+            print(f"{HOSTS_ENV} is not set: requests through a proxy are answered whatever name they were sent to", flush=True)
         print(f"Open http://127.0.0.1:{self.port}/  (Ctrl-C to stop)", flush=True)
         try:
             srv.serve_forever()

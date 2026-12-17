@@ -65,7 +65,16 @@ a request reaches it either through `tailscale serve`, which adds `Tailscale-Use
 person signed in to Tailscale with), or from a program on the Mac itself: the browser there, the
 headless agent that works on tasks (tasks.py), an MCP client such as Claude Code. A request is **local**
 when it comes from `127.0.0.1` or `::1` with none of a proxy's headers (`Tailscale-User-Login`,
-`X-Forwarded-For`, `Forwarded`: `is_local` in intake/server.py).
+`X-Forwarded-For`, `Forwarded`) and was sent to this computer by its own name, `127.0.0.1`, `localhost` or
+`::1` (`is_local` in intake/server.py, `local_request` in http_util.py). From a browser (an `Origin`, or any
+`Sec-Fetch-` header) it must also be to the port the app is served on and not from another site's page, so
+opening `http://127.0.0.1:8766` on the computer itself is the sysadmin, and following a link to it from another
+site is not: type the address instead.
+
+**The names the app answers to** are those three and the ones in the environment variable
+`PHOTO_ESTATE_HOSTS` (`photos.example.com,<host>.<tailnet>.ts.net`); a request sent to any other name is a 403
+that says so. While it is not set, a request through a proxy is answered whatever its name, so an installation
+that has not set it keeps working, and the app says so when it starts.
 
 The catalog keeps its own table of members, and the logins that are them (`members`, `member_logins`,
 in core/schema.py's `members` area): the provider proves who someone is, the estate decides what they

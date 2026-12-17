@@ -29,7 +29,7 @@ def connect():
 
 def request(s, method, path, body=b"", headers=""):
     """Send one request on `s` and read its whole answer. Returns (status line, server closed after it)."""
-    s.sendall(f"{method} {path} HTTP/1.1\r\nHost: test\r\nContent-Length: {len(body)}\r\n{headers}\r\n".encode() + body)
+    s.sendall(f"{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {len(body)}\r\n{headers}\r\n".encode() + body)
     got = b""
     while b"\r\n\r\n" not in got:
         got += s.recv(65536)

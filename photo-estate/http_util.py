@@ -16,15 +16,17 @@ bounded JSON bodies, query parameters that answer 400 instead of failing, and wh
   BodyHandler                                            the request handler every keep-alive server here starts from: a body
                                                          nobody read ends the connection
   guard(request) -> Response | None                      403 for a write (or a GET that writes: WRITING_GETS) sent by a page
-                                                         of another site; None lets it on
+                                                         of another site, or for a Host that is not this app's; None lets it on
+  local_request(headers, port) -> bool                   whether one with no proxy's headers is this computer's own (is_local)
+  own_hosts() -> frozenset                               the names the app is published at: PHOTO_ESTATE_HOSTS
   int_param(qs, name, default, min=, max=) -> int        a whole number, clamped to [min, max]; 400 on garbage
   byte_range(header, size) -> (first, last) | None       a Range header's one range, for a file of `size` bytes
   Auth.PUBLIC | MEMBER | SYSADMIN | LOCAL                 who may make a request; Auth.allows(member)
 
 Who may do what. Every request is for a member (members.py) or for nobody: PhotoApp.who() finds it from
 the `Tailscale-User-Login` header that `tailscale serve` adds (the demo's own header or cookie instead,
-with --demo). A request `local` comes from this computer itself, not through `tailscale serve`
-(intake/server.py's is_local): that is where the headless agent (tasks.py), an MCP client and the CLI's
+with --demo). A request `local` comes from this computer itself, not through `tailscale serve`,
+and was sent to this computer's own name, not by another site's page (intake/server.py's is_local): that is where the headless agent (tasks.py), an MCP client and the CLI's
 tools run, and whoever is there can already change the catalog's files, so it is the sysadmin. MEMBER (an
 active member, whatever its role) is what every request takes unless photo_app.ROUTE_AUTH says otherwise;
 SYSADMIN is for the pages that let people in and that reach the computer itself; PUBLIC is only what a
@@ -39,6 +41,7 @@ from __future__ import annotations
 
 import enum
 import json
+import os
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
 from types import MappingProxyType
@@ -262,6 +265,39 @@ def split_host(value: str | None) -> tuple[str, int | None]:
         return "", None
 
 
+LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+HOSTS_ENV = "PHOTO_ESTATE_HOSTS"
+
+
+def own_hosts() -> frozenset[str]:
+    """The names this app is published at through a proxy, from PHOTO_ESTATE_HOSTS (commas or spaces between them,
+    a port allowed and not looked at). Empty when it is not set."""
+    return frozenset(n for x in os.environ.get(HOSTS_ENV, "").replace(",", " ").split() if (n := split_host(x)[0]))
+
+
+def known_host(headers) -> bool:
+    """Whether the request was sent to a name of this app's: this computer's own, or one of own_hosts(). Any other
+    name that leads here was pointed here by someone else. Through a proxy any name is taken until own_hosts() is
+    set, so nobody is locked out by not having set it; with no Host at all it was no browser."""
+    if headers.get("Host") is None:
+        return True
+    name, ours = split_host(headers.get("Host"))[0], own_hosts()
+    return name in LOOPBACK or name in ours or (forwarded(headers) and not ours)
+
+
+def local_request(headers, port: int) -> bool:
+    """Whether a request that came from this computer is its own, so the sysadmin's: no proxy forwarded it, and it was
+    sent to this computer by its own name. A browser's (it has an Origin, or any Sec-Fetch- header) must also
+    be to the port this is served on, and not from another site's page."""
+    if forwarded(headers):
+        return False
+    browser = any(k.lower() == "origin" or k.lower().startswith("sec-fetch-") for k in headers.keys())
+    if headers.get("Host") is None:
+        return not browser
+    name, to = split_host(headers.get("Host"))
+    return name in LOOPBACK and (not browser or ((to or 80) == port and not cross_site(headers)))
+
+
 def cross_site(headers) -> bool:
     """A browser says a page of another site (or another app of this one) made this request: Sec-Fetch-Site is
     neither same-origin nor none (typed, or a bookmark), or Origin is not the address the request was sent to.
@@ -284,7 +320,10 @@ def cross_site(headers) -> bool:
 
 
 def guard(req: Request) -> Response | None:
-    """None, or the 403 for a request that another site's page sent and that would change something."""
+    """None, or the 403 for a request sent to a name that is not this app's, and for one that another site's page
+    sent and that would change something."""
+    if not known_host(req.headers):
+        return json_response({"error": f"this app does not answer to that name; if it should, add it to {HOSTS_ENV}"}, 403)
     if (req.method not in READS or urlsplit(req.target).path in WRITING_GETS) and cross_site(req.headers):
         return json_response({"error": "cross-origin requests are refused"}, 403)
     return None

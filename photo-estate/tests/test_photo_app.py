@@ -361,6 +361,29 @@ def test_with_no_members_only_this_computer_may(tmp_path):
     assert b"Ask whoever looks after this library to let you in" in page
 
 
+def test_only_this_computers_own_requests_are_the_sysadmins(real):
+    """Over a real socket, with a catalog that is not the demo's: what the handler takes to be this computer."""
+    app = real("--upload-user", "owner@example.com")
+    srv = app.make_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+
+    def members_status(*lines):
+        return int(exchange(port, "\r\n".join(["GET /api/members HTTP/1.1", *lines, "Connection: close", "", ""]).encode()).split()[1])
+    try:
+        own = f"Host: 127.0.0.1:{port}"
+        assert members_status(own) == 200                                                    # curl, an agent
+        assert members_status(own, "Sec-Fetch-Site: none", "Sec-Fetch-Mode: navigate") == 200     # the address, typed here
+        assert members_status(own, "Sec-Fetch-Site: same-origin") == 200                     # and the page it opened
+        assert members_status(own, "Sec-Fetch-Site: cross-site") == 403
+        assert members_status(own, "Origin: https://elsewhere.example") == 403
+        assert members_status(f"Host: elsewhere.example:{port}") == 403
+        assert members_status("Host: photos.example", "Tailscale-User-Login: owner@example.com", "X-Forwarded-For: 100.64.0.5") == 200
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 # -- the HTTP layer -------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -411,7 +434,7 @@ def test_http_bodies(server):
 def test_another_sites_page_changes_nothing(app, monkeypatch, path, body):
     monkeypatch.setattr(app, "route", lambda req: pytest.fail("routed"))
     for markers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "same-site"}, {"Origin": "null"}):
-        r = app.request("POST", path, {"Host": "photos.example", "Content-Type": "text/plain", **markers}, body=body)
+        r = app.request("POST", path, {"Host": "127.0.0.1", "Content-Type": "text/plain", **markers}, body=body)
         assert r.status == 403 and "cross-origin" in r.json()["error"], markers
 
 

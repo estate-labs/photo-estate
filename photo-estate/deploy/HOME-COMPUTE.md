@@ -152,6 +152,12 @@ sudo loginctl enable-linger $USER                        # once: start at boot w
 tailscale serve --bg --https=8766 http://127.0.0.1:8766   # the tailnet's way in, as on the mini
 ```
 
+**Say which names it is published at**, so that it answers to no other: `systemctl --user edit photo-search`, and
+`[Service]` with `Environment=PHOTO_ESTATE_HOSTS=photos.example.com,<host>.<tailnet>.ts.net`: every name a phone,
+a bookmark or the proxy uses, commas between them. Then restart. `127.0.0.1` and `localhost` always work. While it
+is not set the app answers to any name that comes through a proxy, and its log says so at each start; a name left
+out is a 403 that names this variable.
+
 Restart after new code: `systemctl --user restart photo-search`. Log: `~/.local/state/photo-search.log`.
 The tailnet's policy needs the grants the mini has, for this computer: the phone and laptops to port 8766.
 

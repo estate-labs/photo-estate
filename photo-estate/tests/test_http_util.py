@@ -5,6 +5,7 @@ month outside 1-12 is no month, and the setup server (intake/server.py) bounds t
   uv run pytest tests/test_http_util.py
 """
 import dataclasses
+import email.message
 import io
 import json
 import re
@@ -170,7 +171,7 @@ def setup_server():
 
 def test_setup_server_bounds_bodies(setup_server):
     port, calls = setup_server
-    post = "POST /api/intake/preview HTTP/1.1\r\nHost: x\r\nContent-Type: application/json"
+    post = "POST /api/intake/preview HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json"
     code, body = raw_request(port, post + "\r\nContent-Length: 7", b'{"a":1}')
     assert code == 200 and json.loads(body) == {"got": {"a": 1}}
     code, body = raw_request(port, post + "\r\nContent-Length: 5", b"{nope")
@@ -183,11 +184,11 @@ def test_setup_server_bounds_bodies(setup_server):
     assert calls == [{"a": 1}]
 
 
-@pytest.mark.parametrize("head", ["GET /api/intake/state HTTP/1.1\r\nHost: x", "OPTIONS / HTTP/1.1\r\nHost: x",
-                                  "HEAD / HTTP/1.1\r\nHost: x", "PUT / HTTP/1.1\r\nHost: x"])
+@pytest.mark.parametrize("head", ["GET /api/intake/state HTTP/1.1\r\nHost: 127.0.0.1", "OPTIONS / HTTP/1.1\r\nHost: 127.0.0.1",
+                                  "HEAD / HTTP/1.1\r\nHost: 127.0.0.1", "PUT / HTTP/1.1\r\nHost: 127.0.0.1"])
 def test_setup_server_never_answers_an_unread_body(setup_server, head):
     port, calls = setup_server
-    second = b'POST /api/intake/jobs HTTP/1.1\r\nHost: x\r\nContent-Length: 8\r\n\r\n{"a": 2}'
+    second = b'POST /api/intake/jobs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 8\r\n\r\n{"a": 2}'
     raw_request(port, f"{head}\r\nContent-Length: {len(second)}", second)
     time.sleep(0.2)
     assert {"a": 2} not in calls
@@ -222,12 +223,47 @@ def test_cross_site(headers, other):
 
 
 def test_guard_is_for_writes_and_gets_that_write():
-    evil = {"Host": "photos.example", "Origin": "https://elsewhere.example", "Sec-Fetch-Site": "cross-site"}
+    evil = {"Host": "photos.example", "X-Forwarded-For": "100.64.0.5", "Origin": "https://elsewhere.example", "Sec-Fetch-Site": "cross-site"}
     refused = lambda m, t: http_util.guard(http_util.Request(m, t, evil)) is not None   # noqa: E731
     assert all(refused(m, "/anything") for m in ("POST", "PUT", "PATCH", "DELETE", "ODD"))
     assert all(refused("GET", t) for t in ("/api/log?ev=open", "/api/inbox", "/api/questions", "/api/stats?refresh=1"))
     assert not any(refused("GET", t) for t in ("/", "/inbox", "/api/search?q=x", "/thumb/x"))   # (a link to a page works)
     assert not refused("OPTIONS", "/api/upload/x")
+
+
+@pytest.mark.parametrize("headers,local", [
+    ({}, True), ({"Host": "127.0.0.1:8766"}, True), ({"Host": "localhost"}, True), ({"Host": "[::1]:8766"}, True),
+    ({"Host": "127.0.0.1:9000"}, True),                                       # a script through a tunnel
+    ({"Host": "127.0.0.1:8766", "Sec-Fetch-Mode": "cors"}, True),             # an agent on Node
+    ({"Host": "127.0.0.1:8766", "Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"}, True),   # typed
+    ({"Host": "LOCALHOST:8766", "Sec-Fetch-Site": "same-origin", "Origin": "http://localhost:8766"}, True),
+    ({"Host": "127.0.0.1:9000", "Sec-Fetch-Site": "same-origin"}, False), ({"Host": "127.0.0.1", "Sec-Fetch-Site": "none"}, False),
+    ({"Host": "127.0.0.1:8766", "Sec-Fetch-Site": "cross-site"}, False), ({"Host": "127.0.0.1:8766", "sec-fetch-site": "same-site"}, False),
+    ({"Host": "127.0.0.1:8766", "Origin": "https://elsewhere.example"}, False), ({"Origin": "http://127.0.0.1:8766"}, False),
+    ({"Host": "elsewhere.example:8766"}, False), ({"Host": "photos.example"}, False), ({"Host": ""}, False),
+    ({"Host": "127.0.0.1.elsewhere.example:8766"}, False), ({"Host": "user@elsewhere.example"}, False),
+    ({"Host": "127.0.0.1:8766", "Tailscale-User-Login": "a@example.com"}, False),
+    ({"Host": "127.0.0.1:8766", "X-Forwarded-For": "100.64.0.5"}, False)])
+def test_local_request(headers, local, monkeypatch):
+    monkeypatch.setenv(http_util.HOSTS_ENV, "photos.example")                 # (a published name is never this computer)
+    message = email.message.Message()          # as a handler has them: names in any case
+    for k, v in headers.items():
+        message[k] = v
+    assert http_util.local_request(message, 8766) is local
+
+
+def test_the_names_the_app_answers_to(monkeypatch):
+    def takes(host, **more):
+        return http_util.guard(http_util.Request("GET", "/", {"Host": host, **more})) is None
+    proxied = {"X-Forwarded-For": "100.64.0.5"}
+    monkeypatch.delenv(http_util.HOSTS_ENV, raising=False)
+    assert takes("127.0.0.1:8766") and takes("localhost") and not takes("elsewhere.example:8766")
+    assert takes("anything.example", **proxied)                               # not set: nobody is locked out
+    monkeypatch.setenv(http_util.HOSTS_ENV, " Photos.example, host.tailnet.example:8766 ")
+    assert takes("photos.example", **proxied) and takes("HOST.tailnet.example:8766", **proxied) and takes("photos.example:443")
+    assert takes("127.0.0.1:8766", **proxied) and not takes("anything.example", **proxied) and not takes("elsewhere.example:8766")
+    r = http_util.guard(http_util.Request("GET", "/", {"Host": "anything.example", **proxied}))
+    assert r.status == 403 and http_util.HOSTS_ENV in r.json()["error"]
 
 
 def test_every_keep_alive_server_is_a_body_handler():
