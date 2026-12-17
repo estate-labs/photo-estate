@@ -53,6 +53,13 @@ The rules are one table, `ROUTE_AUTH` in photo_app.py (`http_util.Auth`). A refu
 (`Accept: text/html`) gets the request-access page with status 403; anything else refused is `403
 {"error": "not allowed"}` (uploads: `403 not allowed`, text).
 
+Before any of these, a request that a browser says another site's page sent (`Sec-Fetch-Site` other than
+`same-origin` or `none`, or an `Origin` that is not the address the request came to) is `403 {"error":
+"cross-origin requests are refused"}`, without its body being read, when it is anything but a `GET`, `HEAD` or
+`OPTIONS`, or one of the GETs that write something: `/api/log`, `/api/inbox`, `/api/questions`, `/api/stats`
+(`http_util.guard`). A request with neither header (the iPhone app, the phone's system uploader, a script, an
+agent) is not a page's, and goes on.
+
 | Rule | Who | Routes |
 |---|---|---|
 | `PUBLIC` | anyone who can reach the app | `GET /request-access`, `POST /api/request-access`, `GET /api/info` (a non-member gets only `{"member": false}`), `GET /manifest.webmanifest`, `/sw.js`, `/icon-*.png` |

@@ -403,6 +403,31 @@ def test_http_bodies(server):
     assert code == 400 and "say which photo" in json.loads(body)["error"]
 
 
+@pytest.mark.parametrize("path,body", [
+    ("/api/favorite", {"sha": "0" * 64, "fav": True}), ("/api/members/2", {"role": "sysadmin"}),
+    ("/api/private", {"shas": ["0" * 64], "private": False}), ("/api/changes", {"title": "x"}), ("/api/albums", {"title": "x"}),
+    ("/api/agents/1", {"allow": True}), ("/api/request-access", {"name": "x"}), ("/api/restart", {}), ("/api/me", {}),
+    ("/api/tasks", {"prompt": "x"}), ("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"})])
+def test_another_sites_page_changes_nothing(app, monkeypatch, path, body):
+    monkeypatch.setattr(app, "route", lambda req: pytest.fail("routed"))
+    for markers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "same-site"}, {"Origin": "null"}):
+        r = app.request("POST", path, {"Host": "photos.example", "Content-Type": "text/plain", **markers}, body=body)
+        assert r.status == 403 and "cross-origin" in r.json()["error"], markers
+
+
+def test_uploads_another_site_sends_are_refused_before_the_body(server, app, monkeypatch, tmp_path):
+    monkeypatch.setattr(app.admin, "inbox", tmp_path / "in")
+    put = f"PUT /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nHost: 127.0.0.1:{server}\r\nContent-Length: 48\r\n"
+    got = exchange(server, put.encode() + b"Origin: https://elsewhere.example\r\n\r\n" + SECOND)
+    assert got.startswith(b"HTTP/1.1 403") and got.count(b"HTTP/1.1 ") == 1 and not (tmp_path / "in").exists()
+    # what the phone sends has neither header: the question about resuming, then the file
+    assert exchange(server, b"OPTIONS /api/upload/2026/01/01/x.jpg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").startswith(b"HTTP/1.1 501")
+    assert exchange(server, put.replace("PUT", "POST").encode() + b"\r\n" + SECOND).startswith(b"HTTP/1.1 201")
+    # and a page of the app's own, both
+    own = f"Origin: http://127.0.0.1:{server}\r\nSec-Fetch-Site: same-origin\r\n\r\n"
+    assert exchange(server, (put.replace("x.jpg", "y.jpg") + own).encode() + SECOND).startswith(b"HTTP/1.1 201")
+
+
 def exchange(port: int, data: bytes) -> bytes:
     """Everything the server answers to `data`, until it closes the connection (or has nothing more to say)."""
     got = b""

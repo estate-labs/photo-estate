@@ -1284,7 +1284,7 @@ def cmd_serve(a) -> None:
     from http.server import ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
-    from http_util import BodyHandler, HTTPError, read_json
+    from http_util import BodyHandler, HTTPError, Request, guard, read_json
     cache = Path(a.cache or Path(a.db).resolve().parent / "review")
     people = People(a.db, a.store, [cache])
     meta = dict(connect(a.db).execute("SELECT sha256, ext FROM assets WHERE kind='image'"))
@@ -1358,6 +1358,8 @@ def cmd_serve(a) -> None:
 
         def do_POST(self):
             u = urlparse(self.path)
+            if (no := guard(Request("POST", self.path, self.headers))) is not None:
+                return self.reply((no.status, no.body, no.content_type, no.cache))
             try:   # 400 for a bad Content-Length or a body that isn't JSON, 413 over http_util.MAX_BODY
                 body = read_json(self.rfile, self.headers)
                 self.body_read()

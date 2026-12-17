@@ -193,6 +193,43 @@ def test_setup_server_never_answers_an_unread_body(setup_server, head):
     assert {"a": 2} not in calls
 
 
+def test_setup_server_refuses_what_another_site_sent(setup_server):
+    port, calls = setup_server
+    body = b'{"root": "/x"}'
+    post = f"POST /api/intake/library HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {len(body)}\r\n"
+    for other in ("Origin: https://elsewhere.example", "Sec-Fetch-Site: cross-site", "Origin: null"):
+        assert raw_request(port, post + other, body)[0] == 403, other
+    assert calls == []
+    assert raw_request(port, post + f"Sec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}", body)[0] == 200
+
+
+@pytest.mark.parametrize("headers,other", [
+    ({}, False),                                                             # the iPhone app, a script, an agent
+    ({"Sec-Fetch-Mode": "cors"}, False),                                     # Node's fetch says only this
+    ({"Sec-Fetch-Site": "same-origin"}, False), ({"Sec-Fetch-Site": "none"}, False),
+    ({"Sec-Fetch-Site": "same-site"}, True), ({"Sec-Fetch-Site": "cross-site"}, True), ({"Sec-Fetch-Site": ""}, True),
+    ({"Origin": "http://photos.example"}, False), ({"Origin": "http://PHOTOS.example:80"}, False),
+    ({"Origin": "https://photos.example"}, True),                            # not what a plain connection serves
+    ({"Origin": "https://photos.example", "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.5"}, False),
+    ({"Origin": "http://photos.example", "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.5"}, True),
+    ({"Origin": "https://photos.example", "X-Forwarded-For": "100.64.0.5"}, False),    # a proxy that does not say
+    ({"Origin": "https://photos.example:8766", "X-Forwarded-For": "100.64.0.5"}, True),
+    ({"Origin": "http://notes.example"}, True), ({"Origin": "http://photos.example.elsewhere.example"}, True),
+    ({"Origin": "http://photos.example", "Sec-Fetch-Site": "cross-site"}, True),
+    ({"Origin": "null"}, True), ({"Origin": ""}, True), ({"Origin": "http://["}, True), ({"Origin": "file://"}, True)])
+def test_cross_site(headers, other):
+    assert http_util.cross_site({"Host": "photos.example", **headers}) is other
+
+
+def test_guard_is_for_writes_and_gets_that_write():
+    evil = {"Host": "photos.example", "Origin": "https://elsewhere.example", "Sec-Fetch-Site": "cross-site"}
+    refused = lambda m, t: http_util.guard(http_util.Request(m, t, evil)) is not None   # noqa: E731
+    assert all(refused(m, "/anything") for m in ("POST", "PUT", "PATCH", "DELETE", "ODD"))
+    assert all(refused("GET", t) for t in ("/api/log?ev=open", "/api/inbox", "/api/questions", "/api/stats?refresh=1"))
+    assert not any(refused("GET", t) for t in ("/", "/inbox", "/api/search?q=x", "/thumb/x"))   # (a link to a page works)
+    assert not refused("OPTIONS", "/api/upload/x")
+
+
 def test_every_keep_alive_server_is_a_body_handler():
     """faces.py's handler is made inside a command, so this reads it: HTTP/1.1 only on http_util.BodyHandler."""
     root = Path(__file__).resolve().parent.parent

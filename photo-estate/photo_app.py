@@ -99,6 +99,9 @@ X-Demo-Member header or the demo_member cookie says which demo member a request 
 the demo's sysadmin. On the first start of a catalog with no members, the --upload-user logins become
 active members, the first (or --sysadmin) the sysadmin; after that members are kept on /members.
 
+A write, or a GET that writes something, that a browser says another site's page sent is a 403 before it is
+routed or its body read, whoever it is for (http_util.guard).
+
 Bad requests are answered, not raised: a query parameter that is not a number, a body that is not JSON
 or a Content-Length that is not a number is a 400, and a JSON body over http_util.MAX_BODY a 413, each
 as {"error": ...}.
@@ -145,7 +148,7 @@ from embed import connect, now
 from encoder import Encoder
 from estate_mcp import TOKEN_HEADER, AppFacade, Server as MCPServer
 from http_util import (FORBIDDEN, MAX_BODY, NOT_FOUND, Auth, BodyHandler, HTTPError, Request, Response, byte_range,
-                       int_param, json_response, parse_json, read_body)
+                       guard, int_param, json_response, parse_json, read_body)
 from images import PACK_MAX, Images
 from intake.server import is_local
 from members import Member
@@ -963,7 +966,10 @@ class PhotoApp:
     def handle(self, req: Request) -> Response:
         """One request -> its Response. Holds the catalog gate (catalog.Live) for all but the slow ones, so
         a request sees one catalog from start to finish (gated()). A malformed request is a 400, never an exception;
-        a search that needs the model while it loads is a 503, and after it failed to load a 500 (encoder.py)."""
+        a search that needs the model while it loads is a 503, and after it failed to load a 500 (encoder.py).
+        What another site's page sent to change something goes no further than this (http_util.guard)."""
+        if (no := guard(req)) is not None:
+            return no
         try:
             if not self.gated(req.method, urlparse(req.target).path):
                 return self.route(req)
@@ -1794,6 +1800,8 @@ def make_handler(app: PhotoApp):
 
         def answer(self, method: str):
             path = urlparse(self.path).path
+            if (no := guard(Request(method, self.path, self.headers))) is not None:   # before uploads, and before any body is read
+                return self.send(no)
             if method in ("PUT", "POST") and path.startswith("/api/upload/"):   # the system uploader
                 return self.upload()
             streamed = method == "GET" and (re.fullmatch(r"/api/albums/\d+/download", path) or path.startswith("/video/"))

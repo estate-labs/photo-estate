@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pages
-from http_util import BodyHandler, HTTPError, read_json
+from http_util import BodyHandler, HTTPError, Request, guard, read_json
 
 from .api import IntakeAPI, Library
 from .engine import Engine
@@ -55,6 +55,8 @@ def make_handler(api: IntakeAPI, extra=None):
         def route(self, method):
             u = urlparse(self.path)
             body = None
+            if (no := guard(Request(method, self.path, self.headers))) is not None:
+                return self.send(no.status, no.body, no.content_type)
             if method == "POST":
                 try:   # 400 for a bad Content-Length or a body that isn't JSON, 413 over http_util.MAX_BODY
                     body = read_json(self.rfile, self.headers)

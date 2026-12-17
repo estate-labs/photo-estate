@@ -15,6 +15,8 @@ bounded JSON bodies, query parameters that answer 400 instead of failing, and wh
   read_json(rfile, headers, limit=MAX_BODY) -> object    read_body, then parse_json
   BodyHandler                                            the request handler every keep-alive server here starts from: a body
                                                          nobody read ends the connection
+  guard(request) -> Response | None                      403 for a write (or a GET that writes: WRITING_GETS) sent by a page
+                                                         of another site; None lets it on
   int_param(qs, name, default, min=, max=) -> int        a whole number, clamped to [min, max]; 400 on garbage
   byte_range(header, size) -> (first, last) | None       a Range header's one range, for a file of `size` bytes
   Auth.PUBLIC | MEMBER | SYSADMIN | LOCAL                 who may make a request; Auth.allows(member)
@@ -41,6 +43,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Protocol, TypeAlias
+from urllib.parse import urlsplit
 
 MAX_BODY = 8 * 1024 * 1024     # bytes of JSON a POST may carry
 
@@ -236,6 +239,55 @@ def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     if end < start:
         return None
     return start, end
+
+
+# Who is asking is known from the connection, so a page of any site a member opens could send a request that
+# arrives as theirs. Every server here asks guard() before it routes a request (or reads its body).
+READS = ("GET", "HEAD", "OPTIONS")
+# GETs that write something: the query log, questions dealt to the inbox (stories.deal), the disk measured again
+WRITING_GETS = ("/api/log", "/api/inbox", "/api/questions", "/api/stats")
+
+
+def forwarded(headers) -> bool:
+    """The request came through a proxy (`tailscale serve`, Caddy), which says for whom, or from where."""
+    return bool(headers.get("Tailscale-User-Login") or headers.get("X-Forwarded-For") or headers.get("Forwarded"))
+
+
+def split_host(value: str | None) -> tuple[str, int | None]:
+    """A Host header's (name, port), the name in lower case; ("", None) for one that cannot be read."""
+    try:
+        u = urlsplit(f"//{(value or '').strip()}")
+        return (u.hostname or "").rstrip("."), u.port
+    except ValueError:
+        return "", None
+
+
+def cross_site(headers) -> bool:
+    """A browser says a page of another site (or another app of this one) made this request: Sec-Fetch-Site is
+    neither same-origin nor none (typed, or a bookmark), or Origin is not the address the request was sent to.
+    False when it has neither header: the iPhone app, the phone's system uploader, a script or an agent, none of
+    which another site's page can drive."""
+    site, origin = headers.get("Sec-Fetch-Site"), headers.get("Origin")
+    if site is not None and site.strip().lower() not in ("same-origin", "none"):
+        return True
+    if origin is None:
+        return False
+    scheme, sep, host = origin.strip().lower().partition("://")
+    if not sep or scheme not in ("http", "https"):           # "null": a sandboxed page, or one that hides where it is
+        return True
+    said = (headers.get("X-Forwarded-Proto") or ("" if forwarded(headers) else "http")).split(",")[0].strip().lower()
+    if said and said != scheme:
+        return True
+    usual = 443 if scheme == "https" else 80
+    (name, port), (own, own_port) = split_host(host), split_host(headers.get("Host"))
+    return not name or (name, port or usual) != (own, own_port or usual)
+
+
+def guard(req: Request) -> Response | None:
+    """None, or the 403 for a request that another site's page sent and that would change something."""
+    if (req.method not in READS or urlsplit(req.target).path in WRITING_GETS) and cross_site(req.headers):
+        return json_response({"error": "cross-origin requests are refused"}, 403)
+    return None
 
 
 class Auth(enum.Enum):
