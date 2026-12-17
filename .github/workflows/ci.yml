@@ -3,6 +3,7 @@
 #   changes  inspects changed files on pull requests (on push to main, every job runs as the backstop).
 #   tests    lockfile, ruff, pyright, and the fast Python tests (parallel across cores with pytest-xdist;
 #            exiftool installs in parallel with uv/ruff/pyright so it adds no wall time).
+#   public   no tracked file holds a personal webmail address or a tailnet's name (tools/check_public.py): always.
 #   web      the web pages' script modules (photo-estate/app/*.js, issue #89): TypeScript JSDoc type check
 #            (tsc --noEmit --allowJs --checkJs) and Node's unit tests (node --test).
 #   book     dry-run build of docs/book with tools/build_book.py when book sources change.
@@ -201,6 +202,15 @@ jobs:
           wait "$pyright_pid" || { cat "$RUNNER_TEMP/pyright.log"; exit 1; }
           cat "$RUNNER_TEMP/pyright.log"
 
+  public:
+    needs: changes
+    runs-on: ${{ fromJson(needs.changes.outputs.linux_runner) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: No personal address in a tracked file
+        run: python3 tools/check_public.py
+
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -294,7 +304,7 @@ jobs:
         run: uv run --no-project --with pytest pytest tests/test_specs.py -k "$PICK" --durations=5
 
   ci:
-    needs: [changes, tests, web, book, ios, models]
+    needs: [changes, tests, public, web, book, ios, models]
     if: always()
     runs-on: ${{ fromJson((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["estate", "home-compute"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
@@ -304,11 +314,12 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           TESTS: ${{ needs.tests.result }}
+          PUBLIC: ${{ needs.public.result }}
           WEB: ${{ needs.web.result }}
           BOOK: ${{ needs.book.result }}
           IOS: ${{ needs.ios.result }}
           MODELS: ${{ needs.models.result }}
         run: |
-          echo "changes: $CHANGES, tests: $TESTS, web: $WEB, book: $BOOK, ios: $IOS, models: $MODELS"
+          echo "changes: $CHANGES, tests: $TESTS, public: $PUBLIC, web: $WEB, book: $BOOK, ios: $IOS, models: $MODELS"
           ok() { [ "$1" = success ] || [ "$1" = skipped ]; }
-          [ "$CHANGES" = success ] && ok "$TESTS" && ok "$WEB" && ok "$BOOK" && ok "$IOS" && ok "$MODELS"
+          [ "$CHANGES" = success ] && [ "$PUBLIC" = success ] && ok "$TESTS" && ok "$WEB" && ok "$BOOK" && ok "$IOS" && ok "$MODELS"

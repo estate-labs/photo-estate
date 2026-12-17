@@ -69,7 +69,7 @@ These are new words in the code and the book. Some old ones are taken, so mind t
 
 - **member**: a person or an agent the estate knows (later a device, such as a photo frame). Not
   `persons`, which are the people *in* photos (faces.py). A member may be linked to a person.
-- **login**: a Tailscale login (`alice@icloud.com`), mapped to one member. A member may have several.
+- **login**: a Tailscale login (`alice@example.com`), mapped to one member. A member may have several.
 - **role**: `sysadmin`, `member` or `viewer` (`viewer` is for devices later; nothing uses it yet). More
   than one member may be a sysadmin.
 - **sharer**: a member who uploaded a photo. A photo the whole family photographed or forwarded may have

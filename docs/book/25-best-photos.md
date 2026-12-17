@@ -188,20 +188,20 @@ That reframed the whole problem as **two stages**:
 
 Two kinds of photo did not belong in either stage.
 
-**Other people's children.** The library holds a few thousand photos taken for work at a school:
-classrooms and outdoor sessions full of children who are not family. They are good photographs by any
+**Photos taken for work.** The library holds a few thousand photos of events, full of people who are not
+family (the kind of event is made up here; the counts are real). They are good photographs by any
 scorer's measure and exactly the ones that should never become a cover. They were removed with the
-**change sets** feature built in the same week: a request in words ("hide the school photos")
+**change sets** feature built in the same week: a request in words ("hide the photos from the conference")
 given to an agent on the mini, which used only the library's own tools (text search, dates, places,
 named faces; never pixels) to propose a set of photos to hide. The author reviewed the proposal as a
 dense grid where *hide* is the default and *keep* is the only action:
 
 | What the agent proposed | Photos | Kept on review |
 |---|---|---|
-| Classroom, by place and years | 3,185 | 0 |
-| Montessori materials at a low table | 523 | 0 |
-| Children playing in a forest, by place | 1,827 | 5 |
-| A teacher with small children | 38 | 4 |
+| A hall, by place and years | 3,185 | 0 |
+| Things laid out on a table | 523 | 0 |
+| Groups outdoors, by place | 1,827 | 5 |
+| A speaker with a few people | 38 | 4 |
 | Similar, elsewhere | 129 | 3 |
 | **Total** | **5,702** | **12 (0.2%)** |
 
@@ -209,7 +209,7 @@ dense grid where *hide* is the default and *keep* is the only action:
 untouched, and a set can be reverted as one unit). Hidden photos leave every view, the sync feed and,
 from then on, every round of judging.
 
-**Photos rejected while judging.** Some school photos had slipped through, so round three added a
+**Photos rejected while judging.** Some work photos had slipped through, so round three added a
 *reject* control: a rejected photo ends its pair with no pick, never appears in a later pair, and is
 listed in `rejected.txt`. The 13 rejected in round three became their own change set for review.
 
@@ -295,7 +295,7 @@ catalog read-only, and scores all 113,580 embedded photos in a few seconds:
 |---|---|
 | Scored | 113,580 |
 | Quality at least 5.0 | 28,863 (25%) |
-| ...of which already hidden (school) | 1,355 |
+| ...of which already hidden (work) | 1,355 |
 | **Good, visible photos for taste to rank** | **27,510** |
 
 ## Step 6: in the app

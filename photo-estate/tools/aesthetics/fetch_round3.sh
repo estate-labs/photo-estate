@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fetch_round3.sh — a fresh set of pairs for the aesthetics judge (issue #44), from the photos round two scored but
-# never showed, less everything the library has hidden since (the school photos). Run on the Mac after round two's
+# never showed, less everything the library has hidden since. Run on the Mac after round two's
 # data is here (fetch_round2.sh):
 #   1. round3/ uses round two's sample.npz and teacher.csv (linked, not copied)
 #   2. the catalog's hidden photos are read from the mini (read only) into round3/hidden.txt

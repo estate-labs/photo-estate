@@ -2,7 +2,7 @@
 
 All eight phases of [MULTIPLAYER-PLAN.md](../notes/MULTIPLAYER-PLAN.md) and the subsequent TLA+ state-machine fixes (`survey-resolutions`, `model-phone-replica`, `model-phone-gate`) are built and covered by automated unit, browser, and TLC tests against the demo library. What has **not** been tested yet is the live two-player experience over real Tailscale identities on `<linux-host>`, the real iPhone upload extension and phone gate, and a human reading the flows without knowing the code.
 
-This manual is structured as a **two-player playbook** so an AI agent can drive the second player (**Bot**, using the `estate-tester` Tailscale account) while you (**John**, sysadmin) validate from your browser and iPhone — before inviting Carolyn.
+This manual is structured as a **two-player playbook** so an AI agent can drive the second player (**Bot**, using the `estate-tester` Tailscale account) while you (**John**, sysadmin) validate from your browser and iPhone — before inviting Robin.
 
 ---
 
@@ -19,7 +19,7 @@ This manual is structured as a **two-player playbook** so an AI agent can drive 
 | Tombstones & refused uploads (`200` + `X-Upload-Refused`) | 6 | Server refusing tombstoned hashes with and without `X-Content-SHA256`, per-member isolation, lifting opt-outs | **Track B** |
 | Estate agent tasks, questions, stories & Parakeet transcription | 7 | Personal vs family archivist runs, `ask_member` allowance (`3/week`), typed + spoken answers transcribed on `<linux-host>`, `follow_up` wakeups, growing series (`series_update`) | **Track B** (and optional **Track A+**) |
 | Real iPhone build 22: extension, native stories & withdraw | 5, 6, 7 | Background upload extension recording candidates, PhotoKit's `X-Screenshot: 1`, Vision text flagging, Hidden album exclusion, real iOS microphone recording (`Teller.swift`), per-member `sync-feed-<id>.db` | **Track C** |
-| Human comprehension & UX wording | All | Whether Carolyn understands request-access, the append-only disclosure, Inbox cards, lenses, and stories without coaching | **Track C (Carolyn pilot)** |
+| Human comprehension & UX wording | All | Whether Robin understands request-access, the append-only disclosure, Inbox cards, lenses, and stories without coaching | **Track C (Robin pilot)** |
 
 ---
 
@@ -74,10 +74,10 @@ Complete these checks before starting Track A:
   /opt/homebrew/Cellar/tailscale/1.94.2/bin/tailscale \
     --socket=/Users/jflam/.local/state/photo-estate-tester/tailscaled.sock status
 
-  # Quick smoke check: should return {"member": false} (or full info as bot, NEVER jlam@iunknown.com)
+  # Quick smoke check: should return {"member": false} (or full info as bot, NEVER the sysadmin's own login)
   curl -sS --proxy socks5h://127.0.0.1:1055 https://<linux-host>.<tailnet>.ts.net:8766/api/info
   ```
-- [ ] **Held-photo prerequisite (before inviting Carolyn):** Check how many held photos remain unreviewed from the 2026-11-23 hold run (`7,992` held at `0.095`). For Track A with your own bot account, having held photos still private is **useful** for Scenario A2; finish reviewing `/held` before letting Carolyn in!
+- [ ] **Held-photo prerequisite (before inviting Robin):** Check how many held photos remain unreviewed from the 2026-11-23 hold run (`7,992` held at `0.095`). For Track A with your own bot account, having held photos still private is **useful** for Scenario A2; finish reviewing `/held` before letting Robin in!
   ```bash
   ssh <linux-host> 'sqlite3 ~/estate/estate.db "select count(*), sum(reviewed_at is null) from private where why=\"held\" and released_at is null"'
   ```
@@ -513,7 +513,7 @@ Run against `$SCRATCH` ONLY (never the real DB!):
 
 ---
 
-## Track C: Real iPhone tests (John's iPhone now → Carolyn's iPhone pilot)
+## Track C: Real iPhone tests (John's iPhone now → Robin's iPhone pilot)
 
 The bot runs on your laptop over userspace `tailscaled`, and the iOS Simulator cannot run `PHBackgroundResourceUploadJobExtension` or generate real PhotoKit screenshot flags. These scenarios require a real iPhone.
 
@@ -534,34 +534,34 @@ The bot runs on your laptop over userspace `tailscaled`, and the iOS Simulator c
 
 ---
 
-### C2. Carolyn's iPhone pilot (first real human & first gated member)
+### C2. Robin's iPhone pilot (first real human & first gated member)
 
 **Before starting C2:**
 - [ ] Finish reviewing your `/held` queue on `<linux-host>` so nothing unintended is shared and no family photos are stuck private.
 - [ ] Confirm `Estate Tester` is **`Turned off`** on `/members`.
-- [ ] Invite Carolyn's Tailscale account into `group:family` and install Photo Estate build 23 on her iPhone.
+- [ ] Invite Robin's Tailscale account into `group:family` and install Photo Estate build 23 on her iPhone.
 
 **Pilot checklist (observe without over-explaining — note any confusing wording!):**
-1. **Request access:** Carolyn opens the app / web page before you approve her → confirm she sees the request-access screen naming her Tailscale login and *"Ask John to let you in"*, submits her name, and gets the waiting confirmation.
-2. **Approve as gated member:** You get the **`Asking to be let in`** item in your Inbox → open `/members` → set Carolyn's **Uploads** policy to **`Reviews each batch`** (or **`Reviews what may be private`**) and link **In photos** to her person in People → click **`Let in`**.
-3. **First sync & per-member feed:** Carolyn opens the iPhone app → confirm `~/estate/sync-feed-<carolyn_id>.db` builds (~1 s) and her Library loads with your shared photos (and **none** of your private/held photos or personal hides).
-4. **First-share append-only disclosure:** Confirm Carolyn sees:
+1. **Request access:** Robin opens the app / web page before you approve her → confirm she sees the request-access screen naming her Tailscale login and *"Ask John to let you in"*, submits her name, and gets the waiting confirmation.
+2. **Approve as gated member:** You get the **`Asking to be let in`** item in your Inbox → open `/members` → set Robin's **Uploads** policy to **`Reviews each batch`** (or **`Reviews what may be private`**) and link **In photos** to her person in People → click **`Let in`**.
+3. **First sync & per-member feed:** Robin opens the iPhone app → confirm `~/estate/sync-feed-<robin_id>.db` builds (~1 s) and her Library loads with your shared photos (and **none** of your private/held photos or personal hides).
+4. **First-share append-only disclosure:** Confirm Robin sees:
    > *"Shared photos become part of the family estate. You can withdraw one from view later, but not erase it."*
    before a single photo leaves her phone.
 5. **Phone gate (`review` policy):**
    - Confirm **`Upload recent photos`** is **hidden** on her Uploads screen.
-   - Have Carolyn take 2 test photos (1 normal photo + 1 real screenshot or photo of a receipt), close the app, wait for the extension to wake, then open the app.
-   - Confirm **nothing** reached `/mnt/estate/iphone/m<carolyn_id>/` yet, and Inbox → **`On this iPhone`** shows *"2 new photos"*.
+   - Have Robin take 2 test photos (1 normal photo + 1 real screenshot or photo of a receipt), close the app, wait for the extension to wake, then open the app.
+   - Confirm **nothing** reached `/mnt/estate/iphone/m<robin_id>/` yet, and Inbox → **`On this iPhone`** shows *"2 new photos"*.
    - Tap to review → mark the screenshot/receipt as *kept back* → tap **`Share 1, keep 1 back`**.
    - Confirm:
-     - The normal photo uploads immediately and appears in both Carolyn's and John's libraries within ~15 seconds.
-     - The kept-back photo **never** reaches `<linux-host>`, its hash appears in `tombstones` for Carolyn's `member_id`, and it appears under **`Kept back on this iPhone`** with **`Share after all`**.
+     - The normal photo uploads immediately and appears in both Robin's and John's libraries within ~15 seconds.
+     - The kept-back photo **never** reaches `<linux-host>`, its hash appears in `tombstones` for Robin's `member_id`, and it appears under **`Kept back on this iPhone`** with **`Share after all`**.
 6. **Phone gate (`review_flagged` policy):**
-   - Switch Carolyn to **`Reviews what may be private`** on `/members`, refresh her app, and take 1 normal photo + 1 photo of a printed receipt/document (6+ lines of text) + 1 screenshot.
+   - Switch Robin to **`Reviews what may be private`** on `/members`, refresh her app, and take 1 normal photo + 1 photo of a printed receipt/document (6+ lines of text) + 1 screenshot.
    - Confirm the normal photo uploads automatically while the receipt (Vision text flag) and screenshot (PhotoKit flag) wait in her Inbox!
 7. **Older photos chunks:** In Inbox → **`Older photos`**, confirm *Since you joined* and year-by-year chunks offer **`Share…`** and **`Skip`**.
-8. **Shared story & personal favourite:** Have Carolyn favourite a photo (confirm it does NOT favourite for John) and tell one real spoken story about a family photo (confirm John can read the transcript and play her recording on his phone and web).
-9. **UX notes:** Write down any screen, button label, or concept ("lens", "series", "kept back", "withdraw") where Carolyn hesitated or had to ask what it meant.
+8. **Shared story & personal favourite:** Have Robin favourite a photo (confirm it does NOT favourite for John) and tell one real spoken story about a family photo (confirm John can read the transcript and play her recording on his phone and web).
+9. **UX notes:** Write down any screen, button label, or concept ("lens", "series", "kept back", "withdraw") where Robin hesitated or had to ask what it meant.
 
 ---
 
@@ -569,16 +569,16 @@ The bot runs on your laptop over userspace `tailscaled`, and the iOS Simulator c
 
 | ID | Scenario | Track | Result | Notes / bugs found |
 |---|---|---|---|---|
-| A0 | Tailnet ACL (`:8766` only) & non-member `403` lockout | Real | [x] | Passed 2026-11-27 (`:22` & `:8790` blocked; `/api/info` `{"member":false}`; `/` shows `jflam42@gmail.com`; all protected routes `403`). Renamed sysadmin `jlam` → `John` (`POST /api/members/1`) and verified `/` now says *"Ask John to let you in"*. |
+| A0 | Tailnet ACL (`:8766` only) & non-member `403` lockout | Real | [x] | Passed 2026-11-27 (`:22` & `:8790` blocked; `/api/info` `{"member":false}`; `/` shows `estate-tester@example.com`; all protected routes `403`). Renamed sysadmin `jlam` → `John` (`POST /api/members/1`) and verified `/` now says *"Ask John to let you in"*. |
 | A1 | Request access → Inbox → Approve → Role boundaries | Real | [x] | Passed 2026-11-27 (concurrent double-POST idempotent; approved via iOS app Inbox tab; Bot active as `#3`, sees `103,017` photos / `0` favs vs John's `110,696` / `180`; all SYSADMIN routes `403`, `/members` HTML says *"Only John can open this"*). |
 | A2 | Private-photo red team (pixels, metadata, sync, MCP, series) | Real | [x] | Passed 2026-11-27 (14/14 vectors on held `IMG_3365` & withdrawn `IMG_2956` `aff191c2…` incl. `/face/76552`, `/api/photos/<sha>`, `/mcp`, and live `/api/sync` `deleted` + release restore). Also built & deployed PR #175 (`/?photo=<sha>` + Copy link on web & iOS Build 23). |
 | A3 | Personal favourites, filter lenses, proposals, `lens_changed`, series | Real | [x] | Passed 2026-11-28 (personal fav + filter isolated; `Estate defaults` opt-out +6,069 & Show it anyway verified; propose → Decline → Subscribe → why-line → Hide it again → revert → `A lens you follow` auto-dismiss → Unsubscribe; cleaned up). |
 | A4 | Personal agents, `tailscale whois`, same-device block, iPhone approve | Real | [x] | Passed 2026-11-28 (`tailscale whois` resolved `node:<id>` / `estate-tester`; `tools/list` 15 tools incl. `journal_since`, excl. task tools; pending write/task `isError`; same-device approve `403`, revoke `200`, post-revoke `/mcp` `403`; `my laptop · this device` verified `Allowed` on `/agents`). |
-| A5 | Revocation, last-sysadmin guard, re-admission | Real | [x] | Passed 2026-11-28 (immediate `403` across `/api/me`, `/api/search`, `/api/sync`, `/api/lenses`, `/api/inbox`, `/api/agents`, `/thumb/<sha>`, and `/` HTML *"John has turned off jflam42@gmail.com’s way in to this library"* with no restart; left `Estate Tester` turned off). |
+| A5 | Revocation, last-sysadmin guard, re-admission | Real | [x] | Passed 2026-11-28 (immediate `403` across `/api/me`, `/api/search`, `/api/sync`, `/api/lenses`, `/api/inbox`, `/api/agents`, `/thumb/<sha>`, and `/` HTML *"John has turned off estate-tester@example.com’s way in to this library"* with no restart; left `Estate Tester` turned off). |
 | B1 | Visual multi-user UI pass (light & dark on `--demo`) | Demo | [x] | Passed 2026-11-28 (16 Playwright desktop + 390×844 mobile screenshots in light & dark mode across `/members`, `/inbox`, `/agents`, `/?albums` Filters, Viewer private line + details, `/held`, and private `/changes/<id>` screen; 0 JS/page errors, clean contrast & layout). |
 | B2 | Uploads into `m<id>/`, `private.py check` hold, `/held` review, multi-sharer | Scratch | [x] | Passed 2026-11-28 (3 uploads landed in `m2/`, screenshot XMP written, SigLIP2 held both synthetic receipt and `X-Screenshot: 1` while sharing normal landscape; `/held/review` released 1 / kept 1 & closed inbox; multi-sharer `others_sharing: 1` verified). Caught & fixed bug in `ingest-iphone.sh`: `count()` now includes `sharers` (and checks unchecked `private.why='new'` rows) so a 2nd member uploading a duplicate SHA no longer exits early without running `private.py check` and `catalog_ready`. |
 | B3 | Tombstones & `200 X-Upload-Refused` (with & without hash header) | Scratch | [x] | Passed 2026-11-28 (`POST/GET /api/tombstones`, `200 X-Upload-Refused: opted_out` with and without `X-Content-SHA256`, no file written, John's upload of same bytes `201`, lift → Bot upload `201`). |
 | B4 | Estate agent tasks, `ask_member` cap, typed/spoken stories, growing series | Demo/Scratch | [x] | Passed 2026-11-28 (`ask_member` refused private photo; 5 eligible questions capped at `ALLOWANCE=3`; typed + spoken `.m4a` stories stored with no `assets` row and `206` Range streaming; single-recipient dismiss closed vs family dismiss still delivered to & answered by 3rd member; withdrawing photo returned `404` on `/stories` and `/recording`). |
 | B5 | Append-only SQLite triggers & `estate.py purge` | Scratch | [x] | Passed 2026-11-28 (SQLite `DELETE` triggers blocked `journal`, `assets`, `members`, `stories`; `estate.py purge` created `quick_check`-verified backup, removed store file, journaled `photo.purged`, added `member_id=0` tombstone, removed `story_photos` while keeping `stories` row, and re-upload returned `200 X-Upload-Refused: purged`). |
 | C1 | John's iPhone (build 23): Inbox, withdraw, screenshot hold, Hidden album, voice story | iPhone | [ ] | |
-| C2 | Carolyn's iPhone pilot: join, disclosure, `review` & `review_flagged` gate, wording | iPhone | [ ] | |
+| C2 | Robin's iPhone pilot: join, disclosure, `review` & `review_flagged` gate, wording | iPhone | [ ] | |
