@@ -189,10 +189,11 @@ struct SearchView: View {
     // MARK: the answer
 
     private var results: some View {
-        GridView(data: model.grid, rowHeight: model.rowHeight, title: model.title, subtitle: model.subtitle, topInset: barHeight,
+        let regular = sizeClass == .regular
+        return GridView(data: model.grid, rowHeight: model.rowHeight(regular: regular), title: model.title, subtitle: model.subtitle, topInset: barHeight,
                  onNearEnd: { model.loadMore() },
                  onRefresh: { ImageStore.shared.retryNetwork(); await sync.sync() },
-                 onRowHeight: { model.rowHeight = $0 },
+                 onRowHeight: { model.setRowHeight($0, regular: regular) },
                  viewer: { session in AnyView(ViewerScreen(session: session, lookup: model.photo, route: router.find)) })
             .ignoresSafeArea(edges: .bottom)
             .overlay { if model.grid.tiles.isEmpty && !model.loading { nothing } }
