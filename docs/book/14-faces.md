@@ -7,8 +7,8 @@ alignment and embedding, built directly on two ONNX models with about 150 lines 
 face-recognition library.
 
 ```bash
-uv run faces.py --db estate.db run --store STORE        # resumable; about as fast as the SigLIP pass
-uv run faces.py --db estate.db stats                    # how many faces, named, waiting
+uv run --locked faces.py --db estate.db run --store STORE        # resumable; about as fast as the SigLIP pass
+uv run --locked faces.py --db estate.db stats                    # how many faces, named, waiting
 ```
 
 ## The three-step recipe

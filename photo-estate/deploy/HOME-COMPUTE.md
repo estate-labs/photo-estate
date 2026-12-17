@@ -96,7 +96,7 @@ The models, fetched once by hand as the user who runs the app (the app itself ne
 ```bash
 cd ~/src/photo-estate/photo-estate
 uv run --with huggingface_hub python -c "from huggingface_hub import snapshot_download; snapshot_download('google/siglip2-base-patch16-256')"
-uv run transcribe.py fetch            # 2.4 GB into ~/.cache/photo-estate/parakeet-tdt-0.6b-v2-onnx
+uv run --locked transcribe.py fetch            # 2.4 GB into ~/.cache/photo-estate/parakeet-tdt-0.6b-v2-onnx
 # the face models (280 MB) are fetched by the first `faces.py run`
 ```
 
@@ -105,7 +105,7 @@ All three are there now. The second model of `/compare` (`google/siglip2-large-p
 ## Try it on the demo library
 
 ```bash
-cd ~/src/photo-estate/photo-estate && HF_HUB_OFFLINE=1 uv run embed.py serve --demo --port 8767
+cd ~/src/photo-estate/photo-estate && HF_HUB_OFFLINE=1 uv run --locked embed.py serve --demo --port 8767
 ```
 
 The log says `text encoder ready on cuda`. Tests: `uv run pytest -m "not slow"` (358 pass in 70 s), and the whole

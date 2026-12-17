@@ -7,7 +7,7 @@
 video_demo.py — a copy of the demo library with a few videos and Live Photos in it, to try the app on.
 
   uv run tools/video_demo.py /tmp/video-demo            # make it (about a minute; needs the search model)
-  uv run embed.py --db /tmp/video-demo/estate.db serve --store /tmp/video-demo/store --port 8767
+  uv run --locked embed.py --db /tmp/video-demo/estate.db serve --store /tmp/video-demo/store --port 8767
 
 The checked-in demo (demo/) has no videos and must not change, so this builds a separate library beside
 it: demo/estate.db and demo/store copied, then a small "phone" folder made here and run through the same
@@ -152,7 +152,7 @@ def build(root: Path, embed: bool = True) -> Path:
     src = root / "phone"
     clips = make_source(src)
     db, store = str(root / "estate.db"), str(root / "store")
-    run = lambda *args: subprocess.run(["uv", "run", "--quiet", *args], cwd=HERE, check=True,
+    run = lambda *args: subprocess.run(["uv", "run", *([] if args[0] == "estate.py" else ["--locked"]), "--quiet", *args], cwd=HERE, check=True,
                                        env={**os.environ, "HF_HUB_OFFLINE": os.environ.get("HF_HUB_OFFLINE", "1")})
     run("estate.py", "--db", db, "ingest", "--store", store, "--force", str(src))
     run("estate.py", "--db", db, "link", "--source", src.name)

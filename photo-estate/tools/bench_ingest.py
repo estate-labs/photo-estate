@@ -91,7 +91,7 @@ def build(work: Path, n: int) -> None:
     c.execute("INSERT OR IGNORE INTO face_scans SELECT sha256, 'buffalo_l', 0, NULL, '2026-01-01' FROM assets")
     c.commit()
     c.close()
-    places = subprocess.run(["uv", "run", "--quiet", "--script", str(HERE / "places.py"), "--db", str(tmp), "run"],
+    places = subprocess.run(["uv", "run", "--locked", "--quiet", "--script", str(HERE / "places.py"), "--db", str(tmp), "run"],
                             capture_output=True, text=True)
     assert places.returncode == 0, places.stderr
     shas = [r[0] for r in sqlite3.connect(tmp).execute("SELECT sha256 FROM assets")]
@@ -154,7 +154,7 @@ def main() -> None:
         (run / "tmp").mkdir()      # ingest-iphone.sh's lock lives in TMPDIR: never share a real app's
         env = dict(os.environ, HF_HUB_OFFLINE="1", TMPDIR=str(run / "tmp"),
                    **({"PHOTO_ESTATE_CHECK_RELOAD": "1"} if a.check else {}))
-        srv = subprocess.Popen(["uv", "run", "--quiet", "--script", str(HERE / "embed.py"), "--db", str(run / "estate.db"),
+        srv = subprocess.Popen(["uv", "run", "--locked", "--quiet", "--script", str(HERE / "embed.py"), "--db", str(run / "estate.db"),
                                 "serve", "--store", str(run / "store"), "--port", str(a.port), "--no-pregenerate",
                                 "--ingest-quiet", str(a.quiet)], stdout=log, stderr=subprocess.STDOUT, env=env,
                                start_new_session=True)

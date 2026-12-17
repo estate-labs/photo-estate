@@ -84,7 +84,7 @@ def views_agree(hidden, everything, phone, sid=None):
         assert c["ok"] and not c["wrong"], c
 
 
-app = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate"],
+app = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate"],
                        env={**os.environ, "HF_HUB_OFFLINE": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 try:
     for _ in range(600):

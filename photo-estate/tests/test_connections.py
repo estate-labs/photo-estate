@@ -52,7 +52,7 @@ def closed(s) -> bool:
 
 
 inbox = tempfile.mkdtemp()
-app = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT),
+app = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT),
                         "--no-pregenerate", "--inbox", inbox],
                        env={**os.environ, "HF_HUB_OFFLINE": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 try:

@@ -9,8 +9,8 @@ a response, and the engineering that makes it feel instant even when the photos 
 disk.
 
 ```bash
-uv run embed.py --db estate.db serve --store STORE      # http://127.0.0.1:8766/
-uv run embed.py serve --demo                            # http://127.0.0.1:8767/
+uv run --locked embed.py --db estate.db serve --store STORE      # http://127.0.0.1:8766/
+uv run --locked embed.py serve --demo                            # http://127.0.0.1:8767/
 ```
 
 ## How the code is laid out
@@ -535,7 +535,7 @@ takes the purged photo out of the stories about it (it drops `story_photos_no_de
 others) and keeps the stories: one about that photo alone is then its teller's only.
 
 **Transcription** is a queued job (`transcribe.Job`), run when a recording is uploaded and at start:
-`uv run transcribe.py run`, a uv script with its own environment, NVIDIA Parakeet TDT 0.6B v2: through
+`uv run --locked transcribe.py run`, a uv script with its own environment, NVIDIA Parakeet TDT 0.6B v2: through
 `parakeet-mlx` on Apple silicon, and through its ONNX export (`onnx-asr`) elsewhere, on an NVIDIA GPU when there is
 one. parakeet-mlx's own audio loader calls a system `ffmpeg`, which the mini does not have on the app's PATH, so
 transcribe.py decodes with PyAV (16 kHz mono) and hands the samples to the model. The ONNX model takes a recording

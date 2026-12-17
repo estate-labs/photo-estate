@@ -3,7 +3,7 @@ and breaks no rule of its policy, markup that carries script runs nothing, anoth
 nor change anything, and the pages' own writes (a favourite, an album, a change set, a member, an upload, the
 request-access form) go through.
 
-Slow tier (`uv run pytest -m slow`): the app is `uv run embed.py serve --demo` on a free port. The browser and the
+Slow tier (`uv run pytest -m slow`): the app is `uv run --locked embed.py serve --demo` on a free port. The browser and the
 page checks are tests/test_pages_browser.py's.
 
   uv run pytest tests/test_headers_browser.py

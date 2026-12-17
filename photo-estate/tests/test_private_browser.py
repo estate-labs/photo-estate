@@ -13,7 +13,7 @@ and Cleo (someone else), each a browser of their own (the X-Demo-Member header).
 Light and dark screenshots of the viewer's private line and of the held view go to PHOTO_ESTATE_SHOTS (a folder;
 default: the test's own temporary folder).
 
-Slow tier (`uv run pytest -m slow`): the app is `uv run embed.py serve --demo` on a free port (its own scratch
+Slow tier (`uv run pytest -m slow`): the app is `uv run --locked embed.py serve --demo` on a free port (its own scratch
 catalog, never demo/). The demo has no member's photos and no hold, so the test writes Ben's as ingest and
 `private.py check` would (sharers, and two held photos with their inbox item) into that scratch catalog. The
 words and the machines are unit-tested without a browser (app/tests/private-flow.test.js).

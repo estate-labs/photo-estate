@@ -8,7 +8,7 @@ dependencies, a plain HTTP server and SQLite), and an iPhone app in `ios/` (need
 - The page is `photo-estate/search.html`; the server is `photo-estate/embed.py`. Each module's docstring
   lists its API.
 - Run it on the demo library only, never a real one:
-  `cd photo-estate && HF_HUB_OFFLINE=1 uv run embed.py serve --demo --port 8767`
+  `cd photo-estate && HF_HUB_OFFLINE=1 uv run --locked embed.py serve --demo --port 8767`
 - The script the pages share is in `photo-estate/app/*.js`: native ES modules with JSDoc types (`dom.js`,
   `api.js`, `fsm.js`, `toast.js`, `format.js`; `query.js`, `layout.js` and the state machines `*-flow.js`
   and `favourite.js` for `search.html`), imported by address (`import { esc } from "/app/dom.js"`), no
@@ -87,7 +87,7 @@ owner said not to; when the pull request merges, put the mini back on `main`.
 
 - `photo-estate/deploy/CLOUD-SESSIONS.md` says what a cloud session can and cannot do: it cannot reach
   the Mac mini or the real library, and merging a pull request does not deploy.
-- If `uv run photo-estate/embed.py --help` is slow or the search model is missing, run
+- If `uv run --locked photo-estate/embed.py --help` is slow or the search model is missing, run
   `bash photo-estate/tools/cloud-setup.sh` once.
 - **When the work is ready for a person to try, or they ask to see or try the app, commit it to a
   branch and run** `bash photo-estate/tools/cloud-preview.sh`. It pushes the branch; the owner's Mac

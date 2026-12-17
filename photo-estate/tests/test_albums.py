@@ -43,7 +43,7 @@ def settled():
     raise AssertionError("the app never finished taking in the change")
 
 
-app = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate"],
+app = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate"],
                        env={**os.environ, "HF_HUB_OFFLINE": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 try:
     for _ in range(600):

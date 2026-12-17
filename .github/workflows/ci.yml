@@ -191,6 +191,7 @@ jobs:
             apt_pid=$!
           fi
           uv lock --check
+          for s in embed faces ocr transcribe places; do uv lock --check --script "$s.py"; done
           uv sync --locked --group dev
           uv run --locked ruff check .
           uv run --locked pyright >"$RUNNER_TEMP/pyright.log" 2>&1 &

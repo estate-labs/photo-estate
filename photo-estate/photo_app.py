@@ -387,7 +387,7 @@ class PhotoApp:
         self.whois, self.whois_seen = tailscale_whois, {}
         # A story's recording is written out on this computer by a queued job (transcribe.py, a uv script with its
         # own environment: Parakeet on MLX), when one is uploaded and at start; then the listeners hear of it.
-        self.transcribe = TranscribeJob(["uv", "run", "--quiet", "--script", str(HERE / "transcribe.py"), "--db", a.db,
+        self.transcribe = TranscribeJob(["uv", "run", "--locked", "--quiet", "--script", str(HERE / "transcribe.py"), "--db", a.db,
                                          "--store", str(self.recordings), "run"],
                                         waiting=self.recordings_waiting, then=self.listen_wake.set,
                                         failed=self.recordings_failed, log=lambda msg: print(msg, flush=True))

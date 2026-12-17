@@ -93,7 +93,7 @@ fake.write_text(FAKE)
 fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
 env_file.write_text("# the agent's sign-in\nCLAUDE_CODE_OAUTH_TOKEN=sekrit-value\n")
 token_file = tmp / "tokens"
-app = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate",
+app = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate",
                         "--agent-cmd", str(fake), "--agent-env", str(env_file)],
                        env={**os.environ, "HF_HUB_OFFLINE": "1", "FAKE_TOKEN_FILE": str(token_file)}, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT)

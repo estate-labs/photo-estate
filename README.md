@@ -86,7 +86,7 @@ and git; uv fetches the right Python and every dependency.
 ```bash
 git clone https://github.com/jflam/photo-estate.git
 cd photo-estate/photo-estate
-uv run embed.py serve --demo
+uv run --locked embed.py serve --demo
 ```
 
 Open <http://127.0.0.1:8767/>. Browsing works immediately. The first typed search waits for a
@@ -225,7 +225,7 @@ and full-screen copies of favourites and anything you've opened, within a size c
 - **Uploads.** An optional upload extension sends new photos from the phone to your server in the
   background (see [Bring your own photos](#bring-your-own-photos)).
 
-To try it against the demo library, run `uv run embed.py serve --demo --port 8791` and build
+To try it against the demo library, run `uv run --locked embed.py serve --demo --port 8791` and build
 `ios/project-sim.yml` for the Simulator (see the comments at the top of that file). To use it for
 real, set `SERVER_BASE` in `ios/project.yml` to your server's address.
 
@@ -235,7 +235,7 @@ The easiest way is to let the app walk you through it:
 
 ```bash
 cd photo-estate
-uv run embed.py serve
+uv run --locked embed.py serve
 ```
 
 With no library yet, <http://127.0.0.1:8766/> opens a setup page. It asks where the library should
@@ -243,7 +243,7 @@ live (your Pictures folder or an external disk), then where your photos are now,
 instructions for each service: Google Photos (Takeout zips), Flickr's export, or any folder. It
 brings them in, shows progress as it goes, and opens your library once the first photos are
 searchable. Add more later from the **+** in the library's header. To try the whole flow first,
-with practice sources made from the demo photos and no accounts, run `uv run embed.py serve --sandbox`
+with practice sources made from the demo photos and no accounts, run `uv run --locked embed.py serve --sandbox`
 (<http://127.0.0.1:8769/>). iCloud, Google Drive, Dropbox and OneDrive are next
 ([INTAKE-PLAN.md](docs/notes/INTAKE-PLAN.md)).
 
@@ -258,10 +258,10 @@ E="uv run estate.py --db $DB"
 $E ingest --store $STORE takeout-*.zip          # Takeout zips, Flickr zips, or any folder
 $E link                                         # attach each service's metadata
 $E exif --store $STORE                          # camera, lens, exposure; pairs Live Photos (needs exiftool)
-uv run places.py --db $DB run                   # places, local time, events, trips (offline)
-uv run embed.py --db $DB run --store $STORE     # SigLIP 2 embeddings for search, photos then videos
-uv run embed.py --db $DB serve --store $STORE   # the app: http://127.0.0.1:8766/
-uv run faces.py --db $DB run --store $STORE     # optional: find every face, then name people at /people
+uv run --locked places.py --db $DB run                   # places, local time, events, trips (offline)
+uv run --locked embed.py --db $DB run --store $STORE     # SigLIP 2 embeddings for search, photos then videos
+uv run --locked embed.py --db $DB serve --store $STORE   # the app: http://127.0.0.1:8766/
+uv run --locked faces.py --db $DB run --store $STORE     # optional: find every face, then name people at /people
 ```
 
 Where to get your photos:
@@ -409,7 +409,7 @@ work on the app without any photos of your own.
 ```bash
 cd photo-estate
 for t in tests/*.py; do uv run "$t" || break; done   # all 16 test scripts; no accounts or models needed
-uv run embed.py serve --demo                          # the app on the demo library
+uv run --locked embed.py serve --demo                          # the app on the demo library
 ```
 
 Good places to start:

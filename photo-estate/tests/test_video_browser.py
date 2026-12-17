@@ -96,7 +96,7 @@ def app(tmp_path_factory):
     env.setdefault("HF_HUB_OFFLINE", "1")              # never download the model from a test
     env.pop("VIRTUAL_ENV", None)
     with log.open("w") as out:
-        proc = subprocess.Popen(["uv", "run", "--quiet", "embed.py", "--db", str(root / "estate.db"), "serve",
+        proc = subprocess.Popen(["uv", "run", "--locked", "--quiet", "embed.py", "--db", str(root / "estate.db"), "serve",
                                  "--store", str(root / "store"), "--port", str(port)],
                                 cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
     base = f"http://127.0.0.1:{port}"

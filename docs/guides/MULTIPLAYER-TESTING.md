@@ -373,7 +373,7 @@ Run these locally on your laptop (or a scratch copy on `<linux-host>`) so **zero
 For **UI checks (B1)** and **stories/questions/agents (B4)**, `--demo` copies the checked-in demo catalog to a fresh temp folder on every start:
 ```bash
 cd photo-estate
-HF_HUB_OFFLINE=1 uv run embed.py serve --demo --port 8767
+HF_HUB_OFFLINE=1 uv run --locked embed.py serve --demo --port 8767
 ```
 - Demo members: **`ada`** (sysadmin), **`ben`** (member), **`cleo`** (member).
 - Browser switcher: open `http://127.0.0.1:8767/members` and click **`Be Ben`** / **`Be Cleo`** (sets `demo_member` cookie).
@@ -386,7 +386,7 @@ cp -R photo-estate/demo/estate.db photo-estate/demo/store "$SCRATCH/"
 mkdir -p "$SCRATCH/iphone" "$SCRATCH/cache"
 cd photo-estate
 # Start with two real-style members (or seed via --upload-user)
-HF_HUB_OFFLINE=1 uv run embed.py --db "$SCRATCH/estate.db" serve \
+HF_HUB_OFFLINE=1 uv run --locked embed.py --db "$SCRATCH/estate.db" serve \
   --store "$SCRATCH/store" --cache "$SCRATCH/cache" --inbox "$SCRATCH/iphone" \
   --ingest-quiet 0 --port 8769 --upload-user john@example.com
 ```

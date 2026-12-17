@@ -149,7 +149,7 @@ Each script is marked with what it needs (`pyproject.toml` declares the markers)
 | Marker | Scripts | Why |
 |---|---|---|
 | (none: the fast tier) | `test_poc`, `test_upload`, `test_intake`, `test_sync`, `test_scores`, `test_stacks`, `test_aesthetics_judge`, `test_aesthetics_taste` | Need numpy, Pillow and pillow-heif (the dev group) and `uv` |
-| `slow`, `server` | `test_changes`, `test_favorite`, `test_layout`, `test_tasks`, `test_mcp` | Start the real app (`uv run embed.py serve --demo`), whose environment has torch and transformers: gigabytes on a fresh Linux machine. `test_mcp` waits two minutes for a search without the model |
+| `slow`, `server` | `test_changes`, `test_favorite`, `test_layout`, `test_tasks`, `test_mcp` | Start the real app (`uv run --locked embed.py serve --demo`), whose environment has torch and transformers: gigabytes on a fresh Linux machine. `test_mcp` waits two minutes for a search without the model |
 | `slow`, `server`, `model` | `test_albums`, `test_connections` | Also need the SigLIP 2 model in the Hugging Face cache: a text search, and uploads embedded as they arrive |
 
 `tests/test_pages_browser.py` is `slow` and `server` too, but an ordinary pytest file, not a script: it
@@ -176,6 +176,8 @@ the headers:
 
 `uv sync --group ml --group faces --group places` installs everything the server can use. After
 changing a group, run `uv lock` and commit `uv.lock`; `uv lock --check` says whether it is current.
+After changing the header of a script with its own lock, run `uv lock --script embed.py` and commit
+`embed.py.lock`; CI checks each one (`uv lock --check --script embed.py`).
 The manifest's `requires-python = ">=3.11,<3.14"` is the narrower of the two bounds the headers use,
 since torch and onnxruntime need the upper one.
 
@@ -477,7 +479,7 @@ multi-GB model too), the web pages, and `serve`'s query reading are not covered 
 ## The demo library
 
 ```bash
-uv run embed.py serve --demo           # http://127.0.0.1:8767/
+uv run --locked embed.py serve --demo           # http://127.0.0.1:8767/
 ```
 
 The repository contains a complete, ready-to-use library in `photo-estate/demo/`:
@@ -555,7 +557,7 @@ one-time download of PyTorch and the SigLIP 2 weights; browsing works immediatel
 | [tools/sigbench.py](../../photo-estate/tools/sigbench.py) (42 lines) | Times SigLIP 2 image embedding on CPU over a folder of photos (`T=8` threads, any model id, `DT` for the data type). The source of the numbers in TAGGING-RESEARCH.md |
 | [tools/bench_server.py](../../photo-estate/tools/bench_server.py) (152 lines) | Latency of every endpoint of the running server, optionally over HTTP/2 through a proxy (`--h2`) |
 | [tools/thumb_burst.py](../../photo-estate/tools/thumb_burst.py) (28 lines) | Cold thumbnail bursts, the cost that dominated on a USB hard disk |
-| [tools/video_demo.py](../../photo-estate/tools/video_demo.py) (148 lines) | A copy of the demo library with videos in it, to try the app on: `demo/estate.db` and `demo/store` copied, then a small "phone" folder made from the demo's own photos (a three-scene `.mp4` of the sea, snow and a waterfall, a portrait `.mov`, two Live Photos) and run through ingest, link, the pairing `exif` ends with and `embed.py run`. It writes the duration and the content identifier exiftool would have, so exiftool is not needed. About a minute; needs the search model. `uv run tools/video_demo.py /tmp/video-demo`, then `uv run embed.py --db /tmp/video-demo/estate.db serve --store /tmp/video-demo/store --port 8767`. The slow video tests build the same library |
+| [tools/video_demo.py](../../photo-estate/tools/video_demo.py) (148 lines) | A copy of the demo library with videos in it, to try the app on: `demo/estate.db` and `demo/store` copied, then a small "phone" folder made from the demo's own photos (a three-scene `.mp4` of the sea, snow and a waterfall, a portrait `.mov`, two Live Photos) and run through ingest, link, the pairing `exif` ends with and `embed.py run`. It writes the duration and the content identifier exiftool would have, so exiftool is not needed. About a minute; needs the search model. `uv run tools/video_demo.py /tmp/video-demo`, then `uv run --locked embed.py --db /tmp/video-demo/estate.db serve --store /tmp/video-demo/store --port 8767`. The slow video tests build the same library |
 | [tools/thumb_formats.py](../../photo-estate/tools/thumb_formats.py) (152 lines) | What a thumbnail or preview costs in each image format on a sample of the library: bytes, time to make and to decode, SSIM against the uncompressed image. How WebP 78 was chosen (chapter 11). Opens the catalog read-only |
 
 ## Contributing
