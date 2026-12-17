@@ -7,7 +7,7 @@
 make_demo.py — build the demo estate in demo/ from ~100 CC0 photos on Wikimedia Commons.
 
   uv run tools/make_demo.py            # download (cached), downscale, run the whole pipeline
-  uv run embed.py serve --demo         # then browse it
+  uv run --locked embed.py serve --demo         # then browse it
 
 demo/photos.json lists the photos by Commons file name, grouped by what they show. The groups exist
 to show off search: each holds several photos that look alike (eight lighthouses, eight sunsets
@@ -215,7 +215,8 @@ def main() -> None:
                  ["embed.py", "--db", db, "run", "--store", store]]
         for s in steps:
             print("$", " ".join(map(str, s)), flush=True)
-            subprocess.run(["uv", "run", "-q", str(HERE / s[0]), *map(str, s[1:])], check=True, cwd=HERE)
+            locked = [] if s[0] == "estate.py" else ["--locked"]
+            subprocess.run(["uv", "run", *locked, "-q", str(HERE / s[0]), *map(str, s[1:])], check=True, cwd=HERE)
         shutil.rmtree(store / ".tmp", ignore_errors=True)
 
         # one self-contained file: no WAL beside it, no free pages

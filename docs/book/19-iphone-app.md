@@ -131,7 +131,7 @@ For the Simulator against a local server (the iOS 27 Simulator runs the real pro
 the background upload extension does not run there):
 
 ```bash
-cd photo-estate && uv run embed.py serve --demo --port 8791          # the 104-photo demo library
+cd photo-estate && uv run --locked embed.py serve --demo --port 8791          # the 104-photo demo library
 cd ios && xcodegen -s project-sim.yml && xcodebuild -project PhotoEstateSim.xcodeproj \
     -scheme PhotoEstate -sdk iphonesimulator -derivedDataPath build SERVER_BASE=http://127.0.0.1:8791 build
 ```

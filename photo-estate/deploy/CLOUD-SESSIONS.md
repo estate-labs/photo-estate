@@ -39,10 +39,9 @@ Sessions for this repository run in the environment named `photo-estate` (the cl
 in a session's title bar, then Edit). It holds:
 
 - **Setup script:** runs [`tools/cloud-setup.sh`](../tools/cloud-setup.sh) when a session's machine is
-  built: uv, a CPU-only PyTorch, the app's dependencies, the search model and exiftool. Its last
+  built: uv, the app's dependencies (at their locked versions), the search model and exiftool. Its last
   lines list what is ready and what is MISSING.
-- **Network:** Limited, with package registries, plus `download.pytorch.org`,
-  `download-r2.pytorch.org`, `huggingface.co` and `us.aws.cdn.hf.co` for that script.
+- **Network:** Limited, with package registries, plus `huggingface.co` and `us.aws.cdn.hf.co` for that script.
 - **Variables and secrets:** none. The preview needs none.
 
 **Start each session with this repository selected.** A session's repositories are chosen when it

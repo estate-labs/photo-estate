@@ -14,7 +14,7 @@ out of the list).
 Markers (declared in pyproject.toml):
   legacy   one of the scripts below
   slow     left out of the fast tier
-  server   starts the real app, `uv run embed.py serve --demo`: its environment has torch and
+  server   starts the real app, `uv run --locked embed.py serve --demo`: its environment has torch and
            transformers, gigabytes on a fresh Linux machine
   model    also needs the SigLIP 2 search model in the Hugging Face cache (HF_HUB_OFFLINE=1 is set)
 

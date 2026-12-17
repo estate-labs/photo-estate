@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --locked --script
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = [
@@ -15,8 +15,8 @@ faces.py — Tier 4: find every face, and work out who it is with your help.
   serve   the naming page on its own (http://127.0.0.1:8764/people); `embed.py serve` also shows
           it at /people once faces have been scanned
 
-  uv run faces.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store
-  uv run faces.py --db /Volumes/estate/estate.db serve --store /Volumes/estate/store
+  uv run --locked faces.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store
+  uv run --locked faces.py --db /Volumes/estate/estate.db serve --store /Volumes/estate/store
 
 How a child is followed from a baby to an adult: a face is never compared with everything known
 about a person, only with that person's named faces from about the same time (a mean face per

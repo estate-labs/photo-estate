@@ -41,7 +41,7 @@ $E search '"sea stacks"'
 ## embed.py: embeddings and the photo app
 
 ```bash
-uv run embed.py [--db estate.db] [--model google/siglip2-base-patch16-256] [--threads 8] [--device auto|cuda|mps|cpu] <command>
+uv run --locked embed.py [--db estate.db] [--model google/siglip2-base-patch16-256] [--threads 8] [--device auto|cuda|mps|cpu] <command>
 ```
 
 | Command | Options | Purpose | Chapter |
@@ -53,10 +53,10 @@ uv run embed.py [--db estate.db] [--model google/siglip2-base-patch16-256] [--th
 | `serve` | `--root DIR` (the library: `estate.db` and `store/` inside; default: the one chosen on the setup page, saved in `~/.config/photo-estate/library.json`); `--store DIR` (default `<root>/store`); `--demo`; `--sandbox` (a scratch library with practice sources, port 8769); `--port` (default 8766, or 8767 with `--demo`). With no photos in the library yet, `serve` shows the setup page (`/setup`) instead of the app, and becomes the app once the first photos are searchable; `--cache DIR` (default `<db dir>/review`); `--fast-cache DIR`; `--no-pregenerate`; `--match-floor 0.085` (`-1` = no floor); `--match-window 0.04` (`2` = show every photo, ranked); `--query-log FILE` (default `<db dir>/query-log.jsonl`) | The photo app | [11](11-server.md) |
 
 ```bash
-uv run embed.py --db estate.db run --store STORE
-uv run embed.py --db estate.db search "kids at the lake"
-uv run embed.py --db estate.db serve --store STORE --fast-cache ~/Library/Caches/photo-estate
-uv run embed.py serve --demo
+uv run --locked embed.py --db estate.db run --store STORE
+uv run --locked embed.py --db estate.db search "kids at the lake"
+uv run --locked embed.py --db estate.db serve --store STORE --fast-cache ~/Library/Caches/photo-estate
+uv run --locked embed.py serve --demo
 ```
 
 `--demo` ignores `--db`, `--store`, `--cache` and `--fast-cache`, and sends the query log to
@@ -96,7 +96,7 @@ uv run private.py --db ~/estate/estate.db library --member 1
 ## transcribe.py: the recordings of stories
 
 ```bash
-uv run transcribe.py [--db estate.db] [--store STORE] <command>
+uv run --locked transcribe.py [--db estate.db] [--store STORE] <command>
 ```
 
 A uv script with its own environment: NVIDIA Parakeet TDT 0.6B v2, through its MLX port (`parakeet-mlx`) on Apple
@@ -110,15 +110,15 @@ is one. It reads the audio with PyAV, which carries its own FFmpeg, so no system
 | `file` | `path` | Transcribe one audio file and print it: to try the model | |
 
 ```bash
-uv run transcribe.py fetch
-uv run transcribe.py file story.m4a
-uv run transcribe.py --db ~/estate/estate.db --store /Volumes/estate/store run
+uv run --locked transcribe.py fetch
+uv run --locked transcribe.py file story.m4a
+uv run --locked transcribe.py --db ~/estate/estate.db --store /Volumes/estate/store run
 ```
 
 ## faces.py: faces and people
 
 ```bash
-uv run faces.py [--db estate.db] <command>
+uv run --locked faces.py [--db estate.db] <command>
 ```
 
 | Command | Options | Purpose | Chapter |
@@ -130,7 +130,7 @@ uv run faces.py [--db estate.db] <command>
 ## places.py: where and when
 
 ```bash
-uv run places.py [--db estate.db] <command>
+uv run --locked places.py [--db estate.db] <command>
 ```
 
 | Command | Options | Purpose | Chapter |
@@ -193,7 +193,7 @@ Needs `icloudpd`, `sqlite3`, `uv`. First run `icloudpd --username "$ICLOUD_USER"
 | Command | Purpose |
 |---|---|
 | `uv run tools/make_demo.py [--cache DIR] [--out DIR]` | Rebuild the demo library from `demo/photos.json` (needs `exiftool` and network) |
-| `uv run tools/video_demo.py DIR` | A copy of the demo library in `DIR` (emptied first) with two videos and two Live Photos, made from the demo's own photos; needs the search model, not exiftool. Then `uv run embed.py --db DIR/estate.db serve --store DIR/store --port 8767` |
+| `uv run tools/video_demo.py DIR` | A copy of the demo library in `DIR` (emptied first) with two videos and two Live Photos, made from the demo's own photos; needs the search model, not exiftool. Then `uv run --locked embed.py --db DIR/estate.db serve --store DIR/store --port 8767` |
 | `uv run tools/screenshots.py [--url URL] [--out DIR]` | Retake the README screenshots from the running demo |
 | `uv run tools/make_icons.py` | Redraw the home-screen icons into `app/` |
 | `T=8 uv run tools/sigbench.py STORE [MODEL]` | Time SigLIP 2 image embedding on CPU |
@@ -219,6 +219,7 @@ Run from `photo-estate/`; they use `pyproject.toml` and `uv.lock` ([chapter 17](
 | `uv run ruff check .` | Lint (syntax errors and pyflakes) |
 | `uv run pyright` | Type check every module of the app (basic mode; `[tool.pyright]` in `pyproject.toml`) |
 | `uv lock` / `uv lock --check` | Re-pin after changing a group / check `uv.lock` is current |
+| `uv lock --script embed.py` (`--check`) | The same for a script with its own lock: embed, faces, ocr, transcribe, places (`--upgrade` takes newer versions) |
 
 ## Environment variables that matter
 

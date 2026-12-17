@@ -7,7 +7,7 @@
   <key>Label</key><string>com.jflam.photo-search-demo</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/opt/homebrew/bin/uv</string><string>run</string><string>--quiet</string>
+    <string>/opt/homebrew/bin/uv</string><string>run</string><string>--locked</string><string>--quiet</string>
     <string>/Users/jflam/src/photo-estate-demo/photo-estate/embed.py</string>
     <string>serve</string><string>--demo</string>
   </array>

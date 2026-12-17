@@ -106,7 +106,7 @@ real-looking data with one command, and nobody has to hand an agent their own ph
 
 **No setup step.** Every script declares its dependencies inline and runs with `uv run`
 ([chapter 2](02-code-tour.md#why-uv-run-and-inline-dependencies)). A fresh container needs uv and
-nothing else; [`tools/cloud-setup.sh`](../../photo-estate/tools/cloud-setup.sh) adds a CPU-only PyTorch,
+nothing else; [`tools/cloud-setup.sh`](../../photo-estate/tools/cloud-setup.sh) adds the locked dependencies,
 the search model and exiftool, and ends with a list of what is ready and what is MISSING, so a session
 can tell what its environment lacks without guessing.
 

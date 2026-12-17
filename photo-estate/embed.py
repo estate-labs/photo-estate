@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --locked --script
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = ["torch", "transformers>=4.49", "pillow>=10.0", "pillow-heif>=0.18", "sentencepiece", "protobuf", "av>=14"]
@@ -16,9 +16,9 @@ catalog tools don't pull in PyTorch).
           reads them there, so it never loads the model)
   serve   the photo app (http://127.0.0.1:8766/): photo_app.PhotoApp, behind cmd_serve
 
-  uv run embed.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store
-  uv run embed.py --db /Volumes/estate/estate.db search "kids at the lake"
-  uv run embed.py serve --demo     # the photo app on the ~100 public-domain photos in demo/
+  uv run --locked embed.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store
+  uv run --locked embed.py --db /Volumes/estate/estate.db search "kids at the lake"
+  uv run --locked embed.py serve --demo     # the photo app on the ~100 public-domain photos in demo/
 
 Vectors are L2-normalised float16, one row per (sha256, model), so a better model can be added
 later without touching the first. Queries must use the same model as the vectors they search.

@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --locked --script
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = [
@@ -14,9 +14,9 @@ ocr.py — extract text from photos (receipts, scans, documents, signs, screensh
   run     run OCR on images not scanned yet (resumable; reads cached 1600px previews first, falls back to --store)
   stats   how many images have been scanned and how many carry readable text
 
-  uv run ocr.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store --cache /Volumes/estate/review
-  uv run ocr.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store --screenshots
-  uv run ocr.py --db /Volumes/estate/estate.db stats
+  uv run --locked ocr.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store --cache /Volumes/estate/review
+  uv run --locked ocr.py --db /Volumes/estate/estate.db run --store /Volumes/estate/store --screenshots
+  uv run --locked ocr.py --db /Volumes/estate/estate.db stats
 
 Uses RapidOCR (PP-OCRv4/v5 via ONNX Runtime: CUDA on Linux with an NVIDIA GPU, CPU otherwise). Stores one row per
 scanned image in `tags(model='ppocr-v5', caption=<joined lines>, data=<json {lines, conf, text_area}>)` — empty
