@@ -137,7 +137,7 @@ def test_with_the_header_the_body_is_never_read(app):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=10)
-        s.sendall((f"PUT /api/upload/2026/11/14/IMG_9b.JPG HTTP/1.1\r\nHost: x\r\nX-Demo-Member: ben\r\n"
+        s.sendall((f"PUT /api/upload/2026/11/14/IMG_9b.JPG HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Demo-Member: ben\r\n"
                    f"Content-Length: {len(data)}\r\nX-Content-SHA256: {sha(data)}\r\n\r\n").encode())
         answer = b""
         while b"\r\n\r\n" not in answer or not answer.rstrip().endswith(b"}"):

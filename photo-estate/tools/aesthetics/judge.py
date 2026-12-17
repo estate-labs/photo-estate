@@ -17,7 +17,7 @@ oof.json is then optional (no student column without it), and the report adds se
 Answers are appended to <dir>/judgments.jsonl (never rewritten; undo appends an undo record), so a session
 resumes where it stopped. The page never shows a score, stratum or filename.
 
-A photo that should not be in the library's good photos at all (one of the school's, say) can be rejected instead
+A photo that should not be in the library's good photos at all (a stranger's, say) can be rejected instead
 of judged: the pair is over with no pick, any later pair holding that photo is never shown, and <dir>/rejected.txt
 lists the rejected shas (rewritten from the log on every reject and undo; undo takes a reject back like any answer).
 """

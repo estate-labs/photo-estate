@@ -13,7 +13,7 @@ Ben and Cleo, each a browser of their own (the X-Demo-Member header). In order, 
   default, and Cleo opts out of it;
 - the Library's menu names the member, and offers Members to a sysadmin only.
 
-Slow tier (`uv run pytest -m slow`): the app is `uv run embed.py serve --demo` on a free port (its own scratch
+Slow tier (`uv run pytest -m slow`): the app is `uv run --locked embed.py serve --demo` on a free port (its own scratch
 catalog, never demo/). The browser and the page checks are tests/test_pages_browser.py's. The words and the
 machines the pages use are unit-tested without a browser (app/tests/lens-flow.test.js).
 

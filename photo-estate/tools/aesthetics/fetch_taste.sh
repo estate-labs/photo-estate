@@ -6,11 +6,10 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE="${AESTHETICS_CACHE:-$HOME/Library/Caches/photo-estate-aesthetics}"
-REMOTE=johns-mac-mini
-SSH_OPTS=(-o HostKeyAlias=johns-mac-mini -o HostName=100.100.132.37)
+REMOTE="${AESTHETICS_REMOTE:?the mini, as ssh knows it (its address belongs in ~/.ssh/config)}"
 
 "$HERE/train_taste.py" --cache "$CACHE" "$@"
-rsync -t --partial -e "ssh ${SSH_OPTS[*]}" \
+rsync -t --partial \
   --files-from="$CACHE/taste/needed.txt" "$REMOTE:aesthetic-20k/img/" "$CACHE/taste/img/"
 missing=0
 while read -r n; do [ -s "$CACHE/taste/img/$n" ] || { echo "MISSING: $n" >&2; missing=1; }; done < "$CACHE/taste/needed.txt"

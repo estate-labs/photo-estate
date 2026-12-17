@@ -88,8 +88,23 @@ def _run_tlc(java: str, jar: Path, cfg: Path, w: int, base: Path) -> subprocess.
     # runs starting at once in one folder read each other's half-written copies ("Fatal errors while parsing").
     module, tmp = cfg.name.split(".")[0] + ".tla", base / cfg.name / "tmp"
     tmp.mkdir(parents=True)
-    cmd = [java, f"-Djava.io.tmpdir={tmp}", "-cp", str(jar), "tlc2.TLC", "-workers", str(w),
-           "-metadir", str(base / cfg.name / "states"), "-config", cfg.name, module]
+    jvm_flags = ["-XX:+UseParallelGC", f"-Djava.io.tmpdir={tmp}"]
+    tlc_flags = ["-workers", str(w), "-checkpoint", "0"]
+    if cfg.name in HEAVY:
+        jvm_flags.append("-Xmx4g")
+        tlc_flags.extend(["-fpmem", "0.4"])
+    else:
+        jvm_flags.append("-Xmx1g")
+    cmd = [
+        java,
+        *jvm_flags,
+        "-cp", str(jar),
+        "tlc2.TLC",
+        *tlc_flags,
+        "-metadir", str(base / cfg.name / "states"),
+        "-config", cfg.name,
+        module,
+    ]
     # Serialize Popen across worker threads (and retry once on transient Linux EFAULT from concurrent posix_spawn).
     proc = None
     for attempt in range(2):
@@ -116,6 +131,18 @@ def _run_tlc(java: str, jar: Path, cfg: Path, w: int, base: Path) -> subprocess.
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
+def _available_cores() -> int:
+    """CPU cores available to this process, respecting Docker/cgroup v2 CPU quotas."""
+    cores = os.cpu_count() or 2
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max":
+            cores = min(cores, max(1, int(quota) // int(period)))
+    except OSError:
+        pass
+    return cores
+
+
 def start(items) -> None:
     """Start TLC on every config these collected tests ask for. Nothing is started twice, and nothing without
     Java or the jar. conftest.py calls it when a run's tests are collected; `tlc` calls it too, for a run
@@ -131,7 +158,7 @@ def start(items) -> None:
     _stop.clear()
     _tmp = base = Path(tempfile.mkdtemp(prefix="tlc-"))
 
-    cores = os.cpu_count() or 2
+    cores = _available_cores()
     heavy_asked = [c for c in asked if c.name in HEAVY]
     # Heavy whole models get multiple TLC worker threads without oversubscribing the machine: one alone gets
     # every core; several share them (up to 4 each, where TLC scales best here). Small whole models and `.before.`
@@ -216,7 +243,7 @@ def tlc(request):
         if not jar.exists() or (java := _java()) is None:
             _missing_tlc()
         workers = max(1, int(workerinput.get("workercount", 1)))
-        heavy_w = min(4, max(1, (os.cpu_count() or 2) // workers))
+        heavy_w = min(4, max(1, _available_cores() // workers))
 
         def run_one(cfg: Path) -> subprocess.CompletedProcess:
             with tempfile.TemporaryDirectory(prefix="tlc-") as d:

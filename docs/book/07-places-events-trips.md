@@ -251,10 +251,10 @@ done in 4s: 104 assets with a time | zone from gps 98, exif 0, event 6, home 0, 
 ### Using it
 
 ```bash
-uv run places.py --db estate.db run                  # compute (seconds, any time)
-uv run places.py --db estate.db run --gap 2 --away 60
-uv run places.py --db estate.db events --trips       # list trips, newest first
-uv run places.py --db estate.db events --min 20      # events with at least 20 photos
+uv run --locked places.py --db estate.db run                  # compute (seconds, any time)
+uv run --locked places.py --db estate.db run --gap 2 --away 60
+uv run --locked places.py --db estate.db events --trips       # list trips, newest first
+uv run --locked places.py --db estate.db events --min 20      # events with at least 20 photos
 ```
 
 `--gap` is the quiet period that ends an event (hours); `--away` the distance from home that makes

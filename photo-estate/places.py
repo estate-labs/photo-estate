@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --locked --script
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = ["reverse_geocode>=1.6", "timezonefinder", "pycountry", "numpy", "pillow>=10.0", "pillow-heif>=0.18"]
@@ -10,8 +10,8 @@ network: GeoNames cities (reverse_geocode) and timezone shapes (timezonefinder) 
   run     place names, local time, events and trips for every asset; rebuilds the search index
   events  list events (--trips: list trips)
 
-  uv run places.py --db /Volumes/estate/estate.db run
-  uv run places.py --db /Volumes/estate/estate.db events --trips
+  uv run --locked places.py --db /Volumes/estate/estate.db run
+  uv run --locked places.py --db /Volumes/estate/estate.db events --trips
 
 Everything is recomputed on each run (seconds), so new photos and better rules just mean re-running;
 only the rows that come out different are written, so a run with a few new photos writes a few rows.

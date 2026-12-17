@@ -61,7 +61,7 @@ ROOT/                                  e.g. /Volumes/estate
 
 ## The first run, end to end
 
-The app can do all of this itself. `uv run embed.py serve` with no library shows a setup page that
+The app can do all of this itself. `uv run --locked embed.py serve` with no library shows a setup page that
 asks where the library should live and where the photos are now, then runs the stages below as one
 *intake job* per source and opens the library when the first photos are searchable. A job shows
 which of its seven steps it is on ("Step 2 of 7 · Copying them into your library · 9,100 of 15,856"),
@@ -139,10 +139,10 @@ E="uv run estate.py --db $DB"
 $E ingest --store $STORE takeout-*.zip          # or pull-drive.sh / pull-icloud.sh
 $E link                                         # attach each service's metadata
 $E exif --store $STORE                          # camera, lens, exposure (needs exiftool)
-uv run places.py --db $DB run                   # places, local time, events, trips (offline, seconds)
-uv run embed.py --db $DB run --store $STORE     # SigLIP 2 embeddings for search
-uv run embed.py --db $DB serve --store $STORE   # the app: http://127.0.0.1:8766/
-uv run faces.py --db $DB run --store $STORE     # optional: then name people at /people
+uv run --locked places.py --db $DB run                   # places, local time, events, trips (offline, seconds)
+uv run --locked embed.py --db $DB run --store $STORE     # SigLIP 2 embeddings for search
+uv run --locked embed.py --db $DB serve --store $STORE   # the app: http://127.0.0.1:8766/
+uv run --locked faces.py --db $DB run --store $STORE     # optional: then name people at /people
 ```
 
 Order matters in only two places: `link` after `ingest`; and `exif` before `places` (which reads the
@@ -195,7 +195,7 @@ Live Photo pairs and no frames. Two commands, each safe to run again, then a res
 ```bash
 sqlite3 "$DB" ".backup 'estate.db.before-videos'"   # the catalog gains two tables
 uv run estate.py --db "$DB" live                     # pair the clips with their stills
-uv run embed.py --db "$DB" run --store "$STORE"      # every video that is not a clip
+uv run --locked embed.py --db "$DB" run --store "$STORE"      # every video that is not a clip
 ```
 
 On a copy of the author's catalog, `live` paired 16,185 clips in 5 seconds, and `embed.py run` takes
@@ -220,7 +220,7 @@ is the author's complete guide. The moving parts:
 
 | Key | Value | Why |
 |---|---|---|
-| `ProgramArguments` | `uv run --quiet .../embed.py --db ~/estate/estate.db serve --store /Volumes/estate/store --inbox /Volumes/estate/iphone --cache /Volumes/estate/review --fast-cache ~/Library/Caches/photo-estate` | The same command you would type |
+| `ProgramArguments` | `uv run --locked --quiet .../embed.py --db ~/estate/estate.db serve --store /Volumes/estate/store --inbox /Volumes/estate/iphone --cache /Volumes/estate/review --fast-cache ~/Library/Caches/photo-estate` | The same command you would type |
 | `RunAtLoad`, `KeepAlive` | true | Starts at login, restarts on exit |
 | `ThrottleInterval` | 30 s | Stops a crash loop from spinning |
 | `EnvironmentVariables.HF_HUB_OFFLINE` | `1` | Never contact Hugging Face once the model is cached; the app should not make network calls at runtime |
