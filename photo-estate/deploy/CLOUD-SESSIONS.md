@@ -39,10 +39,9 @@ Sessions for this repository run in the environment named `photo-estate` (the cl
 in a session's title bar, then Edit). It holds:
 
 - **Setup script:** runs [`tools/cloud-setup.sh`](../tools/cloud-setup.sh) when a session's machine is
-  built: uv, a CPU-only PyTorch, the app's dependencies, the search model and exiftool. Its last
+  built: uv, the app's dependencies (at their locked versions), the search model and exiftool. Its last
   lines list what is ready and what is MISSING.
-- **Network:** Limited, with package registries, plus `download.pytorch.org`,
-  `download-r2.pytorch.org`, `huggingface.co` and `us.aws.cdn.hf.co` for that script.
+- **Network:** Limited, with package registries, plus `huggingface.co` and `us.aws.cdn.hf.co` for that script.
 - **Variables and secrets:** none. The preview needs none.
 
 **Start each session with this repository selected.** A session's repositories are chosen when it
@@ -59,7 +58,7 @@ because it is public, and nothing more.
    [`tools/cloud-preview.sh`](../tools/cloud-preview.sh), which pushes the branch and prints
    `PREVIEW PUSHED: <branch> at <commit>`.
 4. Within about a minute the mini is showing that commit at
-   `https://johns-mac-mini.<tailnet>.ts.net:8768`. Open it on the phone, which must be on the tailnet.
+   `https://<mac-host>.<tailnet>.ts.net:8768`. Open it on the phone, which must be on the tailnet.
    `/var/log/photo-preview/preview.log` on the mini names the branch and commit being shown.
 5. Ask for changes; each further commit that is pushed replaces the one shown.
 6. The session opens a pull request. Merge it from the GitHub app, or ask the session to. The preview

@@ -8,14 +8,14 @@ dependencies, a plain HTTP server and SQLite), and an iPhone app in `ios/` (need
 - The page is `photo-estate/search.html`; the server is `photo-estate/embed.py`. Each module's docstring
   lists its API.
 - Run it on the demo library only, never a real one:
-  `cd photo-estate && HF_HUB_OFFLINE=1 uv run embed.py serve --demo --port 8767`
+  `cd photo-estate && HF_HUB_OFFLINE=1 uv run --locked embed.py serve --demo --port 8767`
 - The script the pages share is in `photo-estate/app/*.js`: native ES modules with JSDoc types (`dom.js`,
   `api.js`, `fsm.js`, `toast.js`, `format.js`; `query.js`, `layout.js` and the state machines `*-flow.js`
   and `favourite.js` for `search.html`), imported by address (`import { esc } from "/app/dom.js"`), no
   bundler. A page's state machines are strict (`flow()` in `fsm.js`: a step not in the table throws) and
   own their data; they live in a module with a unit test, not in the page. A helper two pages need goes there, with a
   unit test in `app/tests/`. A page's script is a module: nothing in it is on `window`, so no
-  `onclick="..."` in markup.
+  `onclick="..."` in markup (the pages' policy, `pages.policy`, would not run it).
 - Tests: `uv run pytest` from `photo-estate/` runs them all (`-m "not slow"` is the fast tier CI runs);
   `uv run ruff check .` lints. Each script still runs on its own: `uv run tests/<file>`, every `test_*.py` in
   `photo-estate/tests`. The checked-in demo library (`photo-estate/demo/`) must not change.
@@ -49,7 +49,8 @@ dependencies, a plain HTTP server and SQLite), and an iPhone app in `ios/` (need
 
 ## Deploying to the Mac mini (from the laptop)
 
-**Since 2026-11-24 the real app runs on `home-compute` (a Linux PC), not the mini:** `ssh home-compute`, checkout
+**Since 2026-11-24 the real app runs on a Linux PC, not the mini** (this repo is public: `<linux-host>` and `<mac-host>` stand
+for the two names, which the owner's own notes have)**:** `ssh <linux-host>`, checkout
 `~/src/photo-estate` (it pulls over HTTPS), catalog `~/estate/estate.db`, store `/mnt/estate/store`, restart with
 `systemctl --user restart photo-search`, log `~/.local/state/photo-search.log`; the runbook is
 `photo-estate/deploy/HOME-COMPUTE.md`. Deploy there, with the same care as below (look first, back up before a
@@ -61,8 +62,8 @@ The real app ran on the owner's Mac mini from the checkout `~/src/photo-estate`;
 its pull request is open, deploy its branch to the mini without being asked** (and say so), unless the
 owner said not to; when the pull request merges, put the mini back on `main`.
 
-- Reach it by its Tailscale address; the short name often does not resolve:
-  `ssh -o ConnectTimeout=15 -o HostKeyAlias=johns-mac-mini -o HostName=100.100.132.37 johns-mac-mini`.
+- Reach it by its Tailscale address (`tailscale status`); the short name often does not resolve:
+  `ssh -o ConnectTimeout=15 -o HostKeyAlias=<mac-host> -o HostName=<address> <mac-host>`.
   A non-interactive shell there needs `export PATH=/opt/homebrew/bin:$PATH` for `uv`.
 - Look first: `git status -sb` in the checkout (it must be clean), the end of
   `~/Library/Logs/photo-search.log`, and whether a background job is still running.
@@ -86,7 +87,7 @@ owner said not to; when the pull request merges, put the mini back on `main`.
 
 - `photo-estate/deploy/CLOUD-SESSIONS.md` says what a cloud session can and cannot do: it cannot reach
   the Mac mini or the real library, and merging a pull request does not deploy.
-- If `uv run photo-estate/embed.py --help` is slow or the search model is missing, run
+- If `uv run --locked photo-estate/embed.py --help` is slow or the search model is missing, run
   `bash photo-estate/tools/cloud-setup.sh` once.
 - **When the work is ready for a person to try, or they ask to see or try the app, commit it to a
   branch and run** `bash photo-estate/tools/cloud-preview.sh`. It pushes the branch; the owner's Mac

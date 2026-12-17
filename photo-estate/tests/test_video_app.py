@@ -79,7 +79,7 @@ class App:
 def app(library):
     root, _ = library
     port = free_port()
-    proc = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "--db", str(root / "estate.db"), "serve",
+    proc = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "--db", str(root / "estate.db"), "serve",
                              "--store", str(root / "store"), "--port", str(port), "--no-pregenerate"],
                             cwd=ROOT, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     a = App(port)
@@ -201,7 +201,7 @@ def test_mcp_search_takes_kind(app, library):
 
 def test_stats(library):
     root, _ = library
-    r = subprocess.run(["uv", "run", "--quiet", str(ROOT / "embed.py"), "--db", str(root / "estate.db"), "stats"],
+    r = subprocess.run(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "--db", str(root / "estate.db"), "stats"],
                        cwd=ROOT, env=ENV, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr
     assert "videos in catalog: 4 (2 are Live Photo clips, searched by their stills)" in r.stdout, r.stdout

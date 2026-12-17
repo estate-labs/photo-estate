@@ -17,7 +17,7 @@ or never ends, provoked with request interception (page.route) against the real 
   closed quickly, with Back and Forward, leaves the page usable and the address right; a session of
   every view switched faster than the server answers throws nothing.
 
-Slow tier (`uv run pytest -m slow`): each test starts a real server (`uv run embed.py serve --demo`,
+Slow tier (`uv run pytest -m slow`): each test starts a real server (`uv run --locked embed.py serve --demo`,
 `estate.py review`, `faces.py serve`) on the demo library or on a scratch copy of its catalog, never on
 demo/ itself. Needs Playwright (in the dev group) and a Chromium it can run: its own
 (`uv run playwright install chromium-headless-shell`), or any already in Playwright's cache. Without
@@ -65,9 +65,27 @@ def cached_chromium() -> str | None:
     return None
 
 
+def wait_for_function(page, expression: str, *, timeout: float = 30000) -> None:
+    """Playwright's own evaluates text inside the page, which the pages' policy refuses (pages.policy: no eval); this
+    asks from outside, as page.evaluate does."""
+    from playwright.sync_api import Error
+    until = time.monotonic() + timeout / 1000
+    while True:
+        try:
+            if page.evaluate(expression):
+                return
+        except Error as e:                       # between two pages, or the page has not drawn what is asked about yet
+            said = str(e)
+        else:
+            said = "still false"
+        assert time.monotonic() < until, f"waited {timeout / 1000:.0f} s for {expression}: {said}"
+        page.wait_for_timeout(50)
+
+
 @pytest.fixture(scope="module")
 def browser():
     sync_api = pytest.importorskip("playwright.sync_api", reason="Playwright is not installed")
+    sync_api.Page.wait_for_function = wait_for_function
     with sync_api.sync_playwright() as pw:
         try:
             br = pw.chromium.launch()
@@ -114,7 +132,7 @@ def serve(argv: list[str], port: int, ready: str, log: Path):
     env.setdefault("HF_HUB_OFFLINE", "1")              # never download the model from a test
     env.pop("VIRTUAL_ENV", None)
     out = log.open("w")
-    proc = subprocess.Popen(["uv", "run", "--quiet", *argv], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen(["uv", "run", *([] if argv[0] == "estate.py" else ["--locked"]), "--quiet", *argv], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT,
                             start_new_session=True)
     base = f"http://127.0.0.1:{port}"
     for _ in range(600):

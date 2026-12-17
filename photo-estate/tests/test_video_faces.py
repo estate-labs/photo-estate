@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 import browse  # noqa: E402
 import catalog  # noqa: E402
 import faces  # noqa: E402
+import images  # noqa: E402
 from core import schema  # noqa: E402
 
 
@@ -185,3 +186,73 @@ def test_faces_cmd_run_scans_videos_skips_live_clips_and_sets_person_moment(tmp_
     pdata = json.loads(resp_p[1])
     assert pdata["at"] == round(float(ft), 1)
     assert pdata["moments"] == [{"person": "Alice", "t": round(float(ft), 1)}]
+
+
+def test_people_video_face_exposes_t_filters_sibling_boxes_and_serves_frame_preview(tmp_path):
+    """People.photo() exposes `t` for video faces, returns only sibling faces from the same video frame,
+    and Images GET /preview/<sha>?t=<sec> decodes and caches that exact video frame instead of the poster."""
+    import io
+
+    db = str(tmp_path / "estate.db")
+    store = tmp_path / "store"
+    cache = tmp_path / "cache"
+    con = sqlite3.connect(db)
+    schema.ensure(con, *schema.CATALOG_AREAS)
+
+    vid_path = tmp_path / "clip.mp4"
+    _make_video(vid_path, seconds=4.0, fps=4)
+    raw = vid_path.read_bytes()
+    sha_vid = hashlib.sha256(raw).hexdigest()
+    dest = store / sha_vid[:2] / sha_vid[2:4] / f"{sha_vid}.mp4"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(raw)
+
+    img_vec = _unit(7, dim=768).astype(np.float16).tobytes()
+    con.execute("INSERT INTO assets(sha256, ext, kind, size, taken_at, width, height) VALUES (?,?,?,?,?,?,?)",
+                (sha_vid, ".mp4", "video", len(raw), "2026-06-01T12:00:00Z", 160, 120))
+    con.execute("INSERT INTO embeddings(sha256, model, dim, vec, error, created_at) VALUES (?,?,?,?,?,?)",
+                (sha_vid, "google/siglip2-base-patch16-256", 768, img_vec, None, "2026-06-01T12:00:00Z"))
+    con.execute("INSERT INTO persons(id, name, created_at) VALUES (1, 'Matthew Lam', '2026-06-01T12:00:00Z')")
+    v1 = _unit(11).astype(np.float16).tobytes()
+    v2 = _unit(12).astype(np.float16).tobytes()
+    v3 = _unit(13).astype(np.float16).tobytes()
+    # Two faces at t=0.5s and one face at t=3.0s
+    con.executemany(
+        "INSERT INTO faces(id, sha256, idx, model, x, y, w, h, score, px, vec, person_id, source, t)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (101, sha_vid, 0, faces.MODEL, 0.1, 0.2, 0.2, 0.2, 0.9, 60, v1, 1, "you", 0.5),
+            (102, sha_vid, 1, faces.MODEL, 0.6, 0.2, 0.2, 0.2, 0.85, 55, v2, None, None, 0.5),
+            (103, sha_vid, 2, faces.MODEL, 0.7, 0.3, 0.2, 0.2, 0.92, 62, v3, 1, "auto", 3.0),
+        ],
+    )
+    con.commit()
+
+    people = faces.People(db, str(store), [cache])
+
+    # Face 101 at t=0.5s sees only t=0.5s siblings (101, 102) — NOT face 103 from t=3.0s
+    p_early = people.photo(101)
+    assert p_early is not None
+    assert p_early["face"]["t"] == 0.5
+    assert sorted(f["id"] for f in p_early["faces"]) == [101, 102]
+
+    # Face 103 at t=3.0s sees only t=3.0s (103) — NOT t=0.5s faces
+    p_late = people.photo(103)
+    assert p_late is not None
+    assert p_late["face"]["t"] == 3.0
+    assert [f["id"] for f in p_late["faces"]] == [103]
+
+    # Images GET /preview/<sha>?t=3.0 returns the brighter t=3.0s frame instead of the darker poster frame
+    cat = catalog.load(con, "google/siglip2-base-patch16-256", cache, cache)
+    con.close()
+    live = catalog.Live(cat)
+    imgs = images.Images(live, store, cache, cache)
+
+    r_poster = imgs.handle("GET", f"/preview/{sha_vid}", {}, None)
+    r_frame = imgs.handle("GET", f"/preview/{sha_vid}", {"t": ["3.0"]}, None)
+    assert r_poster is not None and r_poster[0] == 200
+    assert r_frame is not None and r_frame[0] == 200
+    mean_poster = float(np.asarray(Image.open(io.BytesIO(r_poster[1]))).mean())
+    mean_frame = float(np.asarray(Image.open(io.BytesIO(r_frame[1]))).mean())
+    assert abs(mean_frame - mean_poster) > 25.0, f"expected distinct frame at t=3.0s: poster={mean_poster}, frame={mean_frame}"
+    assert (cache / "frames" / f"{sha_vid}_3.00.jpg").exists()

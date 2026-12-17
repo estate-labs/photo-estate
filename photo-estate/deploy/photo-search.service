@@ -1,4 +1,4 @@
-# The photo app on a Linux PC (home-compute), as a systemd user service: the Linux twin of
+# The photo app on a Linux PC, as a systemd user service: the Linux twin of
 # com.jflam.photo-search.plist. HOME-COMPUTE.md says how to install it.
 #
 #   mkdir -p ~/.config/systemd/user && cp photo-estate/deploy/photo-search.service ~/.config/systemd/user/
@@ -17,7 +17,10 @@ WorkingDirectory=%h/src/photo-estate/photo-estate
 # uv and claude (installed by mise here), /usr/bin for tailscale and git, and /usr/bin/vendor_perl: where Arch puts exiftool
 Environment=PATH=%h/.local/share/mise/shims:%h/.local/bin:/usr/local/bin:/usr/bin:/usr/bin/vendor_perl
 Environment=HF_HUB_OFFLINE=1
-ExecStart=/usr/bin/env uv run --quiet embed.py --db %h/estate/estate.db serve \
+# The names the app is published at, commas between them: through a proxy it answers to these and no other. Put
+# yours in a drop-in (systemctl --user edit photo-search), not here; until then it answers to any name.
+#Environment=PHOTO_ESTATE_HOSTS=photos.example.com,<host>.<tailnet>.ts.net
+ExecStart=/usr/bin/env uv run --locked --quiet embed.py --db %h/estate/estate.db serve \
     --store /mnt/data/photo-estate/store \
     --inbox /mnt/data/photo-estate/iphone \
     --cache /mnt/data/photo-estate/review \

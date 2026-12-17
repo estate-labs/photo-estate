@@ -26,7 +26,7 @@ def free_port():
 
 def start(*extra):
     port = free_port()
-    app = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(port),
+    app = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(port),
                             "--no-pregenerate", *extra], env={**os.environ, "HF_HUB_OFFLINE": "1"},
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     base = f"http://127.0.0.1:{port}"

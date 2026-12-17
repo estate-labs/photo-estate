@@ -455,7 +455,8 @@ class Engine:
     def command(self, stage: str, paths: list[str]) -> list[str] | None:
         """The command line for a pipeline stage (None: leave it out, with a warning already logged)."""
         def script(name, *args):
-            return [self.uv, "run", "--quiet", "--script", str(self.here / name), "--db", str(self.db), *args]
+            locked = [] if name == "estate.py" else ["--locked"]      # its <script>.lock, or not at all
+            return [self.uv, "run", *locked, "--quiet", "--script", str(self.here / name), "--db", str(self.db), *args]
         store = str(self.store)
         if stage == "ingest":
             # --force: a folder's name may have been seen before (a second "Photos" folder, a re-run); files

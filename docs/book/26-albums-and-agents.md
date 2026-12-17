@@ -304,7 +304,7 @@ and the tailnet stays closed (no Funnel, no public `/mcp`). That is from the doc
 
 ## An agent on the library's computer: tasks
 
-A request like "hide the photos from Carolyn's school" can mean thousands of photos and many searches.
+A request like "hide the photos from the conference" can mean thousands of photos and many searches.
 `submit_task` (or the box on the Changes page) hands it, in the person's words, to an agent that runs on
 the computer that holds the library, so it carries on when the chat that started it has ended.
 

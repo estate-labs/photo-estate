@@ -1,8 +1,9 @@
 # One manifest and one lockfile (uv.lock, next to this file) for the photo-estate scripts.
 #
-# The scripts still carry their own PEP 723 `# /// script` headers, and `uv run embed.py` (or any other
+# The scripts still carry their own PEP 723 `# /// script` headers, and `uv run --locked embed.py` (or any other
 # script with a header) still builds that script's own environment and ignores this file: the
-# lightweight entry points stay as fast as they were. This file is for development: `uv sync` makes one
+# lightweight entry points stay as fast as they were. The five with the most packages (embed, faces, ocr,
+# transcribe, places) each have a lock of their own beside them, <script>.lock, which --locked holds them to. This file is for development: `uv sync` makes one
 # locked environment with the groups below, which the test runner (pytest), the linter (ruff) and the
 # type checker (pyright) use, and which CI builds with `uv sync --locked`.
 #
@@ -18,6 +19,7 @@
 #   uv sync                          # dev (+ core): enough for `uv run pytest -m "not slow"`, ruff and pyright
 #   uv sync --group ml --group faces --group places   # everything the server can use
 #   uv lock                          # after changing a group; commit uv.lock
+#   uv lock --script embed.py        # after changing that script's header; commit embed.py.lock
 
 [project]
 name = "photo-estate"

@@ -42,8 +42,23 @@ from catalog import COMMON_WORDS, Catalog, Live, View, chunks, is_screenshot
 from http_util import int_param
 
 filter_re = re.compile(r'\b(place|camera|album|person|people|year|date|event|trip|is|text):("([^"]*)"|(\S+))', re.I)
+quoted_text_re = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d')
 sha_re = re.compile(r"^[0-9a-f]{64}$")
 photo_re = re.compile(r"^/api/photos/([0-9a-f]{64})$")
+
+# Life-stage words paired with a single person whose `persons.born` ('YYYY' or 'YYYY-MM') is known:
+# narrows the search to (min_months, max_months) of age so "matthew baby" only searches when Matthew was 0-2.
+LIFE_STAGES: dict[str, tuple[int, int, str]] = {
+    "newborn": (0, 6, "newborn"),
+    "baby": (0, 24, "baby"),
+    "infant": (0, 18, "infant"),
+    "toddler": (12, 48, "toddler"),
+    "preschooler": (36, 72, "preschooler"),
+    "kid": (36, 156, "kid"),
+    "child": (36, 156, "child"),
+    "teen": (156, 240, "teen"),
+    "teenager": (156, 240, "teen"),
+}
 
 # Names and places in a typed search ("ben and matthew on a beach", "ben san diego") are filters, not
 # words for the image model: it doesn't know who anyone is, and it can only guess a place from how it
@@ -132,8 +147,34 @@ def parse(view: View, q: str):
         else:
             continue
         applied.append(f"{key}:{val}")
-    text = re.sub(r"\s+", " ", filter_re.sub(" ", q)).strip()
+    rem = filter_re.sub(" ", q)
+    for m in quoted_text_re.finditer(rem):
+        val = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
+        if val:
+            text_filters.append(val)
+            applied.append(f"text:{val}")
+    text = re.sub(r"\s+", " ", quoted_text_re.sub(" ", rem)).strip()
     return text, mask, applied, scope, text_filters, typed_people
+
+
+def _life_stage_range(c: Catalog, born: str, min_m: int, max_m: int) -> tuple[int, int, str] | None:
+    """Convert a person's `born` ('YYYY' or 'YYYY-MM') and age span in months into (lo_ym, hi_ym, label)."""
+    m = re.fullmatch(r"(\d{4})(?:-(\d{2}))?", born.strip())
+    if not m:
+        return None
+    y = int(m.group(1))
+    if m.group(2):
+        mo = int(m.group(2))
+        if not 1 <= mo <= 12:
+            return None
+        lo_abs = y * 12 + (mo - 1) + min_m
+        hi_abs = y * 12 + (mo - 1) + max_m
+    else:
+        lo_abs = y * 12 + min_m
+        hi_abs = y * 12 + 11 + max_m
+    lo_y, hi_y = lo_abs // 12, hi_abs // 12
+    span = str(lo_y) if lo_y == hi_y else f"{lo_y}-{hi_y}"
+    return lo_abs - c.m0, hi_abs - c.m0, span
 
 
 def scope_for(v: View, kind: str, ident: int):
@@ -175,6 +216,7 @@ class Browse:
         self.live, self.encoder, self.db, self.model = live, encoder, db, model
         self.match_floor, self.match_window, self.best_window = match_floor, match_window, best_window
         self.lru, self.lru_lock = OrderedDict(), threading.Lock()
+        self._born_cache: tuple[float, dict[str, str]] = (0.0, {})
         # Every search, page of results, and photo opened or shared from one, one JSON object per line.
         # This is the raw material for choosing evaluation queries from real use; nothing reads it back.
         self.qlog, self.qlog_lock = query_log, threading.Lock()
@@ -288,7 +330,42 @@ class Browse:
             if places:
                 masks["places"] = np.logical_or.reduce([self.place_mask(c, p) for p in places])
             text = rest
+        has_date_filter = "date" in masks or any(f.startswith(("year:", "date:")) for f in applied)
+        if text and not has_date_filter:
+            target_people: list[str] = list(dict.fromkeys([
+                *(qs.get("person") or []),
+                *(names if "names" in masks else []),
+                *c.resolve_people(typed_people),
+            ]))
+            if len(target_people) == 1 and (born := self._born_of(c, target_people[0])):
+                for tok in re.findall(r"[a-z]+", text.lower()):
+                    if tok in LIFE_STAGES:
+                        min_m, max_m, label = LIFE_STAGES[tok]
+                        if (span := _life_stage_range(c, born, min_m, max_m)) is not None:
+                            lo_ym, hi_ym, years = span
+                            masks["life_stage"] = (c.ym >= lo_ym) & (c.ym <= hi_ym)
+                            applied.append(f"age:{label} ({years})")
+                        break
         return masks, text, applied, scope or typed_scope, names, places, typed_people
+
+    def _born_of(self, c: Catalog, name: str) -> str | None:
+        """Look up a person's `born` ('YYYY' or 'YYYY-MM'), refreshing from SQLite every 15s so /people edits take effect immediately."""
+        now_t = time.monotonic()
+        ts, cached = self._born_cache
+        if now_t - ts > 15.0 and self.db:
+            fresh = dict(c.person_born)
+            try:
+                con = sqlite3.connect(self.db, timeout=5)
+                try:
+                    for nm, b in con.execute("SELECT name, born FROM persons WHERE born IS NOT NULL AND trim(born) != ''"):
+                        fresh[str(nm)] = str(b).strip()[:7]
+                finally:
+                    con.close()
+            except sqlite3.OperationalError:
+                pass
+            self._born_cache = (now_t, fresh)
+            cached = fresh
+        return cached.get(name) or c.person_born.get(name)
 
     def _text_mask(self, c: Catalog, query: str) -> np.ndarray:
         """Photos whose OCR text (`c.ocr`) matches `query` (memoized per catalog generation)."""
@@ -439,13 +516,16 @@ class Browse:
             sims = np.where(mask, c.sims(vec), -np.inf)
             if path == "/api/similar":
                 sims[c.index[sha]] = -np.inf
-            else:  # only what matches the words: near the best match, and above the floor (blending OCR text hits)
-                if text and c.ocr:
+            else:  # only what matches the words: near the best match, and above the floor
+                finite = sims[np.isfinite(sims)]
+                top = float(finite.max()) if len(finite) else -np.inf
+                # Unquoted search is visual-first: only fall back to OCR hits when SigLIP finds
+                # no visual match above match_floor (e.g. brand names, receipts, serial numbers).
+                # For explicit text-in-photo search, quote the phrase ("baby") or use text:baby.
+                if text and c.ocr and top < self.match_floor:
                     ocr_hits = self._text_mask(c, text) & mask
                     if ocr_hits.any():
-                        finite = sims[np.isfinite(sims)]
-                        top = float(finite.max()) if len(finite) else self.match_floor
-                        boost = max(self.match_floor + 0.05, top - 0.02)
+                        boost = self.match_floor + 0.05
                         sims = np.where(ocr_hits, np.maximum(sims, boost), sims)
                 sims[sims < max(self.match_floor, sims.max() - self.match_window)] = -np.inf
                 if sort == "best":    # the closest matches only (see BEST_WINDOW), the best of them first
@@ -474,6 +554,25 @@ class Browse:
         return js({"results": results, "next": nxt, "hidden": hidden, "total": v.info["total"],
                    "matching": int(len(order)), "text": text, "filters": applied, "people": names, "places": places,
                    "scope": scope, "sort": sort, "ms": round((time.time() - t) * 1000)})
+
+    def ui_search(self, q: str, *, sort: str = "", limit: int = 20, offset: int = 0, dedupe: bool = True,
+                  member: int | None = None) -> dict:
+        """The web search bar's exact /api/search mechanism for MCP (estate_mcp.py): query parser, view masks,
+        OCR boost, best_window, burst dedupe, and in-memory result cache, all through live.visible_for(member)."""
+        v = self.live.visible_for(member)
+        qs: dict[str, list[str]] = {
+            "q": [q],
+            "limit": [str(max(1, min(int(limit), 500)))],
+            "cursor": [str(max(0, int(offset)))],
+            "dedupe": ["1" if dedupe else "0"],
+        }
+        if sort:
+            qs["sort"] = [sort]
+        code, body, *_ = self.search(v, "/api/search", qs, {})
+        data = json.loads(body)
+        if code >= 400:
+            raise ValueError(data.get("error") or f"search failed ({code})")
+        return data
 
     # -- for an agent (estate_mcp.py) -----------------------------------------------------------
     # An agent says exactly what it wants, so nothing is read out of its words (no names or places

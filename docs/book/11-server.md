@@ -9,8 +9,8 @@ a response, and the engineering that makes it feel instant even when the photos 
 disk.
 
 ```bash
-uv run embed.py --db estate.db serve --store STORE      # http://127.0.0.1:8766/
-uv run embed.py serve --demo                            # http://127.0.0.1:8767/
+uv run --locked embed.py --db estate.db serve --store STORE      # http://127.0.0.1:8766/
+uv run --locked embed.py serve --demo                            # http://127.0.0.1:8767/
 ```
 
 ## How the code is laid out
@@ -65,7 +65,16 @@ a request reaches it either through `tailscale serve`, which adds `Tailscale-Use
 person signed in to Tailscale with), or from a program on the Mac itself: the browser there, the
 headless agent that works on tasks (tasks.py), an MCP client such as Claude Code. A request is **local**
 when it comes from `127.0.0.1` or `::1` with none of a proxy's headers (`Tailscale-User-Login`,
-`X-Forwarded-For`, `Forwarded`: `is_local` in intake/server.py).
+`X-Forwarded-For`, `Forwarded`) and was sent to this computer by its own name, `127.0.0.1`, `localhost` or
+`::1` (`is_local` in intake/server.py, `local_request` in http_util.py). From a browser (an `Origin`, or any
+`Sec-Fetch-` header) it must also be to the port the app is served on and not from another site's page, so
+opening `http://127.0.0.1:8766` on the computer itself is the sysadmin, and following a link to it from another
+site is not: type the address instead.
+
+**The names the app answers to** are those three and the ones in the environment variable
+`PHOTO_ESTATE_HOSTS` (`photos.example.com,<host>.<tailnet>.ts.net`); a request sent to any other name is a 403
+that says so. While it is not set, a request through a proxy is answered whatever its name, so an installation
+that has not set it keeps working, and the app says so when it starts.
 
 The catalog keeps its own table of members, and the logins that are them (`members`, `member_logins`,
 in core/schema.py's `members` area): the provider proves who someone is, the estate decides what they
@@ -526,7 +535,7 @@ takes the purged photo out of the stories about it (it drops `story_photos_no_de
 others) and keeps the stories: one about that photo alone is then its teller's only.
 
 **Transcription** is a queued job (`transcribe.Job`), run when a recording is uploaded and at start:
-`uv run transcribe.py run`, a uv script with its own environment, NVIDIA Parakeet TDT 0.6B v2: through
+`uv run --locked transcribe.py run`, a uv script with its own environment, NVIDIA Parakeet TDT 0.6B v2: through
 `parakeet-mlx` on Apple silicon, and through its ONNX export (`onnx-asr`) elsewhere, on an NVIDIA GPU when there is
 one. parakeet-mlx's own audio loader calls a system `ffmpeg`, which the mini does not have on the app's PATH, so
 transcribe.py decodes with PyAV (16 kHz mono) and hands the samples to the model. The ONNX model takes a recording
@@ -1066,6 +1075,8 @@ All from measurements in [PERFORMANCE.md](../notes/PERFORMANCE.md):
 | `request_queue_size = 256`, `daemon_threads` | The default listen backlog is 5; behind an HTTP/2 proxy a screenful of thumbnails arrives as dozens of simultaneous connections and overflowed it (502s) |
 | Listen on `127.0.0.1` only | The app has no sign-in of its own; `tailscale serve` in front says who is asking, and the members table what they may do (above) |
 | JSON bodies up to 8 MB, read only after `Content-Length` is checked | A body that is too large is refused (413) before it is read, and the connection closed so it is not taken for the next request |
+| `Content-Security-Policy` on every page, with `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`; `X-Content-Type-Options: nosniff` on every answer (`pages.headers`) | The scripts that run are the ones in the pages' own files (named by their hash), the modules and the estate's bar (`ESTATE_RAIL_URL`): text that reached a page as markup runs nothing, and no `onclick="..."` does. Pictures, requests and forms are the app's own, and no other site can show a page in a frame |
+| `BodyHandler` (http_util.py), under every server here that keeps connections | A connection carries another request only after this one's body was read to its end, whatever its method or path; a body sent in chunks is a 411, and a request with two lengths a 400 |
 
 ### When a client goes away
 

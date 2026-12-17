@@ -407,6 +407,12 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
                 sharers[sha] = cur + (mid,)
     fav_sharers: dict[str, tuple[int, ...]] = {s: sharers[s] for s in said_shas if s in sharers}
     scorers = load_scorers(con, model)   # what "Best first" goes by (scores.py); none in a catalog without them
+    person_born: dict[str, str] = {}
+    try:
+        for nm, b in con.execute("SELECT name, born FROM persons WHERE born IS NOT NULL AND trim(born) != ''"):
+            person_born[str(nm)] = str(b).strip()[:7]
+    except sqlite3.OperationalError:
+        pass
     con.close()
     raw = {"shas": shas, "index": index, "M": M, "meta": meta, "tagged": tagged, "said": said, "orphans": orphans,
            "marks": marks, "place_key": place_key, "face_names": face_names, "live": live,
@@ -537,7 +543,7 @@ def load(con: sqlite3.Connection, model: str, cache: Path, seed: Path, prev: dic
         shas=shas, N=N, index=index, M=M, meta=meta, events=events, trips=trips, has_faces=has_faces, when=when,
         year=year, ym=ym, m0=m0, nmonths=nmonths, cols=cols, event_of=event_of, trip_of=trip_of, said_fav=said_fav,
         fav_sharers=fav_sharers, sharers=sharers, shot=shot, ars=ars, oldest=oldest, newest=newest, single=single, multi=multi,
-        people_ix=people_ix, who=who, where=where, cities=cities, common_place=common_place, word_re=word_re,
+        people_ix=people_ix, person_born=person_born, who=who, where=where, cities=cities, common_place=common_place, word_re=word_re,
         video=video, clips=clips, live=live, stills=stills, F=F, frame_of=frame_of, frame_t=frame_t, face_t=face_t,
         ocr=ocr, best=best, rank=rank, secs=secs, score=score, raw=raw, model=model, demo=demo)
 
@@ -577,6 +583,7 @@ class Catalog:
     single: dict[str, Facet]             # country, region, city, camera, lens, trip
     multi: dict[str, MultiFacet]         # album, person
     people_ix: dict[str, int]            # person name -> its code in multi["person"]
+    person_born: dict[str, str]          # person name -> 'YYYY' or 'YYYY-MM' from persons.born
     who: dict[str, str]                  # a word in a typed search -> the person it names
     where: dict[str, str]                # a word -> the place it names
     cities: set[str]

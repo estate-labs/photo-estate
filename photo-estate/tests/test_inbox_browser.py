@@ -11,7 +11,7 @@ and Cleo, each a browser of their own (the X-Demo-Member header), and a stranger
   in Ben's inbox only, opens its review page, and applying it there closes it;
 - the Albums tab's badge on a hiding set's photos says from whom they are hidden.
 
-Slow tier (`uv run pytest -m slow`): the app is `uv run embed.py serve --demo` on a free port (its own scratch
+Slow tier (`uv run pytest -m slow`): the app is `uv run --locked embed.py serve --demo` on a free port (its own scratch
 catalog, never demo/). The browser and the page checks are tests/test_pages_browser.py's. The machine and the
 words the page uses are unit-tested without a browser (app/tests/inbox-flow.test.js); the server's half is
 tests/test_member_inbox.py.

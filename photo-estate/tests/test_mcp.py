@@ -45,7 +45,7 @@ def tool(name, args=None, error=False, **kw):
     return got["structuredContent"]
 
 
-app = subprocess.Popen(["uv", "run", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate"],
+app = subprocess.Popen(["uv", "run", "--locked", "--quiet", str(ROOT / "embed.py"), "serve", "--demo", "--port", str(PORT), "--no-pregenerate"],
                        env={**os.environ, "HF_HUB_OFFLINE": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 try:
     for _ in range(600):
@@ -144,6 +144,28 @@ try:
     hidden = tool("search_photos", {"hidden_only": True, "limit": 200})
     assert {p["id"] for p in hidden["photos"]} == set(top[5:30]) | {top[40]}
     assert tool("similar_photos", {"id": seed, "limit": 200})["summary"]["matching"] == total - 1 - 26
+
+    # search_bar parity: runs the exact /api/search mechanism (same IDs & order, compact rows, view link)
+    ui_http = http(f"/api/search?q={year}&limit=10&dedupe=1")
+    ui_mcp = tool("search_photos", {"search_bar": year, "limit": 10})
+    assert [p["id"] for p in ui_mcp["photos"]] == [r["sha"] for r in ui_http["results"]], "search_bar matches /api/search order"
+    assert ui_mcp["matching"] == ui_http["matching"] and ui_mcp["view"] == f"/?q={year}"
+    assert isinstance(ui_mcp["ms"], int)
+    assert all("source_path" not in p and "ocr" not in p for p in ui_mcp["photos"]), "search_bar defaults to compact rows"
+
+    # per_event diversity cap & compact structured search
+    diverse = tool("search_photos", {"per_event": 1, "compact": True, "limit": 10})
+    assert len(diverse["photos"]) <= 10 and all("source_path" not in p for p in diverse["photos"])
+    full_events = [p.get("event_id") for p in tool("get_photos", {"ids": [p["id"] for p in diverse["photos"]]})["photos"] if p.get("event_id") is not None]
+    assert len(full_events) == len(set(full_events)), "per_event=1 returns at most one photo per event"
+
+    # get_album with date_from/date_to & compact
+    alb = tool("create_album", {"title": "Multi-year sample"})
+    aid = alb["album"]
+    tool("amend_album", {"album": aid, "add_search": {"limit": 50}})
+    sliced = tool("get_album", {"album": aid, "date_from": year, "date_to": year, "compact": True, "limit": 50})
+    assert all(p["date"].startswith(year) for p in sliced["photos"])
+    assert all("source_path" not in p for p in sliced["photos"])
 
     # words, if the text model is on this computer (it loads in the background; the demo needs it too)
     try:

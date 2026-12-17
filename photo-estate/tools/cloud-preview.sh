@@ -34,6 +34,6 @@ if [ $pushed -ne 0 ] || [ "$(git ls-remote origin "refs/heads/$branch" | cut -f1
     exit 1
 fi
 echo "PREVIEW PUSHED: $branch at $(git log -1 --format='%h %s')"
-echo "Open: port 8768 of the Mac mini, on the tailnet (https://johns-mac-mini.<tailnet>.ts.net:8768)"
+echo "Open: port 8768 of the Mac mini, on the tailnet (https://<mac-host>.<tailnet>.ts.net:8768)"
 echo "The mini shows the branch with the newest commit, so this one until something newer is pushed."
 echo "It looks every 30 seconds: allow a minute. It stays up when this session ends."

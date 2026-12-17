@@ -172,6 +172,35 @@ def test_photo_app_pages_name_modules_it_serves(app):
             assert app.request("GET", addr).status == 200, f"{path} imports {addr}"
 
 
+def test_every_answer_carries_its_headers(app):
+    for path in ("/", "/changes", "/held", "/stats", "/members", "/inbox", "/agents", "/request-access"):
+        h = pages.headers(app.request("GET", path).content_type)
+        assert "frame-ancestors 'none'" in h["Content-Security-Policy"] and h["X-Frame-Options"] == "DENY", path
+        assert h["X-Content-Type-Options"] == "nosniff" and h["Referrer-Policy"] == "same-origin", path
+    assert pages.headers("application/json") == {"X-Content-Type-Options": "nosniff"}
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_the_policy_names_the_pages_own_scripts(name):
+    import base64
+    import hashlib
+    directives = dict(d.split(" ", 1) for d in pages.policy().split("; "))
+    allowed = directives["script-src"].split()
+    sent = pages.page(name).decode()
+    body = script(name)
+    assert body in sent                # the stylesheet, the icons and the bar leave it as it is in the file
+    assert f"'sha256-{base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()}'" in allowed
+    assert not {"'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "*", "https:"} & set(allowed) and "script-src-attr" not in directives
+
+
+def test_no_page_writes_an_event_attribute():
+    """The policy runs none: it would be a button that does nothing. (The service worker's page has no policy.)"""
+    attribute = re.compile(r"<[a-z][^<>]*\son[a-z]+=[\"']")
+    for f in (*ROOT.glob("*.html"), *(ROOT / "app").glob("*.js"), *ROOT.glob("*.py"), *(ROOT / "intake").glob("*.py")):
+        if f.name != "sw.js":
+            assert not attribute.search(f.read_text()), f.name
+
+
 def test_setup_server_serves_modules():
     class Api:
         def handle(self, method, path, qs, body, local):

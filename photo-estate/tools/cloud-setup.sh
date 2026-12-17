@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a Linux cloud development environment (Claude Code on the web, a Codespace, any Debian or
-# Ubuntu container) for the web app: uv, a CPU-only PyTorch, the app's Python dependencies, the SigLIP 2
+# Ubuntu container) for the web app: uv, the app's Python dependencies, the SigLIP 2
 # search model and exiftool. Run it once when the environment is built:
 #
 #   bash photo-estate/tools/cloud-setup.sh
@@ -12,7 +12,6 @@ set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # photo-estate/photo-estate
 MODEL="google/siglip2-base-patch16-256"                    # DEFAULT_MODEL in embed.py
-TORCH_CPU="https://download.pytorch.org/whl/cpu"
 export PATH="$HOME/.local/bin:$PATH"
 
 report=()
@@ -25,40 +24,17 @@ if ! command -v uv >/dev/null; then
 fi
 if command -v uv >/dev/null; then ok "uv ($(uv --version))"; else miss "uv: could not be installed from PyPI or astral.sh"; fi
 
-# 2. CPU-only PyTorch. On x86-64 Linux the PyPI wheel brings several GB of CUDA libraries that a cloud
-#    container cannot use. This is written to uv's per-user settings, not the repo, so it holds for
-#    every later `uv run` in this environment and changes nothing on a Mac.
-if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ]; then
-    if curl -fsSL --max-time 20 -o /dev/null "$TORCH_CPU/torch/"; then
-        mkdir -p "$HOME/.config/uv"
-        if ! grep -qs "$TORCH_CPU" "$HOME/.config/uv/uv.toml"; then
-            printf 'extra-index-url = ["%s"]\nindex-strategy = "unsafe-best-match"\n' "$TORCH_CPU" >> "$HOME/.config/uv/uv.toml"
-        fi
-        ok "CPU-only PyTorch index ($TORCH_CPU)"
-    else
-        miss "CPU-only PyTorch index: download.pytorch.org is not reachable (allow download.pytorch.org and download-r2.pytorch.org), so torch comes from PyPI with CUDA (works, 4 GB larger)"
-    fi
-fi
-
-# 3. the app's dependencies, downloaded now so the first `uv run` in a session does not wait for them
+# 2. the app's dependencies, downloaded now so the first `uv run` in a session does not wait for them
 if command -v uv >/dev/null; then
-    # The torch that embed.py's environment really has. An environment built before the CPU index was
-    # set (or while it was blocked) keeps its CUDA torch, so that one is thrown away and built again.
-    torch_build() { ls -d "$(uv cache dir)"/environments-v2/embed-*/lib/python*/site-packages/torch-*.dist-info 2>/dev/null \
-        | sed 's/.*torch-\(.*\)\.dist-info/\1/' | sort -u | paste -sd, -; }
-    uv run --quiet "$HERE/embed.py" --help >/dev/null; embed_ok=$?
-    if grep -qs "$TORCH_CPU" "$HOME/.config/uv/uv.toml" && [ -n "$(torch_build | tr ',' '\n' | grep -v '+cpu$')" ]; then
-        echo "embed.py has a CUDA torch ($(torch_build)): clearing uv's cache and installing the CPU build"
-        uv cache clean --quiet
-        uv run --quiet "$HERE/embed.py" --help >/dev/null; embed_ok=$?
-    fi
-    if [ $embed_ok -eq 0 ]; then ok "embed.py dependencies (torch $(torch_build), transformers, pillow)"
-    else miss "embed.py dependencies: \`uv run embed.py --help\` failed"; fi
+    # (embed.py.lock names the packages, so torch is PyPI's: on x86-64 Linux with CUDA libraries a container cannot use)
+    uv run --locked --quiet "$HERE/embed.py" --help >/dev/null; embed_ok=$?
+    if [ $embed_ok -eq 0 ]; then ok "embed.py dependencies (torch, transformers, pillow)"
+    else miss "embed.py dependencies: \`uv run --locked embed.py --help\` failed"; fi
     if uv run --quiet "$HERE/estate.py" --help >/dev/null; then ok "estate.py dependencies"
     else miss "estate.py dependencies: \`uv run estate.py --help\` failed"; fi
 fi
 
-# 4. the search model (1.4 GB), into the Hugging Face cache where embed.py looks for it. With it there,
+# 3. the search model (1.4 GB), into the Hugging Face cache where embed.py looks for it. With it there,
 #    HF_HUB_OFFLINE=1 can be set for sessions; without it, browsing works and typed search does not.
 #    HF_HUB_DISABLE_XET: plain HTTPS from huggingface.co and its CDN (us.aws.cdn.hf.co when this was
 #    written) instead of the Xet client, which needs further hosts a cloud network policy rarely allows.
@@ -70,7 +46,7 @@ else
     miss "search model $MODEL: download failed, so typed search will not work (allow huggingface.co and us.aws.cdn.hf.co): $(printf '%s' "${model_err:-uv is missing}" | tail -n 1)"
 fi
 
-# 5. exiftool, used only by `estate.py exif` when a real library is ingested
+# 4. exiftool, used only by `estate.py exif` when a real library is ingested
 if ! command -v exiftool >/dev/null && command -v apt-get >/dev/null; then
     SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo -n"
     $SUDO apt-get install -y -qq libimage-exiftool-perl >/dev/null 2>&1 \
@@ -83,4 +59,4 @@ echo "Photo Estate cloud setup:"
 printf '  %s\n' "${report[@]}"
 echo
 echo "Start the app on the demo library with:"
-echo "  cd photo-estate && uv run embed.py serve --demo --port 8767"
+echo "  cd photo-estate && uv run --locked embed.py serve --demo --port 8767"

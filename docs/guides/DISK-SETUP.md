@@ -60,7 +60,7 @@ machine's own disk. For example, on a Mac, connect to `smb://<nas>/photos` in Fi
 
 ```bash
 DB=~/estate/estate.db STORE=/Volumes/photos/store ./pull-drive.sh /Volumes/photos
-uv run embed.py --db ~/estate/estate.db serve --store /Volumes/photos/store
+uv run --locked embed.py --db ~/estate/estate.db serve --store /Volumes/photos/store
 ```
 
 The thumbnail cache follows the catalog (`~/estate/review/`), so browsing never waits on the

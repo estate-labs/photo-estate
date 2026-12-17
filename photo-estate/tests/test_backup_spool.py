@@ -64,7 +64,7 @@ def test_mounted_sync_then_unplugged_incremental_spool_then_mount_drain(tmp_path
     manifest_lines = (inbox / ".manifest").read_text().splitlines()
     assert len(manifest_lines) == 3
 
-    # 2. Drive is unplugged; new photo, new upload, and 3 new catalog backups arrive on home-compute
+    # 2. Drive is unplugged; new photo, new upload, and 3 new catalog backups arrive
     _write(src / "store" / "cc" / "dd" / ("b" * 64 + ".heic"), b"photo-2")
     _write(src / "iphone" / "m1" / "IMG_2.HEIC", b"upload-2")
     for idx in (2, 3, 4):

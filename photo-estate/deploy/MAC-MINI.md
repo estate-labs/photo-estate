@@ -13,10 +13,10 @@ with a USB disk and Tailscale. The same pieces exist everywhere:
 
 Change the label, user and paths in the plist to yours.
 
-My estate moved from a Linux laptop to the always-on Mac mini (`johns-mac-mini`, M1, 16 GB) on
+My estate moved from a Linux laptop to the always-on Mac mini (`<mac-host>`, M1, 16 GB) on
 2026-11-11. The photo app runs there as a launchd agent and is published to my tailnet only.
 
-**Open it:** `https://johns-mac-mini.<tailnet>.ts.net:8766`
+**Open it:** `https://<mac-host>.<tailnet>.ts.net:8766`
 
 ## The disk
 
@@ -59,7 +59,7 @@ Scripts run by hand need to be told, because their default is everything under o
 ```bash
 DB=~/estate/estate.db STORE=/Volumes/estate/store INBOX=/Volumes/estate/iphone CACHE=/Volumes/estate/review \
   ./photo-estate/ingest-iphone.sh ~/estate
-uv run photo-estate/faces.py --db ~/estate/estate.db run --store /Volumes/estate/store --cache /Volumes/estate/review
+uv run --locked photo-estate/faces.py --db ~/estate/estate.db run --store /Volumes/estate/store --cache /Volumes/estate/review
 ```
 
 ## The service
@@ -192,7 +192,7 @@ phone  --tailnet-->  mini :8768 (tailscale serve)
 | Log | `/var/log/photo-preview/preview.log` (a line for each branch and commit it shows; anyone on the mini can read it) |
 | Local port | `127.0.0.1:8768` |
 | Tailnet | `tailscale serve --bg --https=8768 http://127.0.0.1:8768` |
-| Open it | `https://johns-mac-mini.<tailnet>.ts.net:8768` |
+| Open it | `https://<mac-host>.<tailnet>.ts.net:8768` |
 
 "Newest" is by commit date, over every branch of the repository on GitHub, `main` included: so a
 session's branch from its first push until something newer is pushed, and `main` again once the branch
@@ -517,10 +517,10 @@ sqlite3 $DB "select id, status from agent_tasks where status in ('queued','runni
 
 # after the deploy and restart
 sqlite3 $DB "select id, name, kind from members where kind='agent'"       # the estate's agent, made at start
-uv run transcribe.py fetch                                                 # once: ~2.3 GB into ~/.cache/huggingface
+uv run --locked transcribe.py fetch                                                 # once: ~2.3 GB into ~/.cache/huggingface
 # make the recording on another Mac and copy it over: `say` over ssh writes an empty file
 # (laptop) say -o story.m4a --data-format=aac "This is Grandma at Thanksgiving in 1998." && scp story.m4a mini:/tmp/
-HF_HUB_OFFLINE=1 uv run transcribe.py file /tmp/story.m4a                  # prints the sentence back
+HF_HUB_OFFLINE=1 uv run --locked transcribe.py file /tmp/story.m4a                  # prints the sentence back
 ```
 
 Without the model, a recording is kept and its story says how to fetch it (`transcript_error`); the next recording

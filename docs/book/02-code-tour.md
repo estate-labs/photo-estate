@@ -169,6 +169,7 @@ photo-estate/                  the server and the web app (Python run with uv; n
   compare.html         226  a run of the model comparison: two unlabelled columns a search, a vote, and the report, at /compare
   app/estate.css        97  the stylesheet every page shares
   app/sw.js             38  service worker: the "can't reach your photos" page
+  app/practice-consent.js   the practice drive's pretend consent page (--sandbox only): its two buttons
   app/                      the script every page shares: native ES modules with JSDoc types, imported by
                             address (/app/dom.js), no bundler (issue #89, chapter 13):
     dom.js              19    $, $$, the one esc() (& < > " '), on, the icon's picture (MARK)
@@ -346,6 +347,7 @@ photo-estate/                  the server and the web app (Python run with uv; n
                             (which photos are screenshots, for the server's and the iPhone app's tests)
   pyproject.toml            dependency groups (core, ml, faces, places, tools, dev), pytest, ruff and pyright settings (chapter 17)
   uv.lock                   every dependency of those groups, pinned; CI installs from it (chapter 17)
+  <script>.py.lock          the same for embed, faces, ocr, transcribe and places, each on its own (`uv run --locked`)
   tools/             3,506  demo builder, screenshots, icons, benchmarks (bench_views.py: the member views on a
                             library of the real size), book site, aesthetics/, cloud-*.sh,
                             video_demo.py (a copy of the demo library with videos and Live Photos, chapter 17),
@@ -590,14 +592,14 @@ that the programs that send pages (`embed.py`, `faces.py`, `estate.py`, and the 
 Every script starts with a block like this:
 
 ```python
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --locked --script
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = ["torch", "transformers>=4.49", "pillow>=10.0", ...]
 # ///
 ```
 
-This is [PEP 723](https://peps.python.org/pep-0723/) inline script metadata. `uv run embed.py`
+This is [PEP 723](https://peps.python.org/pep-0723/) inline script metadata. `uv run --locked embed.py`
 reads the block, builds (and caches) a virtual environment with exactly those packages, and runs
 the script. Consequences:
 
@@ -605,6 +607,9 @@ the script. Consequences:
   (`photo-estate/pyproject.toml` and `uv.lock` exist for development only: one locked environment
   for pytest, ruff, pyright and CI, [chapter 17](17-testing-and-demo.md#one-command-pytest-ruff-and-ci). A
   script with a header still ignores them and builds its own environment.)
+- The five scripts with the most packages (`embed.py`, `faces.py`, `ocr.py`, `transcribe.py`, `places.py`) each
+  have a **lock** beside them (`embed.py.lock`): the exact version and hash of every package, for Linux and macOS.
+  With `--locked`, `uv` installs those and refuses to start when the lock does not match the header.
 - Each script has the **dependencies it needs and no more**. `estate.py` needs only Pillow, so
   ingesting a library never installs PyTorch (about 2 GB). `faces.py` uses `onnxruntime`, which is
   far lighter than PyTorch, for the same reason.
