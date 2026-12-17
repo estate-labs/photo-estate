@@ -122,7 +122,7 @@ jobs:
               )
               web_run = any_match(r"^(photo-estate/app/|photo-estate/[^/]+\.html$|\.github/workflows/ci\.yml$)")
               book_run = any_match(r"^(docs/book/|docs/screenshots/|photo-estate/tools/build_book\.py$|photo-estate/tools/book_site/|\.github/workflows/(ci|book)\.yml$)")
-              # Run iOS tests on johns-mac-mini whenever anything under ios/ (or ci.yml) changes.
+              # Run iOS tests on the Mac mini whenever anything under ios/ (or ci.yml) changes.
               ios_run = any_match(r"^(ios/|\.github/workflows/ci\.yml$)")
 
               # TLC reads only specs/*.tla and specs/*.cfg; harness changes re-run every model.

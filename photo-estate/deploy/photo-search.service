@@ -1,4 +1,4 @@
-# The photo app on a Linux PC (home-compute), as a systemd user service: the Linux twin of
+# The photo app on a Linux PC, as a systemd user service: the Linux twin of
 # com.jflam.photo-search.plist. HOME-COMPUTE.md says how to install it.
 #
 #   mkdir -p ~/.config/systemd/user && cp photo-estate/deploy/photo-search.service ~/.config/systemd/user/

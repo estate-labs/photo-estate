@@ -14,8 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE="${AESTHETICS_CACHE:-$HOME/Library/Caches/photo-estate-aesthetics}"
 SRC="$CACHE/round2"
 DEST="${ROUND3_DIR:-$CACHE/round3}"
-REMOTE=johns-mac-mini
-SSH_OPTS=(-o HostKeyAlias=johns-mac-mini -o HostName=100.100.132.37)
+REMOTE="${AESTHETICS_REMOTE:?the mini, as ssh knows it (its address belongs in ~/.ssh/config)}"
 SEED=47
 
 die() { echo "fetch_round3: $*" >&2; exit 1; }
@@ -29,7 +28,7 @@ ln -sf "$SRC/sample.npz" "$DEST/sample.npz"
 ln -sf "$SRC/teacher.csv" "$DEST/teacher.csv"
 
 # 2. what the library hides now
-ssh "${SSH_OPTS[@]}" "$REMOTE" 'python3 -c "
+ssh "$REMOTE" 'python3 -c "
 import sqlite3
 con = sqlite3.connect(\"file:/Volumes/estate/estate.db?mode=ro\", uri=True, timeout=60)
 print(\"\\n\".join(sorted(r[0] for r in con.execute(\"SELECT DISTINCT sha256 FROM hidden\"))))"' > "$DEST/hidden.txt.tmp" \
@@ -46,7 +45,7 @@ done
 "$HERE/round2_pairs.py" "$DEST" --seed "$SEED" "${EXCLUDE[@]}"
 
 # 4. images: only the needed ones
-rsync -t --partial -e "ssh ${SSH_OPTS[*]}" \
+rsync -t --partial \
   --files-from="$DEST/needed.txt" "$REMOTE:aesthetic-20k/img/" "$DEST/img/"
 
 uv run --quiet --with pillow python - "$DEST" <<'PY'

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Append-only backup of Photo Estate from home-compute (/mnt/data/photo-estate) to johns-mac-mini's
+# Append-only backup of Photo Estate from the Linux PC (/mnt/data/photo-estate) to the Mac mini's
 # external 8 TB drive (/Volumes/estate), with automatic failover to an internal-SSD inbox when the
 # external drive is unplugged.
 #
@@ -20,7 +20,13 @@ set -euo pipefail
 
 SRC=${SRC:-/mnt/data/photo-estate}
 DB=${DB:-$HOME/estate/estate.db}
-REMOTE=${REMOTE-johns-mac-mini}            # empty string = local test mode
+# The backup computer's SSH name: REMOTE in the environment, or in this file (REMOTE=<name>). Empty: local test mode.
+CONF=${BACKUP_CONF:-$HOME/.config/photo-estate/backup.env}
+if [[ -z "${REMOTE+set}" && -f "$CONF" ]]; then
+  REMOTE=$(sed -n 's/^REMOTE=//p' "$CONF" | tail -n 1)
+  [[ -n "$REMOTE" ]] || unset REMOTE
+fi
+: "${REMOTE?name the backup computer: REMOTE=<ssh name> in $CONF}"
 REMOTE_DRIVE=${REMOTE_DRIVE:-/Volumes/estate}
 REMOTE_INBOX=${REMOTE_INBOX:-estate-backup-inbox}
 REMOTE_DRAIN=${REMOTE_DRAIN:-'$HOME/.local/bin/drain-estate-inbox.sh'}

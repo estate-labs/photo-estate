@@ -1,12 +1,12 @@
-# Moving the estate to a Linux PC with an NVIDIA GPU (home-compute)
+# Moving the estate to a Linux PC with an NVIDIA GPU
 
-The estate's next home is `home-compute`: a Threadripper 1950X (16 cores, 32 threads), 62 GB of memory, an
+The estate's next home is a Linux PC (`<linux-host>` below): a Threadripper 1950X (16 cores, 32 threads), 62 GB of memory, an
 RTX 2080 (8 GB), two 1 TB NVMe disks, Omarchy (Arch Linux). It replaces the Mac mini ([MAC-MINI.md](MAC-MINI.md)),
 which keeps running the real app until the last step below. This page is what was found and set up on
 2026-11-24, what the GPU does for the app, and the steps of the move that are still to do.
 
 **Where it stands (2026-12-04):** the real app runs here on an internal 8 TB NAS HDD (`/mnt/data`), with the
-8 TB external HDD on `johns-mac-mini` (`/Volumes/estate`) kept up to date as the automated backup.
+8 TB external HDD on `<mac-host>` (`/Volumes/estate`) kept up to date as the automated backup.
 
 - **Photos and what sits beside them:** `/mnt/data/photo-estate` (8 TB internal HDD, btrfs `compress=zstd:3`, label
   `data`): `store` (641.8 GB / 136,098 files, every file SHA-256 verified against its filename: 0 bad), `review`,
@@ -14,29 +14,30 @@ which keeps running the real app until the last step below. This page is what wa
 - **Catalog:** `~/estate/` (`estate.db`, `intake.db`, `sync-feed-<id>.db` and the small files) on NVMe.
 - **Thumbnails, previews, streams:** `~/.cache/photo-estate/thumbs` on NVMe.
 - **Automated backup with unplugged failover:** `photo-backup.timer` (daily 03:30) runs
-  [backup-to-mini.sh](backup-to-mini.sh) on `home-compute`:
-  - When `/Volumes/estate` is mounted on `johns-mac-mini`: drains any spooled files from `~/estate-backup-inbox`,
+  [backup-to-mini.sh](backup-to-mini.sh) on `<linux-host>`, with the mini's SSH name as `REMOTE=<mac-host>` in
+  `~/.config/photo-estate/backup.env`:
+  - When `/Volumes/estate` is mounted on `<mac-host>`: drains any spooled files from `~/estate-backup-inbox`,
     directly append-only rsyncs (`--ignore-existing`) `store/`, `iphone/`, and `catalog-backups/`, and updates the
     confirmed manifest (`~/estate-backup-inbox/.manifest`).
   - When `/Volumes/estate` is unplugged: computes the exact incremental delta against the last confirmed manifest
-    (`comm -23`) and spools **only** the new files onto `johns-mac-mini`'s internal SSD (`~/estate-backup-inbox/`,
+    (`comm -23`) and spools **only** the new files onto `<mac-host>`'s internal SSD (`~/estate-backup-inbox/`,
     guarded by `MIN_INBOX_FREE_GB=50`, capping spooled `catalog-backups/` to the latest 3 snapshots).
-  - When `/Volumes/estate` is plugged back into `johns-mac-mini`, two mechanisms auto-drain `~/estate-backup-inbox`
+  - When `/Volumes/estate` is plugged back into `<mac-host>`, two mechanisms auto-drain `~/estate-backup-inbox`
     onto the external drive and refresh the manifest:
-    1. `photo-backup-drain.timer` on `home-compute` (every 5 minutes, only active while
+    1. `photo-backup-drain.timer` on `<linux-host>` (every 5 minutes, only active while
        `~/.local/state/estate-inbox-pending` exists) runs `backup-to-mini.sh --drain-only` over SSH.
     2. LaunchAgent [com.jflam.estate-backup-drain.plist](com.jflam.estate-backup-drain.plist) (`StartOnMount = true`)
-       on `johns-mac-mini` invokes [drain-estate-inbox.sh](drain-estate-inbox.sh) directly on mount (instantaneous
+       on `<mac-host>` invokes [drain-estate-inbox.sh](drain-estate-inbox.sh) directly on mount (instantaneous
        once `/bin/bash` has macOS Removable Volumes / Full Disk Access permission).
 - **The service** is installed and enabled (`systemctl --user status photo-search`), and `tailscale serve`
-  publishes it at `https://home-compute.<tailnet>.ts.net:8766`.
+  publishes it at `https://<linux-host>.<tailnet>.ts.net:8766`.
 - **The mini's app is stopped and disabled** (`launchctl disable gui/$(id -u)/com.jflam.photo-search`), so a
   restart of the mini does not bring up a second app on the old catalog. Its catalog and disk are as they were
-  at 17:56; the copies taken then are in `~/photo-estate-lab/move-to-home-compute-20261124-1756` there. To go
+  at 17:56; the copies taken then are in `~/photo-estate-lab/move-to-<linux-host>-20261124-1756` there. To go
   back: `launchctl enable ...`, then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jflam.photo-search.plist`
   (anything added here since is not on the mini).
-- **The phone** (build 21) and the tailnet's grants point at `https://home-compute.<tailnet>.ts.net:8766` for now.
-- **A stable name, not yet working:** the estate has its own Tailscale node, `photo-estate` (`100.100.55.3`), a
+- **The phone** (build 21) and the tailnet's grants point at `https://<linux-host>.<tailnet>.ts.net:8766` for now.
+- **A stable name, not yet working:** the estate has its own Tailscale node, `photo-estate`, a
   second, userspace `tailscaled` here ([photo-estate-node.service](photo-estate-node.service), state in
   `~/.local/state/photo-estate-node`; its CLI is `tailscale --socket=$HOME/.local/state/photo-estate-node/tailscaled.sock`).
   The plan is that the app is published on that node and every phone points at
@@ -61,7 +62,7 @@ The sections below are as written before the copy; section 1 describes the route
 
 | | |
 |---|---|
-| Reach it | `ssh home-compute` over Tailscale (`100.75.32.92`) |
+| Reach it | `ssh <linux-host>` over Tailscale |
 | OS | Omarchy (Arch), kernel 7.2, systemd 262; `sudo` asks for a password, so root steps are the owner's |
 | GPU | RTX 2080, driver 615.78, CUDA 13.4; the desktop (Hyprland) holds about 1.8 GB of its 8 GB |
 | Disks | `nvme0n1`: the system, btrfs under LUKS, 858 GB free. `nvme1n1`: 931 GB, one partition, no filesystem |
@@ -69,18 +70,16 @@ The sections below are as written before the copy; section 1 describes the route
 | Not there | `exiftool` until the owner installed it (`sudo pacman -S perl-image-exiftool`; Arch puts it in `/usr/bin/vendor_perl`, which the service file has on its PATH and an SSH shell does not); no CUDA or cuDNN system packages, and none are needed (below) |
 | Code | `~/src/photo-estate`, cloned from GitHub over HTTPS (the repository is public). It has no GitHub key: it can pull, not push |
 
-The mini and home-compute cannot open SSH to each other over Tailscale: the tailnet's policy allows neither
-direction. Since 2026-11-24 both are on the same switch (`192.168.20.x`; the mini's Ethernet is
-`192.168.20.76`), and home-compute can open SSH to the mini there (115 MB/s measured); its own firewall (`ufw`)
-refuses the other direction. Before that the mini's Ethernet was on the gateway's `192.168.1.x` network, which
-home-compute could not reach, and its Wi-Fi address (`192.168.20.32`) is not reachable from the wired side.
+The mini and the Linux PC cannot open SSH to each other over Tailscale: the tailnet's policy allows neither
+direction. Since 2026-11-24 both are on the same switch, and the Linux PC can open SSH to the mini over its
+Ethernet address there (115 MB/s measured), not over its Wi-Fi one; the other direction is closed.
 
 ## What runs on the GPU
 
 Nothing is installed system-wide for it. Each script's own environment brings the CUDA libraries it needs
 (PyTorch's wheel, and `onnxruntime-gpu[cuda,cudnn]`); only NVIDIA's driver comes from the system.
 
-| Work | How | Measured on home-compute |
+| Work | How | Measured on the Linux PC |
 |---|---|---|
 | A typed search (`encoder.py`) | PyTorch on CUDA: `--device auto` picks it | 6 ms a query; 85 ms on its CPU; 18 ms on the mini's GPU. The vectors agree to a cosine of 1.0 |
 | Embedding photos (`embed.py run`) | the same | 57 photos a second on the 104 demo photos, the model's start included; 6 on its CPU |
@@ -165,7 +164,7 @@ The tailnet's policy needs the grants the mini has, for this computer: the phone
 
 - **The estate's agent's sign-in** (`~/.config/photo-estate/agent.env` on the mini) and the member agents'
   bindings (MAC-MINI.md, phases 7 and 8).
-- **The phone and every bookmark** point at `johns-mac-mini.<tailnet>.ts.net:8766`: the iPhone app's server
+- **The phone and every bookmark** point at `<mac-host>.<tailnet>.ts.net:8766`: the iPhone app's server
   address changes, or the name moves.
 - **The cloud preview** (port 8768, its own user and firewall) and **the demo** (port 8767): the scripts in
   this folder are written for macOS (`launchd`, `pf`, `dscl`).

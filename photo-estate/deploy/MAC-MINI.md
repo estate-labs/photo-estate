@@ -13,10 +13,10 @@ with a USB disk and Tailscale. The same pieces exist everywhere:
 
 Change the label, user and paths in the plist to yours.
 
-My estate moved from a Linux laptop to the always-on Mac mini (`johns-mac-mini`, M1, 16 GB) on
+My estate moved from a Linux laptop to the always-on Mac mini (`<mac-host>`, M1, 16 GB) on
 2026-11-11. The photo app runs there as a launchd agent and is published to my tailnet only.
 
-**Open it:** `https://johns-mac-mini.<tailnet>.ts.net:8766`
+**Open it:** `https://<mac-host>.<tailnet>.ts.net:8766`
 
 ## The disk
 
@@ -192,7 +192,7 @@ phone  --tailnet-->  mini :8768 (tailscale serve)
 | Log | `/var/log/photo-preview/preview.log` (a line for each branch and commit it shows; anyone on the mini can read it) |
 | Local port | `127.0.0.1:8768` |
 | Tailnet | `tailscale serve --bg --https=8768 http://127.0.0.1:8768` |
-| Open it | `https://johns-mac-mini.<tailnet>.ts.net:8768` |
+| Open it | `https://<mac-host>.<tailnet>.ts.net:8768` |
 
 "Newest" is by commit date, over every branch of the repository on GitHub, `main` included: so a
 session's branch from its first push until something newer is pushed, and `main` again once the branch

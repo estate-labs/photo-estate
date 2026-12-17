@@ -1006,7 +1006,7 @@ left out. What is still to do is the owner's, or waits on him:
    installing, open the app once: until it has read its upload policy the extension sends nothing. The
    phone's recorder, the upload extension's new routing and PhotoKit's screenshot mark have never run on
    a device or the simulator; only their rules are unit-tested.
-4. **The owner's laptop agent is waiting to be allowed**: "An agent connected as you from drbeast" is in
+4. **The owner's laptop agent is waiting to be allowed**: "An agent connected as you from my laptop" is in
    his inbox, and must be allowed from another device (his phone). Until then Claude Code on the laptop
    can read the estate and not write, and it no longer has the task tools (ask the estate's agent from
    the Changes page).
