@@ -1,7 +1,7 @@
 /* Photo Estate on the web: one look, shared by every page (search, people, library info, duplicate review).
    It is the iPhone app's look (ios/PhotoEstate/Design.swift), and comes from the icon: ink, paper, and a low sun.
 
-   - Photos are the interface, so surfaces are quiet: warm paper in the light, near-black ink in the dark.
+   - Photos are the interface, so surfaces are quiet: cool paper in the light, near-black ink in the dark.
    - One colour, the sun, marks what is chosen, alive, or waiting for you. Nothing else is coloured
      (green and red appear only where a choice is literally keep or drop).
    - One typeface, the system's. Words that name a time or a place are set heavier than the controls around them.
@@ -113,7 +113,7 @@ input::placeholder { color: var(--muted); }
 .blank .btn { margin-top: 22px; }
 
 /* the bar at the top of every page but the library itself: a way back, and where you are */
-.topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; min-height: 60px;
+.topbar { position: sticky; top: var(--estate-bar-h, 0px); z-index: 10; display: flex; align-items: center; gap: 10px; min-height: 60px;
   padding: calc(10px + env(safe-area-inset-top)) calc(var(--pad) + env(safe-area-inset-right)) 10px calc(var(--pad) - 10px + env(safe-area-inset-left));
   background: color-mix(in srgb, var(--paper) 84%, transparent);
   -webkit-backdrop-filter: saturate(1.5) blur(20px); backdrop-filter: saturate(1.5) blur(20px); }
@@ -157,5 +157,4 @@ input::placeholder { color: var(--muted); }
 .story .clip .clock { color: var(--muted); font-size: 13.5px; font-weight: 600; }
 @keyframes beat { 50% { opacity: .35; } }
 
-@media (min-width: 760px) { html.estate-rail-ready .lbar { left: var(--estate-rail-w, 52px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
