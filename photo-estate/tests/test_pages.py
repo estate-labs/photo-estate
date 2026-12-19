@@ -229,3 +229,15 @@ def test_every_server_that_sends_a_page_sends_its_modules():
     for server, page in (("faces.py", "people.html"), ("estate.py", "review.html"), ("intake/server.py", "setup.html"),
                          ("photo_app.py", "search.html")):
         assert "pages.module(" in (ROOT / server).read_text(), f"{server} sends {page} but not the modules it imports"
+
+
+def test_estate_nav_bar_integration_css():
+    """Sticky sub-page topbar clears the fixed Estate bar, obsolete left-rail offset is gone,
+    and inline [data-estate-nav] slots stay single-row flex items."""
+    css = (ROOT / "app" / "estate.css").read_text()
+    assert ".topbar { position: sticky; top: var(--estate-bar-h, 0px);" in css
+    assert "estate-rail-w" not in css and "estate-rail-ready" not in css
+
+    search_html = (ROOT / "search.html").read_text()
+    assert "[data-estate-nav] { display: inline-flex; align-items: center; gap: 6px; flex: none; }" in search_html
+    assert "[data-estate-nav]:empty { display: none; }" in search_html

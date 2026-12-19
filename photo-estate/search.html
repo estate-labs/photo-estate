@@ -53,9 +53,11 @@ body { min-height: 100dvh; }
 .lbar::before { content: ""; position: absolute; inset: 0 0 -18px; z-index: -1; pointer-events: none;
   background: linear-gradient(var(--paper), color-mix(in srgb, var(--paper) 85%, transparent) 60%, transparent); }
 .lbar > * { pointer-events: auto; }
-.lbar .sp { flex: 1; pointer-events: none; }
-.scale { display: flex; padding: 3px; border-radius: 999px; }
-.scale button { height: 34px; padding: 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 500; color: var(--ink);
+.lbar .sp { flex: 1; min-width: 0; pointer-events: none; }
+[data-estate-nav] { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+[data-estate-nav]:empty { display: none; }
+.scale { display: flex; flex: none; padding: 3px; border-radius: 999px; }
+.scale button { height: 34px; padding: 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 500; color: var(--ink); white-space: nowrap;
   transition: background .2s var(--ease), color .2s; }
 .scale button.on { background: var(--sun-lit); color: var(--on-sun); }
 .scale button.has-chev { display: inline-flex; align-items: center; gap: 4px; }
@@ -558,7 +560,16 @@ button.vrow:hover, .vcard > button.vrow:hover { background: var(--vwell-2); }
   .v.info .v-strip { left: 50%; max-width: calc(100% - 28px); }
   .head h1 { font-size: 28px; }
 }
-@media (max-width: 420px) { .scale button { padding: 0 12px; } }
+@media (max-width: 720px) {
+  .lbar { flex-wrap: wrap; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 4px calc(12px + env(safe-area-inset-left)); }
+  .lbar .sp { display: none; }
+  .lbar .caps { margin-left: auto; flex: none; }
+  .lbar .caps .round { width: 34px; height: 36px; }
+  .lbar .scale button { height: 32px; padding: 0 9px; font-size: 13px; }
+  #libTab main, #libTab .periods { padding-top: calc(96px + env(safe-area-inset-top)); }
+  .srow { gap: 6px; padding-left: calc(12px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
+}
+@media (max-width: 420px) { .lbar .scale button { padding: 0 8px; font-size: 12.5px; } .lbar .caps .round { width: 32px; } }
 @media (pointer: coarse) { .search kbd { display: none; } }
 </style>
 </head>
