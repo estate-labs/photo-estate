@@ -348,13 +348,14 @@ def test_visual_first_ocr_and_life_stage_born_filter(tmp_path):
     assert res["text"] == ""
     assert any(f.startswith("age:baby (2003-2005)") for f in res["filters"])
 
-    # 4. "matthew teen" narrows to 2016-2023 and strips "teen" from visual text
-    st, body, *_ = b.handle("GET", "/api/search", {"q": ["matthew teen"]}, {}, {})
-    assert st == 200
-    res = json.loads(body)
-    assert [r["sha"] for r in res["results"]] == [sha_bookstore]
-    assert res["text"] == ""
-    assert any(f.startswith("age:teen (2016-2023)") for f in res["filters"])
+    # 4. "matthew teen" and "matthew as a teenager" narrow to 2016-2023 and strip life-stage + "as a" filler
+    for q_teen in ("matthew teen", "matthew as a teenager"):
+        st, body, *_ = b.handle("GET", "/api/search", {"q": [q_teen]}, {}, {})
+        assert st == 200
+        res = json.loads(body)
+        assert [r["sha"] for r in res["results"]] == [sha_bookstore]
+        assert res["text"] == ""
+        assert any(f.startswith("age:teen (2016-2023)") for f in res["filters"])
 
     # 5. 'matthew "baby"' finds photos of Matthew containing the written word "baby" (the 2017 bookstore photo!)
     st, body, *_ = b.handle("GET", "/api/search", {"q": ['matthew "baby"']}, {}, {})

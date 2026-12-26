@@ -68,7 +68,7 @@ LIFE_STAGES: dict[str, tuple[int, int, str]] = {
 # only when capitalized ("Sunny's" too). People: photos with all of them; places: any of them.
 joiners = {"\0": {"and", "&", "+", "with", ","}, "\1": {"in", "at", "from", "near", "around", "to", "and", "or", ","}}
 filler = {"photo", "photos", "picture", "pictures", "pic", "pics", "of", "the", "all", "show", "me", "find",
-          "trip", "trips", "visit"}
+          "trip", "trips", "visit", "as", "a", "an"}
 
 # Query-string keys the query log leaves out: paging and view options, not what was asked
 unlogged = {"cursor", "limit", "dedupe", "shots", "ev", "sha", "pos"}
