@@ -323,6 +323,7 @@ class Browse:
                 applied.append(f"text:{tf.strip()}")
         if text_filters:
             masks["text"] = np.logical_and.reduce([self._text_mask(c, tf) for tf in text_filters])
+        orig_text = text
         names, places, rest = read_words(c, text, self.known(v))
         if (names or places) and (qs.get("names") or ["1"])[0] != "0":
             if names:
@@ -337,16 +338,70 @@ class Browse:
                 *(names if "names" in masks else []),
                 *c.resolve_people(typed_people),
             ]))
-            if len(target_people) == 1 and (born := self._born_of(c, target_people[0])):
-                for tok in re.findall(r"[a-z]+", text.lower()):
-                    if tok in LIFE_STAGES:
+            if target_people:
+                born_map = {p: b for p in target_people if (b := self._born_of(c, p))}
+                if born_map:
+                    for tok in re.findall(r"[a-z]+", text.lower()):
+                        if tok not in LIFE_STAGES:
+                            continue
                         min_m, max_m, label = LIFE_STAGES[tok]
-                        if (span := _life_stage_range(c, born, min_m, max_m)) is not None:
+                        chosen = self._pick_life_stage_person(c, orig_text, target_people, tok, born_map, masks, min_m, max_m)
+                        if chosen and (span := _life_stage_range(c, born_map[chosen], min_m, max_m)) is not None:
                             lo_ym, hi_ym, years = span
                             masks["life_stage"] = (c.ym >= lo_ym) & (c.ym <= hi_ym)
                             applied.append(f"age:{label} ({years})")
+                            rem_toks = [t for t in re.split(r"\s+", text) if t and re.sub(r"[^a-z]", "", t.lower()) != tok]
+                            rem_text = " ".join(rem_toks).strip(" ,")
+                            everything = filler | joiners["\0"] | joiners["\1"]
+                            text = "" if not rem_text or all(t.lower() in everything for t in rem_text.split()) else rem_text
                         break
         return masks, text, applied, scope or typed_scope, names, places, typed_people
+
+    def _pick_life_stage_person(
+        self,
+        c: Catalog,
+        orig_text: str,
+        target_people: list[str],
+        stage_tok: str,
+        born_map: dict[str, str],
+        masks: dict,
+        min_m: int,
+        max_m: int,
+    ) -> str | None:
+        """Choose which person a life-stage word ('baby', 'toddler', 'kid', 'teen', ...) applies to.
+        Single person -> that person; multiple people -> prefer the person immediately adjacent to the
+        life-stage word (e.g. 'baby Ben and Carolyn'), else the only person with a known birth date,
+        else the unique person whose life-stage window overlaps the co-appearing people."""
+        if len(target_people) == 1:
+            p = target_people[0]
+            return p if p in born_map else None
+        # 1. Adjacency in the original query ("baby Ben and Carolyn", "Ben baby and Carolyn")
+        for m in c.word_re.finditer(orig_text):
+            who = m.group("who")
+            if not who:
+                continue
+            val = c.who.get(who.lower())
+            if val not in born_map:
+                continue
+            before = re.findall(r"[a-z]+", orig_text[:m.start()].lower())
+            after = re.findall(r"[a-z]+", orig_text[m.end():].lower())
+            if (before and before[-1] == stage_tok) or (after and after[0] == stage_tok):
+                return val
+        # 2. Only one of the mentioned people has a known birth date
+        if len(born_map) == 1:
+            return next(iter(born_map))
+        # 3. Disambiguate by which candidate actually overlaps the combined person mask
+        base = masks.get("names")
+        if base is not None:
+            viable = []
+            for p, born in born_map.items():
+                if (span := _life_stage_range(c, born, min_m, max_m)) is not None:
+                    lo_ym, hi_ym, _ = span
+                    if (base & (c.ym >= lo_ym) & (c.ym <= hi_ym)).any():
+                        viable.append(p)
+            if len(viable) == 1:
+                return viable[0]
+        return None
 
     def _born_of(self, c: Catalog, name: str) -> str | None:
         """Look up a person's `born` ('YYYY' or 'YYYY-MM'), refreshing from SQLite every 15s so /people edits take effect immediately."""
@@ -489,6 +544,7 @@ class Browse:
         t = time.time()
         limit = int_param(qs, "limit", 120, min=1, max=500)        # http_util.HTTPError 400 when not a number
         start = int_param(qs, "cursor", 0, min=0)
+        per_event = int_param(qs, "per_event", 0, min=0, max=100)
         masks, text, applied, scope, names, places, typed_people = self.select(v, qs)
         deduped = view_masks(v, qs, masks, text, path == "/api/similar")
         mask = v.combine(masks)
@@ -535,6 +591,18 @@ class Browse:
             return np.argsort(-sims)[: int(np.isfinite(sims).sum())]
 
         order = self.remember(key, ranked, v.member)
+        if per_event > 0 and len(order):
+            ev_seen: Counter = Counter()
+            ev_arr = c.event_of
+            kept_idx = []
+            for idx in order.tolist():
+                ev_id = ev_arr[idx]
+                if ev_id is not None:
+                    if ev_seen[ev_id] >= per_event:
+                        continue
+                    ev_seen[ev_id] += 1
+                kept_idx.append(idx)
+            order = np.asarray(kept_idx, dtype=order.dtype)
         results, hidden, nxt = v.take(order, start, limit, one("dedupe", "1") == "1" and not deduped)
         if text and path != "/api/similar" and any(r.get("kind") == "video" for r in results):
             vec = self.text_vec(text)     # where in each video the words match best: the viewer starts there
@@ -556,9 +624,10 @@ class Browse:
                    "scope": scope, "sort": sort, "ms": round((time.time() - t) * 1000)})
 
     def ui_search(self, q: str, *, sort: str = "", limit: int = 20, offset: int = 0, dedupe: bool = True,
-                  member: int | None = None) -> dict:
+                  member: int | None = None, per_event: int | None = None, kind: str | None = None,
+                  date_from: str | None = None, date_to: str | None = None, screenshots: bool | None = None) -> dict:
         """The web search bar's exact /api/search mechanism for MCP (estate_mcp.py): query parser, view masks,
-        OCR boost, best_window, burst dedupe, and in-memory result cache, all through live.visible_for(member)."""
+        OCR boost, best_window, burst dedupe, per_event cap, and in-memory result cache, all through live.visible_for(member)."""
         v = self.live.visible_for(member)
         qs: dict[str, list[str]] = {
             "q": [q],
@@ -568,6 +637,16 @@ class Browse:
         }
         if sort:
             qs["sort"] = [sort]
+        if per_event is not None and int(per_event) > 0:
+            qs["per_event"] = [str(int(per_event))]
+        if kind in ("photo", "video"):
+            qs["kind"] = [kind]
+        if date_from:
+            qs["from"] = [str(date_from)]
+        if date_to:
+            qs["to"] = [str(date_to)]
+        if screenshots is False:
+            qs["shots"] = ["0"]
         code, body, *_ = self.search(v, "/api/search", qs, {})
         data = json.loads(body)
         if code >= 400:

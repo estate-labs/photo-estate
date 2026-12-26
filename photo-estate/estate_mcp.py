@@ -226,27 +226,27 @@ SEARCH = {
     "query": {"type": "string", "description": "What the photo shows, in plain words. Without it, photos come newest first with no score."},
     "min_score": {"type": "number", "description": "Keep photos scoring at least this. Without it, the app's own rule: near the best match and above its floor."},
     "order": {"type": "string", "enum": ["match", "best"],
-              "description": "'best': the best photos first, by the library's own quality score (how good a photograph it is, not how well it matches); each photo's `score` is then that quality. Default 'match': by the query, or newest first without one."},
+              "description": "'best': the best photos first, by the library's aesthetic quality + taste scorers (top-tier photos carry tier='top' with a taste score, distinct from favorite). Default 'match': by the query, or newest first without one."},
     **FILTERS,
 }
 SEARCH_BAR = {
     "search_bar": {"type": "string",
-                   "description": "Run the Photo Estate web search bar's exact query engine (natural parsing of names, places, years, life stages like baby/toddler/kid/teen via birth dates, facets like is:fav, visual SigLIP 2 ranking, and burst deduplication) in milliseconds. Quote words (e.g. '\"costco\"' or 'text:costco') to search text written inside photos (books, signs, receipts, screenshots). Returns compact rows and a `view` link."},
+                   "description": "Run the Photo Estate web search bar's exact query engine (natural parsing of names, places, years, life stages like baby/toddler/kid/teen via birth dates — including multi-person queries like 'baby Ben and Carolyn', facets like is:fav, visual SigLIP 2 ranking, burst deduplication, and optional per_event/kind/date_from/date_to/screenshots) in milliseconds. Quote words (e.g. '\"costco\"' or 'text:costco') to search text written inside photos. Returns compact rows and a ready `view` link."},
     "sort": {"type": "string", "enum": ["match", "best", "new", "old"],
              "description": "Sort order when using `search_bar` (default: the search bar's own default, or 'best' if `order: 'best'`)."},
     "compact": {"type": "boolean",
-                "description": "true returns compact photo rows (id, date, place, people, desc, event, camera, quality, faces) without verbose source_path/ocr/albums so pages stay small. Defaults to true for `search_bar`, false otherwise."},
+                "description": "true returns compact photo rows (id, date, place, people, desc, event, camera, quality/tier/taste, faces) without verbose source_path/ocr/albums so pages stay small. Defaults to true for `search_bar`, false otherwise."},
     "max_faces": {"type": "integer",
                   "description": "Keep only photos with at most this many detected faces (e.g. 6 to exclude large crowd shots)."},
     "per_event": {"type": "integer",
-                  "description": "Keep at most this many photos from the same event (e.g. 1 for distinct moments)."},
+                  "description": "Keep at most this many photos from the same event (e.g. 1 or 2 for distinct moments)."},
 }
 PAGE = {
     "limit": {"type": "integer", "description": "How many photos to list (default 20, at most 200). The summary always covers every match."},
     "offset": {"type": "integer", "description": "Skip this many, to see further down the ranking."},
 }
 COMPACT_FIELDS = ("id", "date", "place", "people", "desc", "event", "trip", "camera", "favorite", "kind", "seconds",
-                  "quality", "score", "faces", "section", "reason")
+                  "tier", "taste", "quality", "score", "faces", "section", "reason")
 
 
 def _date_in_range(date_str: str, date_from: str | None, date_to: str | None) -> bool:
@@ -428,6 +428,13 @@ class Tools:
                 continue
             if scores is not None:
                 row["score"] = scores[i]
+            raw_q = row.get("quality")
+            if isinstance(raw_q, (int, float)) and raw_q >= 1000.0:
+                row["tier"] = "top"
+                row["taste"] = round(float(raw_q) - 1000.0, 3)
+                row.pop("quality", None)
+                if isinstance(row.get("score"), (int, float)) and row["score"] >= 1000.0:
+                    row["score"] = row["taste"]
             if sha in faces:
                 row["faces"], row["named_faces"] = faces[sha]
             if compact:
@@ -493,15 +500,23 @@ class Tools:
         at = max(0, int(args.get("offset") or 0))
         compact = True if args.get("compact") is None else bool(args.get("compact"))
         dedupe = True if args.get("distinct") is None else bool(args.get("distinct"))
-        has_post = args.get("max_faces") is not None or args.get("per_event") is not None
-        fetch_offset = 0 if has_post else at
-        fetch_limit = min(500, max((at + limit) * 6, 120)) if has_post else limit
-        got = self.app.ui_search(q, sort=sort, limit=fetch_limit, offset=fetch_offset, dedupe=dedupe, member=cx.viewer)
+        per_event = int(args["per_event"]) if args.get("per_event") is not None else None
+        kind = str(args["kind"]) if args.get("kind") in ("photo", "video") else None
+        date_from = str(args["date_from"]).strip() if args.get("date_from") else None
+        date_to = str(args["date_to"]).strip() if args.get("date_to") else None
+        screenshots = args.get("screenshots") if isinstance(args.get("screenshots"), bool) else None
+        has_max_faces = args.get("max_faces") is not None
+        fetch_offset = 0 if has_max_faces else at
+        fetch_limit = min(500, max((at + limit) * 6, 120)) if has_max_faces else limit
+        got = self.app.ui_search(
+            q, sort=sort, limit=fetch_limit, offset=fetch_offset, dedupe=dedupe, member=cx.viewer,
+            per_event=per_event, kind=kind, date_from=date_from, date_to=date_to, screenshots=screenshots,
+        )
         results = got.get("results") or []
         desc_by_sha = {r["sha"]: r["desc"] for r in results if r.get("sha") and r.get("desc")}
         shas = [r["sha"] for r in results if r.get("sha")]
-        if has_post:
-            shas, _ = self._apply_diversity(shas, None, args, cx)
+        if has_max_faces:
+            shas, _ = self._apply_diversity(shas, None, {"max_faces": args["max_faces"]}, cx)
             page_shas = shas[at:at + limit]
             next_offset = at + limit if at + limit < len(shas) else None
         else:
@@ -515,6 +530,16 @@ class Tools:
         view_qs: list[tuple[str, str]] = [("q", q)] if q else []
         if sort:
             view_qs.append(("sort", sort))
+        if per_event and per_event > 0:
+            view_qs.append(("per_event", str(per_event)))
+        if date_from:
+            view_qs.append(("from", date_from))
+        if date_to:
+            view_qs.append(("to", date_to))
+        if kind:
+            view_qs.append(("kind", kind))
+        if screenshots is False:
+            view_qs.append(("shots", "0"))
         out: dict[str, Any] = {
             "matching": got.get("matching", len(photos)),
             "ms": got.get("ms", 0),

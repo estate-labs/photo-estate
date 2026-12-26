@@ -340,21 +340,135 @@ def test_visual_first_ocr_and_life_stage_born_filter(tmp_path):
     assert [r["sha"] for r in res["results"]] == [sha_bookstore]
     assert "text:baby" in res["filters"]
 
-    # 3. "matthew baby" narrows by Matthew's birth date (2003-09 -> 2003-2005), returning only the 2004 photo
+    # 3. "matthew baby" narrows by Matthew's birth date (2003-09 -> 2003-2005) AND strips "baby" from visual text
     st, body, *_ = b.handle("GET", "/api/search", {"q": ["matthew baby"]}, {}, {})
     assert st == 200
     res = json.loads(body)
     assert [r["sha"] for r in res["results"]] == [sha_baby]
+    assert res["text"] == ""
     assert any(f.startswith("age:baby (2003-2005)") for f in res["filters"])
 
-    # 4. "matthew teen" narrows to 2016-2023, returning only the 2017 photo
+    # 4. "matthew teen" narrows to 2016-2023 and strips "teen" from visual text
     st, body, *_ = b.handle("GET", "/api/search", {"q": ["matthew teen"]}, {}, {})
     assert st == 200
     res = json.loads(body)
     assert [r["sha"] for r in res["results"]] == [sha_bookstore]
+    assert res["text"] == ""
     assert any(f.startswith("age:teen (2016-2023)") for f in res["filters"])
 
     # 5. 'matthew "baby"' finds photos of Matthew containing the written word "baby" (the 2017 bookstore photo!)
     st, body, *_ = b.handle("GET", "/api/search", {"q": ['matthew "baby"']}, {}, {})
     assert st == 200
     assert [r["sha"] for r in json.loads(body)["results"]] == [sha_bookstore]
+
+
+def test_multi_person_life_stage_per_event_and_mcp_tier(tmp_path):
+    """Multi-person life-stage ('baby Ben and Carolyn') binds age:baby to Ben, strips 'baby' from visual text
+    while preserving extra visual terms ('baby Ben beach'), supports native /api/search?per_event=, and maps
+    quality >= 1000 sort keys to tier='top' + taste in MCP rows."""
+    import estate_mcp
+
+    db = str(tmp_path / "estate.db")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    con = sqlite3.connect(db)
+    schema.ensure(con, *schema.CATALOG_AREAS, "members")
+    model_name = "siglip2-test"
+
+    sha_ev1_a = "a" * 64
+    sha_ev1_b = "b" * 64
+    sha_ev2 = "c" * 64
+    sha_teen = "d" * 64
+
+    v_beach = np.zeros(768, dtype=np.float32)
+    v_beach[0] = 1.0
+    v_other = np.zeros(768, dtype=np.float32)
+    v_other[1] = 1.0
+
+    con.execute("INSERT INTO events (id, title, start_local, end_local, n) VALUES (10, 'First Day', '2006-01-01', '2006-01-01', 2)")
+    con.execute("INSERT INTO events (id, title, start_local, end_local, n) VALUES (11, 'Summer Park', '2006-08-01', '2006-08-01', 1)")
+
+    for sha, taken, ev_id, vec in (
+        (sha_ev1_a, "2006-01-01T10:00:00Z", 10, v_beach),
+        (sha_ev1_b, "2006-01-01T10:05:00Z", 10, v_other),
+        (sha_ev2, "2006-08-01T12:00:00Z", 11, v_other),
+        (sha_teen, "2019-06-01T12:00:00Z", None, v_other),
+    ):
+        con.execute(
+            "INSERT INTO assets(sha256, ext, kind, size, taken_at, width, height) VALUES (?, '.jpg', 'image', 1000, ?, 1600, 1200)",
+            (sha, taken),
+        )
+        if ev_id is not None:
+            con.execute("INSERT INTO places(sha256, local_time, event_id) VALUES (?, ?, ?)", (sha, taken[:19], ev_id))
+        con.execute("INSERT INTO occurrences(sha256, source, dir, filename) VALUES (?, 'iphone', 'p', ?)", (sha, f"{sha[:6]}.jpg"))
+        con.execute(
+            "INSERT INTO embeddings(sha256, model, dim, vec, error, created_at) VALUES (?, ?, 768, ?, NULL, '2026-01-01T00:00:00Z')",
+            (sha, model_name, vec.astype(np.float16).tobytes()),
+        )
+
+    con.execute("INSERT INTO persons (id, name, born, created_at) VALUES (1, 'Ben Lam', '2005-12', '2026-01-01T00:00:00Z')")
+    con.execute("INSERT INTO persons (id, name, born, created_at) VALUES (2, 'Carolyn Kerr', NULL, '2026-01-01T00:00:00Z')")
+    for sha in (sha_ev1_a, sha_ev1_b, sha_ev2, sha_teen):
+        for idx, pid in ((0, 1), (1, 2)):
+            con.execute(
+                "INSERT INTO faces (sha256, idx, model, x, y, w, h, score, px, vec, person_id, source)"
+                " VALUES (?, ?, 'test', 0.1, 0.1, 0.2, 0.2, 0.99, 100, ?, ?, 'you')",
+                (sha, idx, b"\x00" * 16, pid),
+            )
+    estate.reindex(con, [sha_ev1_a, sha_ev1_b, sha_ev2, sha_teen])
+    con.commit()
+
+    cat = catalog.load(con, model_name, cache, cache)
+    # Give sha_ev1_a a top-tier (>1000) score and others < 5
+    cat.score = np.array([1000.49 if s == sha_ev1_a else 4.5 for s in cat.shas], dtype=np.float64)
+    cat.best = np.argsort(-cat.score)
+    cat.rank = np.empty_like(cat.best)
+    cat.rank[cat.best] = np.arange(len(cat.best))
+    live = catalog.Live(cat, lambda c, m: (np.ones(c.N, bool), np.zeros(c.N, bool), c.said_fav))
+
+    encode_calls: list[str] = []
+
+    def encode(text: str):
+        encode_calls.append(text)
+        return v_beach if "beach" in text else v_other
+
+    b = browse.Browse(live, SimpleNamespace(text=encode), db, model_name, tmp_path / "q.jsonl", 0.08, 0.06, 0.025)
+
+    # 1. Multi-person life stage: 'baby Ben and Carolyn Kerr' narrows to 2005-2007 WITHOUT calling SigLIP!
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ["baby Ben and Carolyn Kerr"], "sort": ["best"]}, {}, {})
+    assert st == 200
+    res = json.loads(body)
+    assert set(res["people"]) == {"Ben Lam", "Carolyn Kerr"}
+    assert res["text"] == ""
+    assert any(f.startswith("age:baby (2005-2007)") for f in res["filters"])
+    assert [r["sha"] for r in res["results"]] == [sha_ev1_a, sha_ev1_b, sha_ev2]
+    assert encode_calls == [], "consumed life-stage word must not trigger SigLIP text encoding"
+
+    # 2. Native per_event=1 cap on /api/search leaves only 1 photo from event 10 + 1 from event 11
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ["baby Ben and Carolyn Kerr"], "sort": ["best"], "per_event": ["1"]}, {}, {})
+    assert st == 200
+    res = json.loads(body)
+    assert [r["sha"] for r in res["results"]] == [sha_ev1_a, sha_ev2]
+    assert res["matching"] == 2
+
+    # 3. Extra visual words alongside life stage are preserved for SigLIP ('baby Ben beach')
+    st, body, *_ = b.handle("GET", "/api/search", {"q": ["baby Ben beach"]}, {}, {})
+    assert st == 200
+    res = json.loads(body)
+    assert res["text"] == "beach"
+    assert [r["sha"] for r in res["results"]] == [sha_ev1_a]
+    assert encode_calls == ["beach"]
+
+    # 4. MCP rows map quality >= 1000 to tier='top' + taste (no confusing quality: 1000.49)
+    facade = estate_mcp.AppFacade(
+        find=b.find, row=b.row, faces=b.faces, overview=b.overview,
+        changes=None, tasks=None, ask=None, stories=None, family=lambda: [], journal=None,
+        ui_search=b.ui_search,
+    )
+    tools = estate_mcp.Tools(facade)
+    mcp_res = tools.search({"search_bar": "baby Ben and Carolyn Kerr", "sort": "best", "per_event": 1}, estate_mcp.Caller())
+    assert len(mcp_res["photos"]) == 2
+    top_row = mcp_res["photos"][0]
+    assert top_row["id"] == sha_ev1_a
+    assert top_row.get("tier") == "top" and top_row.get("taste") == 0.49 and "quality" not in top_row
+    assert "per_event=1" in mcp_res["view"]
